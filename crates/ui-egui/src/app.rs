@@ -528,6 +528,7 @@ impl PdfCraftApp {
             recovered,
             autosave,
             recovered_paths: Default::default(),
+            recovered_docs: Default::default(),
             attachment_zones: Default::default(),
             native_menu: None,
             window_menu_bar: Default::default(),

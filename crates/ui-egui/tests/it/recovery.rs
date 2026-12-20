@@ -149,6 +149,14 @@ fn a_crashed_session_is_offered_and_recovered_unsaved() {
     assert_eq!(doc.path.as_deref(), Some("/docs/work.pdf"), "the original path is kept, as what Save offers (#3923)");
     assert_eq!(doc.info.pages.len(), 2, "the edit survived the crash");
     assert_eq!(files_in(&dir), 2, "the entry stays until the document is saved or closed");
+    assert!(app.shows_as_recovered(app.views[0].id), "the tab carries the recovered mark");
+    // Saved where the person chooses, the document is the file again and the mark goes.
+    let out = std::env::temp_dir().join(format!("pdfcraft-recovery-mark-{}.pdf", std::process::id()));
+    rig.files.queue(Picked::Saved { path: out.clone(), file_type: None });
+    let ctx_h = h.ctx.clone();
+    h.state_mut().save_active(&ctx_h, pdfcraft_ui_egui::SaveTarget::InPlace);
+    settle(&mut h, &rig, "the save clearing the mark", |app| !app.shows_as_recovered(app.views[0].id));
+    let _ = std::fs::remove_file(out);
 }
 
 #[test]

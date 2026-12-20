@@ -755,6 +755,9 @@ pub struct PdfCraftApp {
     /// Recovered documents whose path came from a recovery sidecar and no save has confirmed
     /// yet: their first Save asks where, starting at that path, instead of writing it (#3923).
     recovered_paths: std::collections::HashSet<DocId>,
+    /// Documents brought back from a crash's autosave and not saved or closed since: their tab
+    /// carries the recovered mark (a clock icon and a tooltip), so they can't be taken for the file.
+    pub(crate) recovered_docs: std::collections::HashSet<DocId>,
     /// The Mark-of-the-Web (#3990) of documents that have no file to read it from: a PDF
     /// attachment opened in a tab records its parent's zone, or the Internet zone, and the files
     /// Save, Split and Extract write from it carry that zone (#7888). Empty off Windows.

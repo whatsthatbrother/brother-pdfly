@@ -131,10 +131,17 @@ impl PdfCraftApp {
     }
 
     /// Drop a document's recovery entry (it was saved, discarded or closed).
+    /// Whether `doc`'s tab shows it as recovered: brought back after a crash and not saved or
+    /// closed since.
+    pub fn shows_as_recovered(&self, doc: pdfcraft_engine::DocId) -> bool {
+        self.recovered_docs.contains(&doc)
+    }
+
     pub(crate) fn forget_recovery(&mut self, doc: pdfcraft_engine::DocId) {
         // Saved (to a destination the user chose), closed or reloaded from its file: the path is
         // no longer only what the sidecar said.
         self.recovered_paths.remove(&doc);
+        self.recovered_docs.remove(&doc);
         self.autosave.forget(doc.0);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(store) = &self.recovery
@@ -255,6 +262,7 @@ impl PdfCraftApp {
         let Some(id) = self.views.last().map(|v| v.id) else { return };
         let path = entry.meta.original.as_ref().map(|p| p.to_string_lossy().into_owned());
         self.session.mark_recovered(id, path.clone());
+        self.recovered_docs.insert(id);
         if path.is_some() {
             self.recovered_paths.insert(id);
         }

@@ -140,18 +140,33 @@ fn build_strip_entries(app: &mut PdfCraftApp, ui: &egui::Ui, place: Place) -> (V
         let Some(doc) = app.session.get(view.id) else { continue };
         let base_name = crate::canvas::tab_label(app, index).unwrap_or_else(|| doc.name.clone());
         let name = if view.pinned { crate::i18n::fmt(tl!("{name} (pinned)"), &[("name", &base_name)]) } else { base_name };
+        let recovered = app.recovered_docs.contains(&view.id);
         let tooltip = doc
             .path
             .as_ref()
             .filter(|path| std::path::Path::new(path).file_name().is_some_and(|file| file.to_string_lossy() != doc.name.as_str()))
             .cloned();
+        // A recovered document says so in its tooltip (the icon is not the only signal).
+        let tooltip = if recovered {
+            let note = tl!("Recovered after an unexpected close. Save it to keep the changes.");
+            Some(tooltip.map_or_else(|| note.to_string(), |path| format!("{path}\n{note}")))
+        } else {
+            tooltip
+        };
+        let icon = if view.pinned {
+            "pin"
+        } else if recovered {
+            "clock"
+        } else {
+            "file-text"
+        };
         entries.push(StripEntry {
             key: StripTab::View(view.pane.key),
             label: name,
             modified: doc.dirty,
             closable: !view.pinned,
             tooltip,
-            icon: Some(IconId::new(if view.pinned { "pin" } else { "file-text" })),
+            icon: Some(IconId::new(icon)),
         });
     }
 
