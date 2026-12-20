@@ -41,7 +41,7 @@ macro_rules! mcp_usage {
 brother-pdfly-cli mcp    [--root DIR] [--compact] [--automation-read-root DIR] [--automation-write-root DIR]
                     [--headless] [--when-closed launch|headless|error]
                                                            MCP server on stdin/stdout (opt-in)
-                                                           while agents may use PdfCraft (Preferences › AI Integrations ›
+                                                           while agents may use Brother pdfly (Preferences › AI Integrations ›
                                                            Let AI agents use this window; with the suite's AI-MCP flag,
                                                            ArtCraft Launcher › Settings › AI agents), the ui_* tools drive
                                                            the open window, found without a port or token; --headless never
@@ -210,6 +210,6 @@ fn version() -> Result<(), CliError> {
     stdout_line(format_args!("Web:     {}", pdfcraft_engine::links::APP_PAGE))?;
     stdout_line(format_args!("Source:  {}", pdfcraft_engine::links::GITHUB))?;
     stdout_line(format_args!("Issues:  {}  (help and feedback)", pdfcraft_engine::links::ISSUES))?;
-    stdout_line(format_args!("Based on Brother pdfly: {}", pdfcraft_engine::links::UPSTREAM))?;
+    stdout_line(format_args!("Based on PdfCraft: {}", pdfcraft_engine::links::UPSTREAM))?;
     Ok(())
 }

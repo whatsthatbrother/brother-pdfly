@@ -162,15 +162,15 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
 /// What `-h` / `--help` prints (#4076): a hint, not the full option list (that is this file's
 /// doc comment and the README). Scripts want `brother-pdfly-cli`, which never opens a window.
 const USAGE: &str = "\
-Usage: pdfcraft [options] [files…]
+Usage: brother-pdfly [options] [files…]
 
-Opens the files in the PdfCraft desktop app.
+Opens the files in the Brother pdfly desktop app.
 
 Options:
   --two-paged                 open command-line PDFs in noncontinuous two-page view
-  --new-window                open a window of its own instead of passing the files to a running PdfCraft
+  --new-window                open a window of its own instead of passing the files to a running Brother pdfly
   --create-images [images…]   put the images in one PDF and ask for the page DPI
-  --combine files…            add the files to the Combine files tab, of a running PdfCraft if there is one
+  --combine files…            add the files to the Combine files tab, of a running Brother pdfly if there is one
   --control <PORT>            enable the UI control channel on 127.0.0.1:<PORT> (0: a free port, printed on stderr)
   --control-token-file <FILE> the control channel's token, from FILE (or --control-token <TOKEN>)
   --page N, --zoom 150, --layout continuous, --theme dark, …
@@ -323,7 +323,7 @@ fn main() -> eframe::Result {
     }));
     let mut startup = startup::Arguments::parse_for_profile(raw_args.into_iter().map(text_arg), is_nightly());
     if startup.version {
-        return print_and_exit(&format!("pdfcraft {}", pdfcraft_engine::build_info::version()));
+        return print_and_exit(&format!("{} {}", pdfcraft_brand::SLUG, pdfcraft_engine::build_info::version()));
     }
     if startup.help {
         return print_and_exit(USAGE);

@@ -511,7 +511,7 @@ impl Sessions for LiveSessions {
 
     fn instructions(&self) -> Option<&str> {
         Some(
-            "While PdfCraft's window is open and AI agents may use it (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, ArtCraft Launcher › Settings › AI agents), ui_state, ui_inspect, \
+            "While Brother pdfly's window is open and AI agents may use it (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, ArtCraft Launcher › Settings › AI agents), ui_state, ui_inspect, \
              ui_screenshot, ui_open, ui_command and control_call drive that window. The document tools work on documents this session \
              opens itself, not on the window's tabs: open and save files in the folders agent_folders names, and show a saved result in \
              the window with ui_open.",
