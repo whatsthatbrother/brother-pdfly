@@ -57,8 +57,18 @@ fn controls(app: &mut PdfCraftApp, ui: &mut Ui, top: bool) {
     let input_id = view.page_input_id();
     let (field_rect, _) = ui.allocate_exact_size(field_size, egui::Sense::hover());
     let focus_page = ui.ctx().data_mut(|data| data.remove_temp::<bool>(input_id.with("rail-placement-focus"))).unwrap_or_default();
-    let page_field =
-        TextField::new("Current page", Bind::bound(&mut view.page_input)).id(input_id).centred().select_on_focus().select_all(reselect).submits();
+    // A page label wider than the box at body size ("Cover", "xviii") is set at caption size, so
+    // it shows whole instead of being cut off; numbers keep the body size.
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let label_width = ui.fonts_mut(|fonts| fonts.layout_no_wrap(view.page_input.clone(), body, egui::Color32::PLACEHOLDER).size().x);
+    let role = if label_width > field_size.x - 16.0 { TypeRole::Caption } else { TypeRole::Body };
+    let page_field = TextField::new("Current page", Bind::bound(&mut view.page_input))
+        .id(input_id)
+        .role(role)
+        .centred()
+        .select_on_focus()
+        .select_all(reselect)
+        .submits();
     let page_field = if focus_page { page_field.request_focus(focus::FocusRequest::Take) } else { page_field };
     let edit = page_field.show_at(ui, field_rect);
     if !edit.events.is_empty() {

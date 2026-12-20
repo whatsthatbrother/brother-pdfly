@@ -65,6 +65,11 @@ changes against the upstream commit above are:
 - The default AI-agents folder is `Documents/Brother Workly Office/Agents/Brother pdfly`, not
   the shared library's `Documents/ArtCraft/Agents/...`.
 - Recovered documents are marked on their tabs (clock icon and tooltip) until saved or closed.
+- Menus and the command palette mark the active row with the hover tint and the row's own ink
+  (`CommandHighlight::Hover`), so a row's path and shortcut stay readable; the light hover tint is
+  a step darker so the active row shows.
+- A page label wider than the page box (such as "Cover") is set at caption size instead of being
+  cut off.
 - OCR through Tesseract offers Albanian (`sq` → `sqi`) and Macedonian (`mk` → `mkd`).
 
 **Not rebranded on purpose**

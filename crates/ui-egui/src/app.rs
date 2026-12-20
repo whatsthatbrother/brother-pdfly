@@ -663,6 +663,10 @@ impl PdfCraftApp {
         root.values.set(craft::ui::contract::MoveBandCursor::Arrow);
         // Every parameter dialog lays out as a document dialog: inline captions, shaded groups, buttons across the foot.
         root.values.set(craft::ui::patterns::form_dialogs::DialogLayout(craft::ui::patterns::form_dialogs::ParamLayout::Document));
+        // The active row of menus and the command palette takes the hover tint with the row's own ink,
+        // not the accent fill: on the accent, a row's muted parts (a path, a shortcut) fell below the
+        // 4.5:1 text contrast.
+        root.values.set(craft::ui::list::CommandHighlight::Hover);
         // PdfCraft's looks, opt-in over the framework's defaults: the filled dropdown triangle, shrinking document
         // tabs with the modified dot, quiet (ghost) Cancel and Don't Save, the theme's page insets and the note
         // pop-up's flat Reply button.
