@@ -61,6 +61,10 @@ pub struct AppServices {
     recovery_dir: Option<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     updater: craft::update::updater::Updater,
+    /// Whether update checks run: only with a feed of Brother pdfly's own. The inherited default
+    /// feed is PdfCraft's ([`pdfcraft_brand::UPDATES`]); a source passed in (tests) counts as one.
+    #[cfg(not(target_arch = "wasm32"))]
+    updates_on: bool,
     intake: FileIntake,
     #[cfg(not(target_arch = "wasm32"))]
     watch: craft::platform::watch::FileWatch<DocId>,
@@ -79,6 +83,9 @@ impl AppServices {
         #[cfg(not(target_arch = "wasm32"))] watch: craft::platform::watch::FileWatch<DocId>,
     ) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(target_arch = "wasm32"))]
+        let updates_on = pdfcraft_brand::updates_enabled() || update_source.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
         let updater = {
             let updater = craft::update::updater::Updater::new(&UPDATE_APP, pdfcraft_engine::build_info::version().to_string());
             match update_source {
@@ -92,6 +99,8 @@ impl AppServices {
             recovery_dir,
             #[cfg(not(target_arch = "wasm32"))]
             updater,
+            #[cfg(not(target_arch = "wasm32"))]
+            updates_on,
             intake,
             #[cfg(not(target_arch = "wasm32"))]
             watch: reload::document_watch(watch),
@@ -103,6 +112,7 @@ impl AppServices {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_updater(mut self, updater: craft::update::updater::Updater) -> Self {
         self.updater = updater;
+        self.updates_on = true;
         self
     }
 
@@ -229,6 +239,8 @@ impl PdfCraftApp {
             recovery_dir,
             #[cfg(not(target_arch = "wasm32"))]
             updater,
+            #[cfg(not(target_arch = "wasm32"))]
+            updates_on,
             intake,
             #[cfg(not(target_arch = "wasm32"))]
             watch,
@@ -366,6 +378,8 @@ impl PdfCraftApp {
             fill_text_default: fill_sign::TextBorder::NONE,
             #[cfg(not(target_arch = "wasm32"))]
             updater,
+            #[cfg(not(target_arch = "wasm32"))]
+            updates_on,
             startup_check: false,
             printer_source: None,
             options_source: None,

@@ -1385,8 +1385,9 @@ fn tabs_shrink_to_fit_then_arrows_step_through_them_and_open_stays_in_sight() {
         }
     });
     let open = h.get_by_label("Open").rect();
-    let discord = h.get_by_label("Discord").rect();
-    assert!(open.right() <= discord.left(), "Open {open:?} must not run under Discord {discord:?}");
+    // The first of the title bar's own buttons after Open (the Discord button upstream had there is gone).
+    let shortcuts = h.get_by_label("Keyboard shortcuts").rect();
+    assert!(open.right() <= shortcuts.left(), "Open {open:?} must not run under Keyboard shortcuts {shortcuts:?}");
     let mut previous_right = f32::MIN;
     for i in 0..5 {
         let tab = h.get_by_role_and_label(egui::accesskit::Role::Tab, &name(i)).rect();
@@ -1400,16 +1401,16 @@ fn tabs_shrink_to_fit_then_arrows_step_through_them_and_open_stays_in_sight() {
         h.state_mut().open_bytes(&ctx_h, &name(i), None, FIXTURE.to_vec()).unwrap();
     }
     h.run_steps(6);
-    let (open, discord) = (h.get_by_label("Open").rect(), h.get_by_label("Discord").rect());
-    assert!(open.right() <= discord.left(), "Open {open:?} stays left of Discord {discord:?} with seven tabs");
+    let (open, shortcuts) = (h.get_by_label("Open").rect(), h.get_by_label("Keyboard shortcuts").rect());
+    assert!(open.right() <= shortcuts.left(), "Open {open:?} stays left of Keyboard shortcuts {shortcuts:?} with seven tabs");
     for i in 0..13 {
         let ctx_h = h.ctx.clone();
         h.state_mut().open_bytes(&ctx_h, &format!("more-{i:02}.pdf"), None, FIXTURE.to_vec()).unwrap();
     }
     h.run_steps(4);
     let open = h.get_by_label("Open").rect();
-    let discord = h.get_by_label("Discord").rect();
-    assert!(open.left() > 0.0 && open.right() <= discord.left(), "Open {open:?} stays in sight left of Discord {discord:?}");
+    let shortcuts = h.get_by_label("Keyboard shortcuts").rect();
+    assert!(open.left() > 0.0 && open.right() <= shortcuts.left(), "Open {open:?} stays in sight left of Keyboard shortcuts {shortcuts:?}");
 }
 
 #[test]
@@ -3113,7 +3114,7 @@ fn unused_document_tab_space_moves_and_zooms_the_window(os: craft::window::polic
     });
     h.run_steps(6);
     if os == policy::Os::Windows {
-        for label in ["Home", "Open", "Discord", "Minimize", "Maximize", "Close"] {
+        for label in ["Home", "Open", "Keyboard shortcuts", "Minimize", "Maximize", "Close"] {
             let title = h.get_by_role_and_label(egui::accesskit::Role::Group, "Title Bar");
             let button = title.get_by_role_and_label(egui::accesskit::Role::Button, label).rect();
             h.hover_at(button.center());

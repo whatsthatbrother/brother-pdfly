@@ -27,13 +27,11 @@ impl PdfCraftApp {
     pub fn check_for_updates(&mut self) {
         // The inherited updater asks PdfCraft's feed, which would offer to replace Brother pdfly
         // with PdfCraft; until Brother pdfly has a feed of its own, the releases page opens instead.
-        if !pdfcraft_brand::updates_enabled() {
-            self.open_url(RELEASES_PAGE);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.updates_on {
+            self.updater.check_now();
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        self.updater.check_now();
-        #[cfg(target_arch = "wasm32")]
         self.open_url(RELEASES_PAGE);
     }
 
@@ -41,7 +39,7 @@ impl PdfCraftApp {
     /// startup prompt, shows the result of a check and carries out what they ask for.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn update_logic(&mut self, ctx: &egui::Context) {
-        if !pdfcraft_brand::updates_enabled() {
+        if !self.updates_on {
             return;
         }
         self.updater.tick(ctx);
