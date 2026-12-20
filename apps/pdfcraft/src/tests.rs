@@ -193,7 +193,7 @@ fn a_failed_update_says_why_at_the_next_start() {
     // The file is outside PdfCraft's hands: a long one is cut, not shown whole. Its start and its
     // end stay, and the end of a failed put-back says where the previous files are.
     let long = format!(
-        "couldn't replace pdfcraft.exe ({}); couldn't put back pdfcraft.exe (Access is denied). The previous files are in C:\\Brother pdfly\\update-recovery-1",
+        "couldn't replace pdfcraft.exe ({}); couldn't put back pdfcraft.exe (Access is denied). The previous files are in C:\\Brother Pdfly\\update-recovery-1",
         "é".repeat(100_000)
     );
     std::fs::write(paths.logs().join("self-update-error.txt"), long).unwrap();
@@ -202,7 +202,7 @@ fn a_failed_update_says_why_at_the_next_start() {
     let notice = app.toast.as_ref().map(|(m, _)| m.as_str()).unwrap_or_default();
     assert!(notice.chars().count() < 700, "{} chars", notice.chars().count());
     assert!(notice.contains("couldn't replace pdfcraft.exe (éé") && notice.contains("é … é"), "{notice}");
-    assert!(notice.ends_with("The previous files are in C:\\Brother pdfly\\update-recovery-1"), "{notice}");
+    assert!(notice.ends_with("The previous files are in C:\\Brother Pdfly\\update-recovery-1"), "{notice}");
     // An earlier start-up notice stays in the toast, above the reason.
     std::fs::write(paths.logs().join("self-update-error.txt"), "couldn't replace pdfcraft.exe (Access is denied. (os error 5))").unwrap();
     let mut app = super::PdfCraftApp::new();

@@ -13,7 +13,7 @@ const STABLE_APP_ID: &str = pdfcraft_brand::APP_ID;
 /// The subfolder autosave and recovery write inside a nightly profile.
 pub const AUTOSAVE: &str = "autosave";
 
-const STABLE_DIR_NAMES: [&str; 3] = [pdfcraft_brand::folders::UNIX, pdfcraft_brand::folders::DESKTOP, "Brother pdfly"];
+const STABLE_DIR_NAMES: [&str; 3] = [pdfcraft_brand::folders::UNIX, pdfcraft_brand::folders::DESKTOP, "Brother Pdfly"];
 const FORBIDDEN_ENV_VARS: [&str; 2] = [pdfcraft_brand::folders::CONFIG_DIR_ENV, "PDFCRAFT_CONFIG_DIR"];
 const PORTABLE_MARKERS: [&str; 3] = ["portable.txt", pdfcraft_brand::folders::PORTABLE_MARKER, pdfcraft_brand::folders::PORTABLE_DATA];
 const PROFILE_FOLDERS: [&str; 5] = [AUTOSAVE, "logs", "single-instance", "dictionary", "Digital IDs"];
@@ -41,7 +41,7 @@ fn extra_forbidden_roots() -> Vec<PathBuf> {
     {
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs_env(key) {
-                roots.push(base.join("ArtCraft").join("Brother pdfly"));
+                roots.push(base.join("ArtCraft").join("Brother Pdfly"));
             }
         }
     }
@@ -56,12 +56,12 @@ fn extra_forbidden_roots() -> Vec<PathBuf> {
 
     #[cfg(target_os = "macos")]
     {
-        roots.push(PathBuf::from("/Applications/Brother pdfly.app"));
+        roots.push(PathBuf::from("/Applications/Brother Pdfly.app"));
         if let Some(home) = non_empty_abs_env("HOME") {
             let library = home.join("Library");
             roots.push(library.join("Preferences/io.github.whatsthatbrother.BrotherPdfly.plist"));
             roots.push(library.join("Saved Application State/io.github.whatsthatbrother.BrotherPdfly.savedState"));
-            roots.push(home.join("Applications/Brother pdfly.app"));
+            roots.push(home.join("Applications/Brother Pdfly.app"));
         }
     }
 

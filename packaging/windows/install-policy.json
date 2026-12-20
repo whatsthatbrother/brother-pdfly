@@ -1,6 +1,6 @@
 {
   "id": "pdfcraft",
-  "name": "Brother pdfly",
+  "name": "Brother Pdfly",
   "upgradeCode": "BF663C06-5950-41A3-9F45-DC4685575ED5",
   "sources": [
     "pdfcraft.wxs",
@@ -58,7 +58,7 @@
       "-1",
       "Software\\Classes\\Applications\\brother-pdfly.exe",
       "FriendlyAppName",
-      "Brother pdfly"
+      "Brother Pdfly"
     ],
     [
       "-1",
@@ -80,43 +80,43 @@
     ],
     [
       "-1",
-      "Software\\Brother pdfly\\Capabilities",
+      "Software\\Brother Pdfly\\Capabilities",
       "ApplicationName",
-      "Brother pdfly"
+      "Brother Pdfly"
     ],
     [
       "-1",
-      "Software\\Brother pdfly\\Capabilities",
+      "Software\\Brother Pdfly\\Capabilities",
       "ApplicationDescription",
       "Open-source PDF workbench"
     ],
     [
       "-1",
-      "Software\\Brother pdfly\\Capabilities",
+      "Software\\Brother Pdfly\\Capabilities",
       "ApplicationIcon",
       "[#PdfcraftExe],0"
     ],
     [
       "-1",
-      "Software\\Brother pdfly\\Capabilities\\FileAssociations",
+      "Software\\Brother Pdfly\\Capabilities\\FileAssociations",
       ".pdf",
       "BrotherPdfly.Document"
     ],
     [
       "-1",
       "Software\\RegisteredApplications",
-      "Brother pdfly",
-      "Software\\Brother pdfly\\Capabilities"
+      "Brother Pdfly",
+      "Software\\Brother Pdfly\\Capabilities"
     ],
     [
       "-1",
-      "Software\\Brother pdfly\\Shortcuts",
+      "Software\\Brother Pdfly\\Shortcuts",
       "StartMenu",
       "#1"
     ],
     [
       "-1",
-      "Software\\Brother pdfly\\Shortcuts",
+      "Software\\Brother Pdfly\\Shortcuts",
       "Desktop",
       "#1"
     ],
@@ -124,7 +124,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.pdf\\shell\\BrotherPdfly.Edit",
       "",
-      "Edit with Brother pdfly"
+      "Edit with Brother Pdfly"
     ],
     [
       "-1",
@@ -148,7 +148,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.png\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -166,7 +166,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jpg\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -184,7 +184,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jpeg\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -202,7 +202,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.tif\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -220,7 +220,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.tiff\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -238,7 +238,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.gif\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -256,7 +256,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.bmp\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -274,7 +274,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jp2\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -292,7 +292,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.j2k\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",
@@ -310,7 +310,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jpx\\shell\\BrotherPdfly.CreatePdf",
       "",
-      "Create PDF with Brother pdfly\u2026"
+      "Create PDF with Brother Pdfly\u2026"
     ],
     [
       "-1",

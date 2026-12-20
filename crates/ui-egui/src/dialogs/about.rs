@@ -9,17 +9,17 @@ use crate::PdfCraftApp;
 /// address and the app acts on it; this one is no web address, so it is never opened.
 const COPY_LINK: &str = "pdfcraft:copy-version-info";
 
-/// What the About tab shows: Brother pdfly's name, blurb and version, its mark, credit to PdfCraft, and the
+/// What the About tab shows: Brother Pdfly's name, blurb and version, its mark, credit to PdfCraft, and the
 /// web links with the Copy version info action after them. `version` is the one the running app gives for
 /// itself, so the tab shows the version that Copy version info copies.
 fn info(version: Option<&str>) -> AboutInfo {
     let info = AboutInfo::new(
         pdfcraft_brand::NAME,
-        tl!("Part of Brother Workly Office. Built on Brother pdfly, an open-source PDF application written in Rust. MIT OR Apache-2.0."),
+        tl!("Part of Brother Workly Office. Built on Brother Pdfly, an open-source PDF application written in Rust. MIT OR Apache-2.0."),
         pdfcraft_engine::build_info::version_reported(version),
     )
     .mark(AboutImage::svg(pdfcraft_brand::NAME, crate::brand::MARK))
-    .built_with("Based on Brother pdfly (github.com/storytold/pdfcraft) · Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
+    .built_with("Based on Brother Pdfly (github.com/storytold/pdfcraft) · Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
     let copy = AboutLink::new(tl!("Copy version info").to_string(), COPY_LINK).icon(IconId::new("copy"));
     info.links(
         pdfcraft_engine::links::LINKS

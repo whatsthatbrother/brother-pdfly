@@ -3666,7 +3666,7 @@ fn source_font_fixture_with_text(body: &str) -> Vec<u8> {
         "<< /Type /Font /Subtype /Type1 /BaseFont /Times-BoldItalic >>".into(),
         "<< /Type /Page /Parent 2 0 R /Contents 7 0 R /Resources << /Font << /F1 3 0 R /F2 5 0 R >> >> >>".into(),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Oblique >>".into(),
-        "<< /Producer (Brother pdfly) >>".into(),
+        "<< /Producer (Brother Pdfly) >>".into(),
         format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len()),
     ];
     let mut out = b"%PDF-1.7\n".to_vec();
@@ -4238,7 +4238,7 @@ fn a_paragraph_editor_opens_at_full_opacity() {
     h.drag_at(top.center());
     h.run_steps(1);
     h.drop_at(top.center());
-    // The theme the app draws with (Brother pdfly's own).
+    // The theme the app draws with (Brother Pdfly's own).
     let theme = pdfcraft_ui_egui::brother_theme().expect("the app theme parses").as_ref();
     let appearance = craft::theme::Appearance {
         mode: craft::theme::Mode::Light,

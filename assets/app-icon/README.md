@@ -1,6 +1,6 @@
-# Brother pdfly app icon
+# Brother Pdfly app icon
 
-<img src="pdfcraft-small.svg" alt="Brother pdfly app icon: a white page with a blue letter b on a blue tile" width="128">
+<img src="pdfcraft-small.svg" alt="Brother Pdfly app icon: a white page with a blue letter b on a blue tile" width="128">
 
 **Design:** a white page with a folded corner on a blue tile, a bold blue lower-case **b** (Brother) on the
 page, and an amber wing leaving the page (pdf*ly*). A placeholder mark until a final logo is drawn: replace
@@ -39,7 +39,7 @@ Where it shows: `apps/pdfcraft/src/main.rs` sets the window icon (Dock, taskbar,
 Wayland app id `io.github.whatsthatbrother.BrotherPdfly`; `packaging/linux/io.github.whatsthatbrother.BrotherPdfly.desktop` names the
 hicolor icon.
 
-Windows PDF files use resource 2 (`"brother-pdfly.exe",-2`) when Brother pdfly is chosen as the default
+Windows PDF files use resource 2 (`"brother-pdfly.exe",-2`) when Brother Pdfly is chosen as the default
 reader; the app keeps resource 1. The document outline is adapted from Lucide `file-text`
 1.49.0 (ISC); its badge and outlined lettering are original (`MIT OR Apache-2.0`), covered by
 [LICENSE-document.txt](LICENSE-document.txt). Both icons are embedded, requiring no runtime

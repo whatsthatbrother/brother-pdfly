@@ -51,9 +51,9 @@
     <string>nb</string>
   </array>
   <key>CFBundleDisplayName</key>
-  <string>Brother pdfly</string>
+  <string>Brother Pdfly</string>
   <key>CFBundleName</key>
-  <string>Brother pdfly</string>
+  <string>Brother Pdfly</string>
   <key>CFBundleExecutable</key>
   <string>PdfCraft</string>
   <key>CFBundleIdentifier</key>
@@ -87,7 +87,7 @@
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
   <key>NSHumanReadableCopyright</key>
-  <string>Brother pdfly, by Workly. Based on PdfCraft, © the PdfCraft authors. MIT OR Apache-2.0.</string>
+  <string>Brother Pdfly, by Workly. Based on PdfCraft, © the PdfCraft authors. MIT OR Apache-2.0.</string>
 
   <!-- Documents PdfCraft opens (#73): it is offered under Open With and can be made the default
        for PDFs, without taking over from the system's viewer on install ("Alternate"). Declared by

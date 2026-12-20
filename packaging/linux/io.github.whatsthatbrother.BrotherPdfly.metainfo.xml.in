@@ -5,14 +5,14 @@
   <id>io.github.whatsthatbrother.BrotherPdfly</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
-  <name>Brother pdfly</name>
+  <name>Brother Pdfly</name>
   <summary>Read, organize, combine, split and secure PDFs</summary>
   <developer id="io.github.whatsthatbrother">
     <name>Workly</name>
   </developer>
   <description>
     <p>
-      Brother pdfly, part of Brother Workly Office, is a PDF workbench built on the open-source PdfCraft. Read, comment on, fill in and sign PDFs;
+      Brother Pdfly, part of Brother Workly Office, is a PDF workbench built on the open-source PdfCraft. Read, comment on, fill in and sign PDFs;
       organize, combine and split pages; edit, redact, protect and export documents.
     </p>
   </description>

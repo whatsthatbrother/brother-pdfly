@@ -12,7 +12,7 @@ use craft::update::updater::{Action, Status};
 
 use crate::PdfCraftApp;
 
-/// Where every Brother pdfly release is listed.
+/// Where every Brother Pdfly release is listed.
 pub const RELEASES_PAGE: &str = pdfcraft_brand::links::RELEASES;
 
 impl PdfCraftApp {
@@ -25,8 +25,8 @@ impl PdfCraftApp {
     /// Help ▸ Check for updates: ask for the latest release. The result dialog opens while the
     /// updater's status is not idle ([`Self::update_logic`]).
     pub fn check_for_updates(&mut self) {
-        // The inherited updater asks PdfCraft's feed, which would offer to replace Brother pdfly
-        // with PdfCraft; until Brother pdfly has a feed of its own, the releases page opens instead.
+        // The inherited updater asks PdfCraft's feed, which would offer to replace Brother Pdfly
+        // with PdfCraft; until Brother Pdfly has a feed of its own, the releases page opens instead.
         #[cfg(not(target_arch = "wasm32"))]
         if self.updates_on {
             self.updater.check_now();

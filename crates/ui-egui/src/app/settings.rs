@@ -266,7 +266,7 @@ pub struct PdfCraftSettings {
 }
 
 impl Settings for PdfCraftSettings {
-    // A fresh profile of Brother pdfly's own: PdfCraft's folders are never read or written.
+    // A fresh profile of Brother Pdfly's own: PdfCraft's folders are never read or written.
     const APP_ID: &'static str = pdfcraft_brand::folders::UNIX;
     const FOLDER_NAME: &'static str = pdfcraft_brand::folders::DESKTOP;
     const SCHEMA_VERSION: u32 = 1;
@@ -365,7 +365,7 @@ pub fn dictionary_dir() -> Option<PathBuf> {
 /// The folders the last releases kept `app.ron` in, nearest first.
 #[cfg(not(target_arch = "wasm32"))]
 fn legacy_folders(resolved: &craft::settings::Resolved) -> Vec<PathBuf> {
-    // Only Brother pdfly's own folder: importing an installed PdfCraft's (or PrintCraft's)
+    // Only Brother Pdfly's own folder: importing an installed PdfCraft's (or PrintCraft's)
     // preferences would carry that app's recent files and settings into this one, and a portable
     // copy never reads a desktop profile.
     resolved.dir.iter().cloned().collect()

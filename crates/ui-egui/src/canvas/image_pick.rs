@@ -179,7 +179,7 @@ mod picture_tests {
         let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
             crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
             {
-                let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother pdfly", version: "0" }).jobs(host_jobs).build();
+                let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" }).jobs(host_jobs).build();
                 let services = crate::AppServices::new(
                     Wake::none(),
                     craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::SystemClipboard::new()),
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn file_names_are_safe() {
         assert_eq!(safe_name("a/b:c"), "a_b_c");
-        assert_eq!(safe_name("  ..  "), "Brother pdfly");
+        assert_eq!(safe_name("  ..  "), "Brother Pdfly");
         assert_eq!(safe_name("Relazione 2026"), "Relazione 2026");
     }
 
@@ -504,7 +504,7 @@ mod tests {
         std::fs::write(dir.join("Old p1 img1.png"), b"old").unwrap();
         let path = write_clipboard_file(&dir, "New p2 img1.jpg", b"new").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
-        assert!(dir.join("keep.txt").exists(), "files Brother pdfly didn't write are kept");
+        assert!(dir.join("keep.txt").exists(), "files Brother Pdfly didn't write are kept");
         assert!(!dir.join("Old p1 img1.png").exists(), "the previous copy is removed");
         assert!(write_clipboard_file(&dir, "../escape p1 img1.png", b"x").is_err());
         #[cfg(unix)]

@@ -434,7 +434,7 @@ pub struct PdfCraftApp {
     /// The update check, its prompt and the self-update.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updater: craft::update::updater::Updater,
-    /// Whether update checks run (`AppServices`: only with a feed of Brother pdfly's own).
+    /// Whether update checks run (`AppServices`: only with a feed of Brother Pdfly's own).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates_on: bool,
     /// The desktop app asks for a newer release once it has started (Preferences permitting).

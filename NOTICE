@@ -1,13 +1,13 @@
-Brother pdfly
-Part of Brother Workly Office. Copyright (c) 2026 Workly and the Brother pdfly contributors.
+Brother Pdfly
+Part of Brother Workly Office. Copyright (c) 2026 Workly and the Brother Pdfly contributors.
 Licensed under the MIT License or the Apache License, Version 2.0, at your option
 (LICENSE-MIT, LICENSE-APACHE).
 
-Brother pdfly is a modified version of PdfCraft (https://github.com/storytold/pdfcraft):
+Brother Pdfly is a modified version of PdfCraft (https://github.com/storytold/pdfcraft):
 PdfCraft, Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors, licensed under the MIT
-License or the Apache License, Version 2.0, at your option. Brother pdfly keeps PdfCraft's
+License or the Apache License, Version 2.0, at your option. Brother Pdfly keeps PdfCraft's
 licences and notices. Its changes are listed in THIRD_PARTY_NOTICES.md ("Modifications") and in
-the git history. Brother pdfly is not made, endorsed or supported by the ArtCraft Team, and it
+the git history. Brother Pdfly is not made, endorsed or supported by the ArtCraft Team, and it
 ships none of the ArtCraft trademarks.
 
 Third-party material

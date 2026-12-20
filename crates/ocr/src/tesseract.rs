@@ -42,7 +42,7 @@ pub const LANGUAGE_CODES: &[(&str, &str)] = &[
     ("ko", "kor"),
     ("ar", "ara"),
     ("nl", "nld"),
-    // Brother pdfly: Albanian and Macedonian, for scans in Kosovo, Albania and North Macedonia.
+    // Brother Pdfly: Albanian and Macedonian, for scans in Kosovo, Albania and North Macedonia.
     ("sq", "sqi"),
     ("mk", "mkd"),
 ];
@@ -757,8 +757,8 @@ mod tests {
         assert_eq!(language_code("ja"), "jpn");
         assert_eq!(language_code("ko"), "kor");
         assert_eq!(language_code("nl"), "nld");
-        assert_eq!(language_code("sq"), "sqi", "Albanian (Brother pdfly)");
-        assert_eq!(language_code("mk"), "mkd", "Macedonian (Brother pdfly)");
+        assert_eq!(language_code("sq"), "sqi", "Albanian (Brother Pdfly)");
+        assert_eq!(language_code("mk"), "mkd", "Macedonian (Brother Pdfly)");
         assert_eq!(language_code("klingon"), "eng", "unknown → eng");
         assert_eq!(language_code(""), "eng");
         // The security property: whatever the settings say, only allow-listed codes reach a

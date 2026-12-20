@@ -1,10 +1,10 @@
 # Changelog
 
-## Brother pdfly 0.23.1 — first release (unreleased)
+## Brother Pdfly 0.23.1 — first release (unreleased)
 
-The first version of **Brother pdfly**, the PDF app of **Brother Workly Office**. It is built on
+The first version of **Brother Pdfly**, the PDF app of **Brother Workly Office**. It is built on
 PdfCraft 0.23.1 (`storytold/pdfcraft@95ca068`, MIT OR Apache-2.0). Everything PdfCraft does is
-here; this list is what Brother pdfly changed. The full list of modifications is in
+here; this list is what Brother Pdfly changed. The full list of modifications is in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### New
@@ -16,27 +16,27 @@ here; this list is what Brother pdfly changed. The full list of modifications is
   be the default workspace (Preferences).
 - **Recovered documents are marked.** A document brought back after an unexpected close shows a
   clock on its tab and says so in the tooltip until you save or close it.
-- **Help ▸ Report a problem** opens Brother pdfly's issue tracker.
+- **Help ▸ Report a problem** opens Brother Pdfly's issue tracker.
 
 ### Changed
 
-- **Brother pdfly design.** The app has its own colours: "Brother blue" with cool neutrals, in
+- **Brother Pdfly design.** The app has its own colours: "Brother blue" with cool neutrals, in
   light and dark. Every text and control colour pair is checked for contrast (4.5:1 for text, 3:1
   for controls) by a test.
 - **Menus and the command palette** (Ctrl+K) mark the active row with a tint, so its path and
   shortcut stay readable.
 - **Page box:** a page label such as "Cover" shows whole instead of being cut off.
 - **Name and identity.** Window titles, About, the home screen, the CLI, MCP and the files the app
-  writes (PDF Producer, signatures, Word/RTF exports, print jobs) say Brother pdfly. The binaries
+  writes (PDF Producer, signatures, Word/RTF exports, print jobs) say Brother Pdfly. The binaries
   are `brother-pdfly` and `brother-pdfly-cli`. The app ID is
   `io.github.whatsthatbrother.BrotherPdfly`.
-- **Own folders.** Settings, recovery, logs and the dictionary are Brother pdfly's
-  (`%APPDATA%\Brother pdfly`, `~/.config/brother-pdfly`, portable `BrotherPdflyData`). An installed
+- **Own folders.** Settings, recovery, logs and the dictionary are Brother Pdfly's
+  (`%APPDATA%\Brother Pdfly`, `~/.config/brother-pdfly`, portable `BrotherPdflyData`). An installed
   PdfCraft is never read or changed. The override variable is `BROTHER_PDFLY_CONFIG_DIR`, and the
-  default AI-agents folder is `Documents/Brother Workly Office/Agents/Brother pdfly`.
+  default AI-agents folder is `Documents/Brother Workly Office/Agents/Brother Pdfly`.
 - **Windows installer:** its own UpgradeCode (side by side with PdfCraft, never an upgrade of it).
-  It installs to `Program Files\Brother Workly Office\Brother pdfly`, and the context menus say
-  "Edit with Brother pdfly".
+  It installs to `Program Files\Brother Workly Office\Brother Pdfly`, and the context menus say
+  "Edit with Brother Pdfly".
 - **Translations:** all PdfCraft translations, Albanian included, keep working under the new name.
 
 ### Removed

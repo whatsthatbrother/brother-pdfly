@@ -1,6 +1,6 @@
 name: CI
 
-# Brother pdfly's quality gate: `cargo xtask ci` (fmt, clippy, tests, assets, layers, parity, wasm,
+# Brother Pdfly's quality gate: `cargo xtask ci` (fmt, clippy, tests, assets, layers, parity, wasm,
 # deny) on Linux, through the shared Craft gate workflow PdfCraft uses, pinned to one commit so a
 # change there can't change our CI without a commit here. Windows packaging is windows.yml.
 on:

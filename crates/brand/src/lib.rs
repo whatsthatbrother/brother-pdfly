@@ -1,6 +1,6 @@
-//! Brother pdfly's product identity, in one place.
+//! Brother Pdfly's product identity, in one place.
 //!
-//! Brother pdfly is a modified version of PdfCraft (<https://github.com/storytold/pdfcraft>, MIT OR
+//! Brother Pdfly is a modified version of PdfCraft (<https://github.com/storytold/pdfcraft>, MIT OR
 //! Apache-2.0). Internal crate names (`pdfcraft-*`) are kept on purpose so upstream fixes merge
 //! cleanly; everything a person sees — the product name, window titles, IDs, folders, links,
 //! installers — comes from here.
@@ -9,7 +9,7 @@
 //! spell the product name, an app ID or a web address.
 
 /// The product's name as people see it.
-pub const NAME: &str = "Brother pdfly";
+pub const NAME: &str = "Brother Pdfly";
 
 /// The suite the product belongs to.
 pub const SUITE: &str = "Brother Workly Office";
@@ -43,7 +43,7 @@ pub mod folders {
     /// Linux / FreeBSD (`$XDG_CONFIG_HOME/<this>`, `$XDG_DATA_HOME/<this>`).
     pub const UNIX: &str = "brother-pdfly";
     /// Windows `%APPDATA%\<this>` and macOS `~/Library/Application Support/<this>`.
-    pub const DESKTOP: &str = "Brother pdfly";
+    pub const DESKTOP: &str = "Brother Pdfly";
     /// Portable build: the settings folder beside the executable.
     pub const PORTABLE_DATA: &str = "BrotherPdflyData";
     /// Portable build: a file beside the executable that marks it as portable.
@@ -70,13 +70,13 @@ pub mod links {
 }
 
 /// The folder AI agents get by default inside `documents` (the person's Documents folder):
-/// `Documents/Brother Workly Office/Agents/Brother pdfly`.
+/// `Documents/Brother Workly Office/Agents/Brother Pdfly`.
 pub fn agents_folder(documents: &std::path::Path) -> std::path::PathBuf {
     documents.join(SUITE).join("Agents").join(NAME)
 }
 
 /// The shared Craft library names the default agents folder `Documents/ArtCraft/Agents/<app>`;
-/// this is the same place under Brother pdfly's own suite folder. `None` stays `None`.
+/// this is the same place under Brother Pdfly's own suite folder. `None` stays `None`.
 pub fn rebase_agents_folder(craft_default: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
     craft_default.and_then(|path| path.ancestors().nth(3).map(agents_folder))
 }
@@ -88,7 +88,7 @@ pub enum UpdatePolicy {
     ManualDownload,
 }
 
-/// Brother pdfly has no update feed of its own yet. The inherited updater points at PdfCraft's
+/// Brother Pdfly has no update feed of its own yet. The inherited updater points at PdfCraft's
 /// releases and would replace this product with the upstream one, so it stays off.
 pub const UPDATES: UpdatePolicy = UpdatePolicy::ManualDownload;
 

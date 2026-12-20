@@ -42,7 +42,7 @@ fn harness() -> (Harness<'static, PdfCraftApp>, Arc<ScriptedFiles>) {
     let files = Arc::new(ScriptedFiles::held());
     let jobs = Arc::new(ManualJobs::new());
     let host =
-        Arc::new(Host::builder(AppInfo { id: "pdfcraft", name: "Brother pdfly", version: "0" }).jobs(jobs.clone()).files(files.clone()).build());
+        Arc::new(Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" }).jobs(jobs.clone()).files(files.clone()).build());
 
     let (intake, _sender) = FileIntake::new(Wake::none());
     let services = AppServices::new(

@@ -59,9 +59,9 @@ pub fn host_catalogs() -> Arc<I18n> {
     Arc::new(i18n)
 }
 
-/// An app catalog (craft-i18n TSV) made to speak of Brother pdfly. Every row that names the upstream
+/// An app catalog (craft-i18n TSV) made to speak of Brother Pdfly. Every row that names the upstream
 /// product has its translation rebranded, and gains a twin keyed on the rebranded English, so a
-/// string reads the same whether the code still says "PdfCraft" or already says "Brother pdfly",
+/// string reads the same whether the code still says "PdfCraft" or already says "Brother Pdfly",
 /// and whether the framework or the app looks it up.
 fn branded_catalog(app: &str) -> String {
     use pdfcraft_brand::{UPSTREAM_NAME, brand_text};
@@ -593,7 +593,7 @@ pub fn tr(lang: Lang, s: &str) -> &str {
     branded(lang.i18n().t(lang.lang, s))
 }
 
-/// `text` with the upstream product name swapped for Brother pdfly's ([`pdfcraft_brand::brand_text`]).
+/// `text` with the upstream product name swapped for Brother Pdfly's ([`pdfcraft_brand::brand_text`]).
 /// The catalogs stay keyed on the upstream English, so every translation keeps matching; only what
 /// is shown changes. A branded string is made once per distinct text and kept for the life of the
 /// process (a few hundred interface strings at most), so callers still get a plain `&str`.

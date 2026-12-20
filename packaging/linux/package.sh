@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and package Brother pdfly for Linux (<arch> is x86_64 or aarch64, or riscv64 when cross-compiling):
+# Build and package Brother Pdfly for Linux (<arch> is x86_64 or aarch64, or riscv64 when cross-compiling):
 #
 #   $DIST/brother-pdfly-<version>-linux-<arch>.AppImage  any distro with glibc >= the build host's
 #   $DIST/brother-pdfly-<version>-linux-<arch>.AppImage.zsync  delta updates (needs zsyncmake)
@@ -62,7 +62,7 @@ if [[ -n "$ARCH_TAR_DIR" && "$IS_NIGHTLY" != 1 ]]; then
   exit 2
 fi
 
-echo "==> Brother pdfly $VERSION$LABEL_SUFFIX for Linux $ARCH ($FORMATS, channel=${PDFCRAFT_BUILD_CHANNEL:-stable})"
+echo "==> Brother Pdfly $VERSION$LABEL_SUFFIX for Linux $ARCH ($FORMATS, channel=${PDFCRAFT_BUILD_CHANNEL:-stable})"
 
 if [[ "$SKIP_BUILD" = 0 ]]; then
   if [[ -n "${CROSS_TARGET:-}" ]]; then
@@ -203,12 +203,12 @@ CLI_WRAPPER
     sed -e "s#^Exec=brother-pdfly\([[:space:]]\|$\)#Exec=$NFPM_BIN\1#" \
         -e "s|^TryExec=brother-pdfly$|TryExec=$NFPM_BIN|" \
         -e "s|^Icon=$APP_ID$|Icon=$NIGHTLY_DESK_ID|" \
-        -e "s|^Name=Brother pdfly$|Name=Brother pdfly Nightly|" \
+        -e "s|^Name=Brother Pdfly$|Name=Brother Pdfly Nightly|" \
         -e '/^MimeType=/d' \
         "$NFPM_STAGE/usr/share/applications/$APP_ID.desktop" >"$NFPM_STAGE/usr/share/applications/$NIGHTLY_DESK_ID.desktop"
     rm -f "$NFPM_STAGE/usr/share/applications/$APP_ID.desktop"
     sed -e "s|<id>$APP_ID</id>|<id>$NIGHTLY_DESK_ID</id>|g" \
-        -e "s|<name>Brother pdfly</name>|<name>Brother pdfly Nightly</name>|g" \
+        -e "s|<name>Brother Pdfly</name>|<name>Brother Pdfly Nightly</name>|g" \
         -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$NIGHTLY_DESK_ID.desktop</launchable>|g" \
         -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$NIGHTLY_DESK_ID</icon>|g" \
         -e "s|<binary>brother-pdfly</binary>|<binary>$NFPM_BIN</binary>|g" \
@@ -272,13 +272,13 @@ exec "$APPDIR/usr/bin/brother-pdfly" \
 APPRUN
     chmod 755 "$APPDIR/AppRun"
     sed -e "s|^Icon=$APP_ID$|Icon=$APPIMAGE_ID|" \
-        -e "s|^Name=Brother pdfly$|Name=Brother pdfly Nightly|" \
+        -e "s|^Name=Brother Pdfly$|Name=Brother Pdfly Nightly|" \
         -e '/^MimeType=/d' \
         "$APPDIR/usr/share/applications/$APP_ID.desktop" >"$APPDIR/usr/share/applications/$APPIMAGE_ID.desktop"
     rm -f "$APPDIR/usr/share/applications/$APP_ID.desktop"
     cp "$APPDIR/usr/share/applications/$APPIMAGE_ID.desktop" "$APPDIR/$APPIMAGE_ID.desktop"
     sed -e "s|<id>$APP_ID</id>|<id>$APPIMAGE_ID</id>|g" \
-        -e "s|<name>Brother pdfly</name>|<name>Brother pdfly Nightly</name>|g" \
+        -e "s|<name>Brother Pdfly</name>|<name>Brother Pdfly Nightly</name>|g" \
         -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$APPIMAGE_ID.desktop</launchable>|g" \
         -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$APPIMAGE_ID</icon>|g" \
         "$APPDIR/usr/share/metainfo/$APP_ID.metainfo.xml" >"$APPDIR/usr/share/metainfo/$APPIMAGE_ID.metainfo.xml"

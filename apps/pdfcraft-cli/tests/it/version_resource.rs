@@ -33,9 +33,9 @@ fn the_exe_has_version_info_with_the_package_version() {
     let start = find(&exe, &utf16("VS_VERSION_INFO")).expect("no version resource");
     let resource = &exe[start..];
     for (key, value) in [
-        ("ProductName", "Brother pdfly"),
-        ("FileDescription", "Brother pdfly command-line tool"),
-        ("LegalCopyright", "Copyright (c) the Brother pdfly contributors. MIT OR Apache-2.0."),
+        ("ProductName", "Brother Pdfly"),
+        ("FileDescription", "Brother Pdfly command-line tool"),
+        ("LegalCopyright", "Copyright (c) the Brother Pdfly contributors. MIT OR Apache-2.0."),
         ("OriginalFilename", "brother-pdfly-cli.exe"),
         ("InternalName", "brother-pdfly-cli"),
         ("FileVersion", env!("CARGO_PKG_VERSION")),

@@ -1,6 +1,6 @@
 [package]
 name = "pdfcraft"
-description = "Brother pdfly desktop app"
+description = "Brother Pdfly desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

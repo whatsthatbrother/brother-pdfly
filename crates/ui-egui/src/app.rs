@@ -61,7 +61,7 @@ pub struct AppServices {
     recovery_dir: Option<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))]
     updater: craft::update::updater::Updater,
-    /// Whether update checks run: only with a feed of Brother pdfly's own. The inherited default
+    /// Whether update checks run: only with a feed of Brother Pdfly's own. The inherited default
     /// feed is PdfCraft's ([`pdfcraft_brand::UPDATES`]); a source passed in (tests) counts as one.
     #[cfg(not(target_arch = "wasm32"))]
     updates_on: bool,
@@ -651,7 +651,7 @@ impl PdfCraftApp {
             .scale(Scale::new(crate::ui_scale::zoom(self.ui_scale, system, native)))
             // Wheel notches scale through the canvas's wheel line; touchpad points through this gain (#1904).
             .wheel_speed(WheelSpeed::new(1.0, self.scroll_speed.touchpad_gain()));
-        // Brother pdfly's own colours (assets/theme/brother-pdfly.json); Graphite if the file ever fails to parse.
+        // Brother Pdfly's own colours (assets/theme/brother-pdfly.json); Graphite if the file ever fails to parse.
         if let Some(def) = brother_theme() {
             root = root.library_theme(Arc::clone(def));
         } else if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
@@ -1049,7 +1049,7 @@ impl PdfCraftApp {
     }
 }
 
-/// The Brother pdfly design theme (`assets/theme/brother-pdfly.json`), parsed once. `None`, with a
+/// The Brother Pdfly design theme (`assets/theme/brother-pdfly.json`), parsed once. `None`, with a
 /// warning in the log, if the file does not parse: the interface then keeps the framework's Graphite.
 pub fn brother_theme() -> Option<&'static Arc<craft::theme::ThemeDef>> {
     static THEME: std::sync::OnceLock<Option<Arc<craft::theme::ThemeDef>>> = std::sync::OnceLock::new();
@@ -1057,7 +1057,7 @@ pub fn brother_theme() -> Option<&'static Arc<craft::theme::ThemeDef>> {
         .get_or_init(|| match craft::theme::format::parse(include_bytes!("../../../assets/theme/brother-pdfly.json")) {
             Ok(file) => Some(Arc::new(file.theme)),
             Err(errors) => {
-                log::warn!("the Brother pdfly theme did not parse: {errors:?}");
+                log::warn!("the Brother Pdfly theme did not parse: {errors:?}");
                 None
             }
         })
@@ -1066,7 +1066,7 @@ pub fn brother_theme() -> Option<&'static Arc<craft::theme::ThemeDef>> {
 
 #[cfg(test)]
 mod brother_theme_tests {
-    /// Brother pdfly's design theme parses, and resolves in both modes without a failed contrast
+    /// Brother Pdfly's design theme parses, and resolves in both modes without a failed contrast
     /// check (text 4.5:1, controls 3:1), so a palette edit that breaks readability fails here.
     #[test]
     fn brother_theme_resolves_without_contrast_warnings() {

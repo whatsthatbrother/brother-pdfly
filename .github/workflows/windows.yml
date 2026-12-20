@@ -70,4 +70,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem dist/release -Include *.msi, *.zip -Recurse | ForEach-Object FullName
-          gh release create $env:GITHUB_REF_NAME $files --title "Brother pdfly $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          gh release create $env:GITHUB_REF_NAME $files --title "Brother Pdfly $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md

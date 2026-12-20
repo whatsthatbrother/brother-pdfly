@@ -1,4 +1,4 @@
-//! Where Brother pdfly lives on the web. One table, so the Help menu, the About dialog, the home
+//! Where Brother Pdfly lives on the web. One table, so the Help menu, the About dialog, the home
 //! screen, the CLI and the README agree. The addresses themselves are in [`pdfcraft_brand::links`].
 
 use icu_properties::props::Script;
@@ -18,9 +18,9 @@ pub struct Link {
 
 /// In the order they are shown.
 pub const LINKS: &[Link] = &[
-    Link { command: "help.app_page", label: "Brother pdfly web page", url: APP_PAGE, icon: "globe" },
+    Link { command: "help.app_page", label: "Brother Pdfly web page", url: APP_PAGE, icon: "globe" },
     Link { command: "help.report_problem", label: "Report a problem", url: ISSUES, icon: "messages-square" },
-    Link { command: "help.github", label: "Brother pdfly on GitHub", url: GITHUB, icon: "code-xml" },
+    Link { command: "help.github", label: "Brother Pdfly on GitHub", url: GITHUB, icon: "code-xml" },
     Link { command: "help.website", label: "Brother Workly Office website", url: WEBSITE, icon: "open" },
 ];
 

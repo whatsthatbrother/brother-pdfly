@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Record the facts behind a scanner detection of Brother pdfly Windows files: SHA-256, Authenticode
+  Record the facts behind a scanner detection of Brother Pdfly Windows files: SHA-256, Authenticode
   status and, with -YaraExe and -YaraRule, the matched strings and offsets of an external YARA rule.
 
 .DESCRIPTION

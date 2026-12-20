@@ -1,12 +1,12 @@
-Brother pdfly portable mode
+Brother Pdfly portable mode
 
-While this file sits next to brother-pdfly.exe, Brother pdfly keeps its settings, log files, crash-recovery
+While this file sits next to brother-pdfly.exe, Brother Pdfly keeps its settings, log files, crash-recovery
 autosaves and new digital IDs in the BrotherPdflyData folder beside it, and writes nothing to
-%APPDATA% or %LOCALAPPDATA%. Copy the whole folder to move Brother pdfly with its settings.
+%APPDATA% or %LOCALAPPDATA%. Copy the whole folder to move Brother Pdfly with its settings.
 
-Delete this file to use the normal per-user folders (%APPDATA%\Brother pdfly and
-%LOCALAPPDATA%\Brother pdfly) instead. If BrotherPdflyData can't be written (for example on a read-only
-drive), Brother pdfly says so and uses the per-user folders instead.
+Delete this file to use the normal per-user folders (%APPDATA%\Brother Pdfly and
+%LOCALAPPDATA%\Brother Pdfly) instead. If BrotherPdflyData can't be written (for example on a read-only
+drive), Brother Pdfly says so and uses the per-user folders instead.
 
 Opening PDF files with this copy
 
@@ -16,28 +16,28 @@ stick. To offer it in Settings > Apps > Default apps, open PowerShell in this fo
   $exe = (Resolve-Path .\brother-pdfly.exe).Path
   $c = "HKCU:\Software\Classes"
   $cap = "HKCU:\Software\BrotherPdfly.Portable\Capabilities"
-  foreach ($k in "$c\Brother pdfly.Portable\shell\open\command", "$c\.pdf\OpenWithProgids",
+  foreach ($k in "$c\Brother Pdfly.Portable\shell\open\command", "$c\.pdf\OpenWithProgids",
                  "$cap\FileAssociations", "HKCU:\Software\RegisteredApplications") {
     if (!(Test-Path $k)) { New-Item -Path $k -Force | Out-Null }
   }
-  Set-Item -Path "$c\Brother pdfly.Portable" -Value "PDF Document"
-  Set-Item -Path "$c\Brother pdfly.Portable\shell\open\command" -Value "`"$exe`" `"%1`""
-  New-ItemProperty -Path "$c\.pdf\OpenWithProgids" -Name Brother pdfly.Portable -Value "" -PropertyType String -Force | Out-Null
-  New-ItemProperty -Path $cap -Name ApplicationName -Value "Brother pdfly (portable)" -PropertyType String -Force | Out-Null
+  Set-Item -Path "$c\Brother Pdfly.Portable" -Value "PDF Document"
+  Set-Item -Path "$c\Brother Pdfly.Portable\shell\open\command" -Value "`"$exe`" `"%1`""
+  New-ItemProperty -Path "$c\.pdf\OpenWithProgids" -Name Brother Pdfly.Portable -Value "" -PropertyType String -Force | Out-Null
+  New-ItemProperty -Path $cap -Name ApplicationName -Value "Brother Pdfly (portable)" -PropertyType String -Force | Out-Null
   New-ItemProperty -Path $cap -Name ApplicationDescription -Value "Open-source PDF workbench" -PropertyType String -Force | Out-Null
-  New-ItemProperty -Path "$cap\FileAssociations" -Name .pdf -Value Brother pdfly.Portable -PropertyType String -Force | Out-Null
-  New-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "Brother pdfly (portable)" -Value "Software\BrotherPdfly.Portable\Capabilities" -PropertyType String -Force | Out-Null
+  New-ItemProperty -Path "$cap\FileAssociations" -Name .pdf -Value Brother Pdfly.Portable -PropertyType String -Force | Out-Null
+  New-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "Brother Pdfly (portable)" -Value "Software\BrotherPdfly.Portable\Capabilities" -PropertyType String -Force | Out-Null
 
-Then open Settings > Apps > Default apps, search for .pdf (or for Brother pdfly) and choose it. This
+Then open Settings > Apps > Default apps, search for .pdf (or for Brother Pdfly) and choose it. This
 changes only your own user's settings (HKEY_CURRENT_USER), and it doesn't change the default app by
 itself. If you move or rename this folder, run it again from the new place.
 
 To undo, first choose another app for .pdf in Settings > Apps > Default apps (otherwise Windows
 keeps pointing PDF files at the removed entry), then run:
 
-  Remove-Item -Path "HKCU:\Software\Classes\Brother pdfly.Portable", "HKCU:\Software\BrotherPdfly.Portable" -Recurse -ErrorAction SilentlyContinue
-  Remove-ItemProperty -Path "HKCU:\Software\Classes\.pdf\OpenWithProgids" -Name Brother pdfly.Portable -ErrorAction SilentlyContinue
-  Remove-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "Brother pdfly (portable)" -ErrorAction SilentlyContinue
+  Remove-Item -Path "HKCU:\Software\Classes\Brother Pdfly.Portable", "HKCU:\Software\BrotherPdfly.Portable" -Recurse -ErrorAction SilentlyContinue
+  Remove-ItemProperty -Path "HKCU:\Software\Classes\.pdf\OpenWithProgids" -Name Brother Pdfly.Portable -ErrorAction SilentlyContinue
+  Remove-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "Brother Pdfly (portable)" -ErrorAction SilentlyContinue
   foreach ($k in "HKCU:\Software\Classes\.pdf\OpenWithProgids", "HKCU:\Software\Classes\.pdf") {
     $i = Get-Item -Path $k -ErrorAction SilentlyContinue
     if ($i -and $i.ValueCount -eq 0 -and $i.SubKeyCount -eq 0) { Remove-Item -Path $k }

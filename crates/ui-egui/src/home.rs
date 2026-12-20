@@ -152,7 +152,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     if files.is_empty() && app.recent_limit > 0 {
         screen = screen.max_recent(0).section(StartPlace::AfterSections, |ui, _| {
             Section::fixed(tl!("Recent").to_string()).strength(HeaderStrength::Heading).quiet_header().show(ui, |ui, _| {
-                Text::new(tl!("Files you open in Brother pdfly appear here. Drop a PDF anywhere to open it.").to_string())
+                Text::new(tl!("Files you open in Brother Pdfly appear here. Drop a PDF anywhere to open it.").to_string())
                     .shade(Shade::Muted)
                     .show(ui);
             });
@@ -170,7 +170,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         .section(StartPlace::BeforeRecent, |ui, _| {
             Row::new().show(ui, |ui, _| {
                 brand::mark(ui, PictureSize::Thumb(ThumbSize::Medium));
-                let _ = Text::new(tl!("Welcome to Brother pdfly").to_string()).role(TypeRole::Display).show(ui);
+                let _ = Text::new(tl!("Welcome to Brother Pdfly").to_string()).role(TypeRole::Display).show(ui);
             });
             let _ = Text::new(tl!(pdfcraft_brand::TAGLINE).to_string()).show(ui);
         });
@@ -210,7 +210,7 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         .section(StartPlace::AfterSections, |ui, _| {
             let _ = Text::new(tl!("Privacy").to_string()).role(TypeRole::SectionCaption).shade(Shade::Muted).show(ui);
             let _ = Text::new(
-                tl!("Brother pdfly works offline. No telemetry, no account, and no cloud processing unless you add a provider.").to_string(),
+                tl!("Brother Pdfly works offline. No telemetry, no account, and no cloud processing unless you add a provider.").to_string(),
             )
             .show(ui);
         });
@@ -288,7 +288,7 @@ mod tests {
         let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1500.0, 1200.0)).build_eframe(|cc| {
             crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
             {
-                let info = craft::host::AppInfo { id: "pdfcraft", name: "Brother pdfly", version: "0" };
+                let info = craft::host::AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" };
                 let jobs = std::sync::Arc::new(craft::host::ManualJobs::new());
                 let host = craft::host::Host::builder(info).jobs(jobs).build();
                 let mut app = PdfCraftApp::for_unit_tests_on(std::sync::Arc::new(host));

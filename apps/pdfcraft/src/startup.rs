@@ -152,7 +152,7 @@ pub(crate) fn test_app() -> PdfCraftApp {
     use craft::platform::clipboard::{Clipboard, SystemClipboard};
     use craft::platform::open::FileIntake;
     use craft::platform::watch::FileWatch;
-    let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother pdfly", version: "0" }).jobs(std::sync::Arc::new(InlineJobs)).build();
+    let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" }).jobs(std::sync::Arc::new(InlineJobs)).build();
     let clipboard = Clipboard::new(SystemClipboard::new());
     let services = pdfcraft_ui_egui::AppServices::new(
         Wake::none(),

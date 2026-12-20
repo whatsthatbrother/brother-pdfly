@@ -12,7 +12,7 @@ pub enum Mode {
     Edit,
     Convert,
     Sign,
-    /// Comments: the Add comments tools (Brother pdfly's mode strip).
+    /// Comments: the Add comments tools (Brother Pdfly's mode strip).
     Comment,
     /// Organize pages: the page grid's tools.
     Organize,

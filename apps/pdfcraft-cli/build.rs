@@ -26,9 +26,9 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     let mut res = winresource::WindowsResource::new();
-    res.set("ProductName", "Brother pdfly")
-        .set("FileDescription", "Brother pdfly command-line tool")
-        .set("LegalCopyright", "Copyright (c) the Brother pdfly contributors. MIT OR Apache-2.0.")
+    res.set("ProductName", "Brother Pdfly")
+        .set("FileDescription", "Brother Pdfly command-line tool")
+        .set("LegalCopyright", "Copyright (c) the Brother Pdfly contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "brother-pdfly-cli.exe")
         .set("InternalName", "brother-pdfly-cli");
     if let Err(e) = res.compile() {

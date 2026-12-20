@@ -19,7 +19,7 @@ vendor: Workly
 homepage: https://whatsthatbrother.github.io/workly/pdfly/
 license: MIT OR Apache-2.0
 description: |-
-  Brother pdfly (Brother Workly Office), a native PDF workbench built on PdfCraft: read, comment, fill and sign forms,
+  Brother Pdfly (Brother Workly Office), a native PDF workbench built on PdfCraft: read, comment, fill and sign forms,
   organize, combine, split, edit, redact, protect and export PDFs.
   Includes brother-pdfly-cli, a headless command runner and opt-in MCP server.
 

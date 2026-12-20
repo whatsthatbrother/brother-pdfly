@@ -85,7 +85,7 @@ fn startup_breadcrumbs_reach_the_portable_log_before_quit() {
         {
             break socket;
         }
-        assert!(app.0.try_wait().unwrap().is_none(), "Brother pdfly exited during startup");
+        assert!(app.0.try_wait().unwrap().is_none(), "Brother Pdfly exited during startup");
         assert!(Instant::now() < deadline, "listening on {listening:?}; startup log: {:?}", std::fs::read_to_string(&log));
         std::thread::sleep(Duration::from_millis(100));
     };
@@ -113,7 +113,7 @@ fn startup_breadcrumbs_reach_the_portable_log_before_quit() {
         assert_eq!(serde_json::from_str::<serde_json::Value>(&reply).unwrap()["ok"], true);
     }
     while app.0.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "Brother pdfly did not quit");
+        assert!(Instant::now() < deadline, "Brother Pdfly did not quit");
         std::thread::sleep(Duration::from_millis(100));
     }
     assert!(app.0.wait().unwrap().success());

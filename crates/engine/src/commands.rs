@@ -481,12 +481,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("prepress.hairlines", "Fix hairlines…", None, None, Modification, "minus"),
     c("page.properties", "Page properties…", PAGES, None, Modification, "info"),
     c("help.shortcuts", "Keyboard shortcuts", HELP, None, Nothing, "circle-help"),
-    c("help.app_page", "Brother pdfly web page", HELP, None, Nothing, "globe"),
+    c("help.app_page", "Brother Pdfly web page", HELP, None, Nothing, "globe"),
     c("help.report_problem", "Report a problem", HELP, None, Nothing, "messages-square"),
-    c("help.github", "Brother pdfly on GitHub", HELP, None, Nothing, "code-xml"),
+    c("help.github", "Brother Pdfly on GitHub", HELP, None, Nothing, "code-xml"),
     c("help.website", "Brother Workly Office website", HELP, None, Nothing, "open"),
     c("help.check_updates", "Check for updates…", HELP, None, Nothing, "cloud"),
-    c("help.about", "About Brother pdfly", HELP, None, Nothing, "info"),
+    c("help.about", "About Brother Pdfly", HELP, None, Nothing, "info"),
 ];
 
 pub fn command(id: &str) -> Option<&'static CommandSpec> {

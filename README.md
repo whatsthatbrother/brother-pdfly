@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/io.github.whatsthatbrother.BrotherPdfly.png" width="128" height="128" alt="Brother pdfly icon: a white page with a blue letter b on a blue tile">
+  <img src="assets/app-icon/hicolor/256x256/apps/io.github.whatsthatbrother.BrotherPdfly.png" width="128" height="128" alt="Brother Pdfly icon: a white page with a blue letter b on a blue tile">
 </p>
 
-<h1 align="center">Brother pdfly</h1>
+<h1 align="center">Brother Pdfly</h1>
 
 <p align="center">
   <b>The PDF app of Brother Workly Office.</b><br>
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/pdfcraft-viewer.png" alt="Brother pdfly with the showcase PDF open, the Comments mode selected and threaded comments on the right" width="100%">
+  <img src="docs/images/pdfcraft-viewer.png" alt="Brother Pdfly with the showcase PDF open, the Comments mode selected and threaded comments on the right" width="100%">
 </p>
 
 <table>
@@ -41,7 +41,7 @@
 - **Comment, fill and sign:** annotations, interactive forms (AcroForm, XFA), digital signatures (PAdES).
 - **Secure:** open password-protected files, set passwords and permissions, redact for real.
 - **Convert:** export to Word (.docx), RTF and HTML; create PDFs from images and text; OCR scanned pages; PDF/A.
-- **OCR in Albanian and Macedonian:** with [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (and its `sqi` / `mkd` language data), Recognize text reads ë, ç and Cyrillic correctly. Choose the Tesseract engine and the language in the dialog; Brother pdfly finds `tesseract` on the PATH, or at the path in the `PDFCRAFT_TESSERACT` environment variable (on Windows, the full path to `tesseract.exe`).
+- **OCR in Albanian and Macedonian:** with [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (and its `sqi` / `mkd` language data), Recognize text reads ë, ç and Cyrillic correctly. Choose the Tesseract engine and the language in the dialog; Brother Pdfly finds `tesseract` on the PATH, or at the path in the `PDFCRAFT_TESSERACT` environment variable (on Windows, the full path to `tesseract.exe`).
 - **Automate:** `brother-pdfly-cli` runs every feature headless, and an opt-in MCP server lets AI agents use it inside folders you choose.
 - **Languages:** English and many more, Albanian (`sq`) included, when built with the translation catalogs.
 
@@ -71,7 +71,7 @@ Installers: `packaging/windows/package.ps1` (MSI and portable zip), `packaging/l
 
 ## Credits and licence
 
-Brother pdfly is built on **[PdfCraft](https://github.com/storytold/pdfcraft)** by the ArtCraft Team and
+Brother Pdfly is built on **[PdfCraft](https://github.com/storytold/pdfcraft)** by the ArtCraft Team and
 the PdfCraft contributors. It is not made, endorsed or supported by them. What was changed is listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

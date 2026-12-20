@@ -10,8 +10,8 @@ use super::pdf::{Content, Font, Fonts, Stamp, colors, name, text};
 /// Links to this prefix in showcase.html mark where annotations go.
 const MARKER_PREFIX: &str = "https://mark.pdfcraft.invalid/";
 
-const TITLE: &str = "Brother pdfly Showcase";
-const AUTHOR: &str = "Brother pdfly";
+const TITLE: &str = "Brother Pdfly Showcase";
+const AUTHOR: &str = "Brother Pdfly";
 const SUBJECT: &str = "A specimen document exercising typography, world scripts, vector graphics, \
                        MathML, forms, annotations, layers and attachments.";
 const KEYWORDS: &[&str] = &["PDF", "typography", "OpenType", "AcroForm", "annotations", "optional content", "PdfCraft"];
@@ -376,7 +376,7 @@ fn decode_text(bytes: &[u8]) -> String {
 fn tidy_title(title: &str) -> String {
     const ACRONYMS: &[&str] = &["PDF"];
     // Chrome drops the <br> between the two lines of the cover title.
-    if matches!(title, "BrotherpdflyShowcase" | "Brother pdflyShowcase" | "Brother pdfly Showcase" | "PdfCraftShowcase") {
+    if matches!(title, "BrotherpdflyShowcase" | "Brother PdflyShowcase" | "Brother Pdfly Showcase" | "PdfCraftShowcase") {
         return TITLE.to_string();
     }
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Brother pdfly
+Name=Brother Pdfly
 GenericName=PDF Editor
 Comment=Read, organize, combine, split and secure PDFs
 Exec=brother-pdfly %U
