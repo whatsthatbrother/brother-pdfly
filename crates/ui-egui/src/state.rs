@@ -12,9 +12,28 @@ pub enum Mode {
     Edit,
     Convert,
     Sign,
+    /// Comments: the Add comments tools (Brother pdfly's mode strip).
+    Comment,
+    /// Organize pages: the page grid's tools.
+    Organize,
+    /// Security: Protect a PDF (passwords, permissions, hidden information).
+    Protect,
 }
 
 impl Mode {
+    /// The tool panel a mode opens on the left; All tools for the modes without a tool of their own.
+    pub(crate) fn tool_panel(self) -> LeftPanel {
+        match self {
+            Self::Edit => LeftPanel::Tool("edit"),
+            Self::Convert => LeftPanel::Tool("export"),
+            Self::Sign => LeftPanel::Tool("fill_sign"),
+            Self::Comment => LeftPanel::Tool("comment"),
+            Self::Organize => LeftPanel::Tool("organize"),
+            Self::Protect => LeftPanel::Tool("protect"),
+            Self::AllTools | Self::Read => LeftPanel::AllTools,
+        }
+    }
+
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "all" => Some(Self::AllTools),
@@ -22,6 +41,9 @@ impl Mode {
             "edit" => Some(Self::Edit),
             "convert" => Some(Self::Convert),
             "sign" => Some(Self::Sign),
+            "comment" => Some(Self::Comment),
+            "organize" => Some(Self::Organize),
+            "protect" => Some(Self::Protect),
             _ => None,
         }
     }

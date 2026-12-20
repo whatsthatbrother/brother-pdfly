@@ -17,8 +17,17 @@ use pdfcraft_engine::catalog::{Availability, TOOL_GROUPS};
 
 use crate::{Mode, PdfCraftApp};
 
-/// The modes the strip offers. Read is a View command, not a tab.
-const MODES: [(Mode, &str); 4] = [(Mode::AllTools, "All tools"), (Mode::Edit, "Edit"), (Mode::Convert, "Convert"), (Mode::Sign, "E-Sign")];
+/// The modes the strip offers, grouped the way people work through a PDF: comment, organize, edit,
+/// fill and sign, secure, convert. Read is a View command (Read mode), not a tab.
+const MODES: [(Mode, &str); 7] = [
+    (Mode::AllTools, "All tools"),
+    (Mode::Comment, "Comments"),
+    (Mode::Organize, "Organize"),
+    (Mode::Edit, "Edit"),
+    (Mode::Sign, "Fill & Sign"),
+    (Mode::Protect, "Protect"),
+    (Mode::Convert, "Convert"),
+];
 
 /// The mode labels, keyed by position.
 struct ModeTabs;
@@ -59,7 +68,9 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         let document_buttons = ui.available_width() >= 200.0;
         // A tab shows its tools panel. With the panel closed, no tab is selected, so the
         // framework can select the same workspace again by pointer, keyboard, or accessibility.
-        let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == app.mode);
+        // The page grid counts as Organize pages, however it was opened (tool, thumbnails, command).
+        let current = if crate::panels::organize_panel::showing(app) { Mode::Organize } else { app.mode };
+        let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == current);
         Bar::new(tl!("Modes"), BarKind::Tool)
             .trailing(|ui, _| {
                 if hidden.toolbar {

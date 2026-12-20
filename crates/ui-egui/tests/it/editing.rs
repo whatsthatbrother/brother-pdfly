@@ -4238,7 +4238,8 @@ fn a_paragraph_editor_opens_at_full_opacity() {
     h.drag_at(top.center());
     h.run_steps(1);
     h.drop_at(top.center());
-    let theme = craft::theme::builtins().iter().find(|theme| theme.id.as_str() == "craft.graphite").unwrap();
+    // The theme the app draws with (Brother pdfly's own).
+    let theme = pdfcraft_ui_egui::brother_theme().expect("the app theme parses").as_ref();
     let appearance = craft::theme::Appearance {
         mode: craft::theme::Mode::Light,
         contrast: craft::theme::Contrast::Standard,
@@ -10819,12 +10820,12 @@ fn mode_tab(h: &Harness<'static, PdfCraftApp>, label: &str) -> egui::Rect {
 }
 
 /// Hover each mode bar tab that page 1's text lies under after scrolling it up under the bar.
-/// With All tools closed the text lies under Edit, Convert and E-Sign.
+/// With All tools closed the text lies under Comments, Organize and Edit.
 fn hover_mode_tabs(h: &mut Harness<'static, PdfCraftApp>, text: egui::Rect) {
     h.state_mut().views[0].view.go_to = Some(craft::pages::ui::GoTo::Top { page: 0, fraction: 0.5 });
     h.run_steps(4);
     let offset = h.state().views[0].page_screen_rect(0).expect("on screen").top();
-    for label in ["Edit", "Convert", "E-Sign"] {
+    for label in ["Comments", "Organize", "Edit"] {
         let at = mode_tab(h, label).center();
         assert!(text.translate(egui::vec2(0.0, offset)).contains(at), "the text lies under {label}");
         h.hover_at(at);

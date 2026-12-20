@@ -108,9 +108,10 @@ fn cases() -> Vec<Case> {
             page: "Documents and view",
             edit: |h| {
                 // A choice row is a drop-down: its options show once it opens.
-                choose(h, "Default workspace mode", "E-Sign");
+                // Protect: a mode Brother pdfly added, and a label no tool in the All tools list also has.
+                choose(h, "Default workspace mode", "Protect");
             },
-            applied: |a| a.default_mode == Mode::Sign,
+            applied: |a| a.default_mode == Mode::Protect,
         },
         Case {
             name: "layout and continuous on the active view",

@@ -16,6 +16,21 @@
   <a href="https://github.com/whatsthatbrother/brother-pdfly/issues">Report a problem</a>
 </p>
 
+<p align="center">
+  <img src="docs/images/pdfcraft-viewer.png" alt="Brother pdfly with the showcase PDF open, the Comments mode selected and threaded comments on the right" width="100%">
+</p>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/pdfcraft-dark.png" alt="The dark theme with a code listing page and the comments panel"></td>
+<td width="50%"><img src="docs/images/pdfcraft-organize.png" alt="Organize pages: a grid of page thumbnails with three pages selected"></td>
+</tr>
+<tr>
+<td align="center"><sub>Dark theme</sub></td>
+<td align="center"><sub>Organize pages</sub></td>
+</tr>
+</table>
+
 ---
 
 ## What it does

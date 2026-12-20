@@ -576,7 +576,10 @@ fn mode_table<'a>() -> Table<'a, Mode> {
         (Mode::Read, "read", tl!("Read")),
         (Mode::Edit, "edit", tl!("Edit")),
         (Mode::Convert, "convert", tl!("Convert")),
-        (Mode::Sign, "sign", tl!("E-Sign")),
+        (Mode::Sign, "sign", tl!("Fill & Sign")),
+        (Mode::Comment, "comment", tl!("Comments")),
+        (Mode::Organize, "organize", tl!("Organize")),
+        (Mode::Protect, "protect", tl!("Protect")),
     ]
 }
 

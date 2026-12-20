@@ -48,6 +48,16 @@ changes against the upstream commit above are:
   `Brother Workly Office\Brother pdfly`), Linux desktop entry, AppStream and deb/rpm metadata, macOS
   bundle name, FreeBSD archive names.
 
+**Interface (Phase 3: redesign)**
+
+- Own design theme `assets/theme/brother-pdfly.json` ("Brother blue" accent, cool neutrals) in
+  place of the framework's Graphite, contrast-checked in light and dark by a test.
+- Mode strip: All tools · Comments · Organize pages · Edit · Fill & Sign · Security · Convert
+  (new `Mode::Comment`, `Mode::Organize`, `Mode::Protect`; each opens its tool panel). The strip
+  shows Organize pages while the page grid is open.
+- The showcase document (`assets/demo/showcase.html`, `xtask/src/demo_pdf`) names Brother pdfly.
+- `crates/ui-egui/examples/shot.rs` installs the interface runtime, so headless screenshots run.
+
 **Not rebranded on purpose**
 
 - The upstream nightly channel (`ai.storyteller.pdfcraft.nightly`, `pdfcraft-nightly*` icons and

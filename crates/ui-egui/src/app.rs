@@ -650,7 +650,10 @@ impl PdfCraftApp {
             .scale(Scale::new(crate::ui_scale::zoom(self.ui_scale, system, native)))
             // Wheel notches scale through the canvas's wheel line; touchpad points through this gain (#1904).
             .wheel_speed(WheelSpeed::new(1.0, self.scroll_speed.touchpad_gain()));
-        if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
+        // Brother pdfly's own colours (assets/theme/brother-pdfly.json); Graphite if the file ever fails to parse.
+        if let Some(def) = brother_theme() {
+            root = root.library_theme(Arc::clone(def));
+        } else if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
             root.set_theme(theme);
         }
         root.sizes = Arc::clone(sizes);
@@ -1037,6 +1040,38 @@ impl PdfCraftApp {
         // Whichever way another tab came to the front, it shows instead of the expanded view.
         if self.all_tools_full && self.all_tools_tab != self.shown_tab() {
             self.all_tools_full = false;
+        }
+    }
+}
+
+/// The Brother pdfly design theme (`assets/theme/brother-pdfly.json`), parsed once. `None`, with a
+/// warning in the log, if the file does not parse: the interface then keeps the framework's Graphite.
+pub fn brother_theme() -> Option<&'static Arc<craft::theme::ThemeDef>> {
+    static THEME: std::sync::OnceLock<Option<Arc<craft::theme::ThemeDef>>> = std::sync::OnceLock::new();
+    THEME
+        .get_or_init(|| match craft::theme::format::parse(include_bytes!("../../../assets/theme/brother-pdfly.json")) {
+            Ok(file) => Some(Arc::new(file.theme)),
+            Err(errors) => {
+                log::warn!("the Brother pdfly theme did not parse: {errors:?}");
+                None
+            }
+        })
+        .as_ref()
+}
+
+#[cfg(test)]
+mod brother_theme_tests {
+    /// Brother pdfly's design theme parses, and resolves in both modes without a failed contrast
+    /// check (text 4.5:1, controls 3:1), so a palette edit that breaks readability fails here.
+    #[test]
+    fn brother_theme_resolves_without_contrast_warnings() {
+        use craft::theme::{Appearance, Contrast, Mode, Size, TextSize, resolve};
+        let theme = super::brother_theme().expect("assets/theme/brother-pdfly.json parses");
+        for mode in [Mode::Light, Mode::Dark] {
+            let appearance =
+                Appearance { mode, contrast: Contrast::Standard, size: Size::Comfortable, text_size: TextSize::Small, reduced_motion: false };
+            let resolved = resolve(theme, appearance, None);
+            assert!(resolved.warnings.is_empty(), "{mode:?}: {:?}", resolved.warnings);
         }
     }
 }

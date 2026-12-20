@@ -75,6 +75,7 @@ use pdfcraft_engine::{DocId, Session};
 pub use app::AppServices;
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::UpdateSource;
+pub use app::brother_theme;
 pub use canvas::DocView;
 
 /// Smallest window the shell is laid out for, in egui points (logical pixels, so the OS scale

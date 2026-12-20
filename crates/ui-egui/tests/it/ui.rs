@@ -3382,3 +3382,24 @@ fn shift_drops_the_snap_marker_when_it_moves_the_point_off_the_target() {
     h.run_steps(1);
     assert!(marked(&h, "Path"), "the point stays on its target");
 }
+
+/// Each mode tab of Brother pdfly's strip opens its own tool panel, and the strip shows the tab
+/// as current.
+#[test]
+fn mode_tabs_open_their_tool_panels() {
+    use pdfcraft_ui_egui::{LeftPanel, Mode};
+    let mut h = harness(|_| {});
+    for (label, mode, panel) in [
+        ("Comments", Mode::Comment, LeftPanel::Tool("comment")),
+        ("Organize", Mode::Organize, LeftPanel::Tool("organize")),
+        ("Protect", Mode::Protect, LeftPanel::Tool("protect")),
+        ("Fill & Sign", Mode::Sign, LeftPanel::Tool("fill_sign")),
+        ("All tools", Mode::AllTools, LeftPanel::AllTools),
+    ] {
+        let tab = h.get_all_by_role_and_label(egui::accesskit::Role::Tab, label).find(|n| n.rect().bottom() < 120.0).expect("a mode tab");
+        tab.click();
+        h.run_steps(3);
+        assert_eq!(h.state().mode, mode, "{label}");
+        assert_eq!(h.state().left, panel, "{label} opens its panel");
+    }
+}
