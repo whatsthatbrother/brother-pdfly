@@ -1,6 +1,7 @@
 {
   "id": "pdfcraft",
   "name": "Brother Pdfly",
+  "registryKey": "BrotherPdfly",
   "upgradeCode": "BF663C06-5950-41A3-9F45-DC4685575ED5",
   "sources": [
     "pdfcraft.wxs",
@@ -80,25 +81,25 @@
     ],
     [
       "-1",
-      "Software\\Brother Pdfly\\Capabilities",
+      "Software\\BrotherPdfly\\Capabilities",
       "ApplicationName",
       "Brother Pdfly"
     ],
     [
       "-1",
-      "Software\\Brother Pdfly\\Capabilities",
+      "Software\\BrotherPdfly\\Capabilities",
       "ApplicationDescription",
       "Open-source PDF workbench"
     ],
     [
       "-1",
-      "Software\\Brother Pdfly\\Capabilities",
+      "Software\\BrotherPdfly\\Capabilities",
       "ApplicationIcon",
       "[#PdfcraftExe],0"
     ],
     [
       "-1",
-      "Software\\Brother Pdfly\\Capabilities\\FileAssociations",
+      "Software\\BrotherPdfly\\Capabilities\\FileAssociations",
       ".pdf",
       "BrotherPdfly.Document"
     ],
@@ -106,17 +107,17 @@
       "-1",
       "Software\\RegisteredApplications",
       "Brother Pdfly",
-      "Software\\Brother Pdfly\\Capabilities"
+      "Software\\BrotherPdfly\\Capabilities"
     ],
     [
       "-1",
-      "Software\\Brother Pdfly\\Shortcuts",
+      "Software\\BrotherPdfly\\Shortcuts",
       "StartMenu",
       "#1"
     ],
     [
       "-1",
-      "Software\\Brother Pdfly\\Shortcuts",
+      "Software\\BrotherPdfly\\Shortcuts",
       "Desktop",
       "#1"
     ],
