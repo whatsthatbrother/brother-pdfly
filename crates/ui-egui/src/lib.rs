@@ -13,13 +13,14 @@
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
-    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.pdfcraft.png")),
-    accent: Some([0xb7, 0x02, 0x28]),
+    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/io.github.whatsthatbrother.BrotherPdfly.png")),
+    accent: Some([0x2a, 0x4b, 0xd7]),
     ..craft::update::suite::PDFCRAFT
 };
 
 /// PdfCraft as the framework's services know it (the host, About, recovery).
-pub const APP_INFO: craft::host::AppInfo = craft::host::AppInfo { id: "pdfcraft", name: "PdfCraft", version: env!("CARGO_PKG_VERSION") };
+pub const APP_INFO: craft::host::AppInfo =
+    craft::host::AppInfo { id: pdfcraft_brand::folders::UNIX, name: pdfcraft_brand::NAME, version: env!("CARGO_PKG_VERSION") };
 
 /// Translate an English UI string into the current language (see [`i18n`]).
 macro_rules! tl {

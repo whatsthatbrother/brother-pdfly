@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=PdfCraft
+Name=Brother pdfly
 GenericName=PDF Editor
 Comment=Read, organize, combine, split and secure PDFs
-Exec=pdfcraft %U
-TryExec=pdfcraft
-Icon=ai.storyteller.pdfcraft
+Exec=brother-pdfly %U
+TryExec=brother-pdfly
+Icon=io.github.whatsthatbrother.BrotherPdfly
 Terminal=false
 StartupNotify=true
-StartupWMClass=ai.storyteller.pdfcraft
+StartupWMClass=io.github.whatsthatbrother.BrotherPdfly
 Categories=Office;Viewer;
 Keywords=pdf;viewer;editor;annotate;sign;forms;merge;split;
 MimeType=application/pdf;

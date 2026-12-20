@@ -6417,6 +6417,7 @@ dependencies = [
  "fmv-macos-events",
  "log",
  "pdfcraft-automation",
+ "pdfcraft-brand",
  "pdfcraft-engine",
  "pdfcraft-platform",
  "pdfcraft-ui-egui",
@@ -6481,6 +6482,7 @@ dependencies = [
  "craft-prc",
  "craft-wordmodel",
  "flate2",
+ "pdfcraft-brand",
  "pdfcraft-cos",
  "pdfcraft-engine",
  "pdfcraft-fonts",
@@ -6497,6 +6499,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdfcraft-brand"
+version = "0.23.1"
+
+[[package]]
 name = "pdfcraft-cli"
 version = "0.23.1"
 dependencies = [
@@ -6505,6 +6511,7 @@ dependencies = [
  "craft-image-codecs",
  "pdfcraft-audit",
  "pdfcraft-automation",
+ "pdfcraft-brand",
  "pdfcraft-cos",
  "pdfcraft-engine",
  "pdfcraft-platform",
@@ -6551,6 +6558,7 @@ dependencies = [
  "hayro-ccitt",
  "hayro-syntax",
  "image",
+ "pdfcraft-brand",
  "pdfcraft-cos",
  "pdfcraft-filters",
  "pdfcraft-fonts",
@@ -6605,6 +6613,7 @@ dependencies = [
  "pdfcraft-a11y",
  "pdfcraft-annot",
  "pdfcraft-audit",
+ "pdfcraft-brand",
  "pdfcraft-compare",
  "pdfcraft-content",
  "pdfcraft-cos",
@@ -6650,6 +6659,7 @@ dependencies = [
  "craft-zip",
  "flate2",
  "image",
+ "pdfcraft-brand",
 ]
 
 [[package]]
@@ -6818,6 +6828,7 @@ dependencies = [
  "craft-cms",
  "craft-print",
  "log",
+ "pdfcraft-brand",
  "pdfcraft-content",
  "pdfcraft-cos",
  "pdfcraft-model",
@@ -6900,6 +6911,7 @@ dependencies = [
  "p521",
  "pbkdf2",
  "pdfcraft-annot",
+ "pdfcraft-brand",
  "pdfcraft-content",
  "pdfcraft-cos",
  "pdfcraft-fonts",
@@ -6952,6 +6964,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "pdfcraft-brand",
  "pdfcraft-content",
  "pdfcraft-cos",
  "pdfcraft-engine",
@@ -6992,6 +7005,7 @@ dependencies = [
  "eframe",
  "egui",
  "js-sys",
+ "pdfcraft-brand",
  "pdfcraft-ui-egui",
  "serde_json",
  "wasm-bindgen-futures",

@@ -66,7 +66,7 @@ fn window(dir: &Path, folder: &Path, switch: Arc<AtomicBool>) -> Harness<'static
         settings.read_root = folder.to_string_lossy().into_owned();
         settings.write_root = folder.to_string_lossy().into_owned();
         let save = Box::new(|_: &pdfcraft_ui_egui::agents::AgentPrefs| Ok(()));
-        app.with_agents(Agents::new(dir, "PdfCraft test".into(), switch, settings, save, prefix_guards()));
+        app.with_agents(Agents::new(dir, "Brother pdfly test".into(), switch, settings, save, prefix_guards()));
         app
     })
 }
@@ -105,7 +105,7 @@ fn connect(dir: &Path) -> Arc<std::sync::Mutex<ControlClient>> {
 }
 
 // The launcher's switch on: the window listens and publishes where; off: it stops and the
-// connection file goes, so `pdfcraft-cli mcp` finds no window.
+// connection file goes, so `brother-pdfly-cli mcp` finds no window.
 #[test]
 fn the_switch_starts_and_stops_the_window_for_agents() {
     let base = temp("switch");

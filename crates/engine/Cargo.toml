@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+pdfcraft-brand = { workspace = true }
 craft-docpath = { workspace = true }
 craft-font-catalog = { workspace = true }
 craft-image-codecs = { workspace = true }

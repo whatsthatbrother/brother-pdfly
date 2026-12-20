@@ -51,11 +51,38 @@ static I18N: LazyLock<Arc<I18n>> = LazyLock::new(host_catalogs);
 /// changing another app's date format, or the process-wide catalogs used for app text.
 pub fn host_catalogs() -> Arc<I18n> {
     let offered: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
-    let (i18n, problems) = I18n::new(CRAFT_I18N, &offered);
+    let (i18n, problems) =
+        I18n::from_owned(CRAFT_I18N.iter().map(|&(code, shared, app)| (code.to_owned(), shared.to_owned(), branded_catalog(app))), &offered);
     for problem in problems {
         log::warn!("interface catalogs: {problem}");
     }
     Arc::new(i18n)
+}
+
+/// An app catalog (craft-i18n TSV) made to speak of Brother pdfly. Every row that names the upstream
+/// product has its translation rebranded, and gains a twin keyed on the rebranded English, so a
+/// string reads the same whether the code still says "PdfCraft" or already says "Brother pdfly",
+/// and whether the framework or the app looks it up.
+fn branded_catalog(app: &str) -> String {
+    use pdfcraft_brand::{UPSTREAM_NAME, brand_text};
+    let mut out = String::with_capacity(app.len() + app.len() / 16);
+    let mut twins = String::new();
+    for line in app.lines() {
+        let mut columns = line.splitn(3, '\t');
+        match (columns.next(), columns.next(), columns.next()) {
+            (Some(context), Some(source), Some(translation)) if !line.starts_with('#') && line.contains(UPSTREAM_NAME) => {
+                out.push_str(&format!("{context}\t{source}\t{}\n", brand_text(translation)));
+                twins.push_str(&brand_text(line));
+                twins.push('\n');
+            }
+            _ => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out.push_str(&twins);
+    out
 }
 
 /// The embedded catalogs, shared with the framework's host.
@@ -563,7 +590,28 @@ pub fn key_name(s: &str) -> &str {
 
 /// Translate an English UI string; unknown strings come back unchanged.
 pub fn tr(lang: Lang, s: &str) -> &str {
-    lang.i18n().t(lang.lang, s)
+    branded(lang.i18n().t(lang.lang, s))
+}
+
+/// `text` with the upstream product name swapped for Brother pdfly's ([`pdfcraft_brand::brand_text`]).
+/// The catalogs stay keyed on the upstream English, so every translation keeps matching; only what
+/// is shown changes. A branded string is made once per distinct text and kept for the life of the
+/// process (a few hundred interface strings at most), so callers still get a plain `&str`.
+pub fn branded(text: &str) -> &str {
+    static MADE: LazyLock<std::sync::Mutex<std::collections::HashMap<String, &'static str>>> = LazyLock::new(Default::default);
+    match pdfcraft_brand::brand_text(text) {
+        std::borrow::Cow::Borrowed(same) => same,
+        std::borrow::Cow::Owned(new) => {
+            // A poisoned lock only means another thread panicked mid-insert; the map is still usable.
+            let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(kept) = made.get(&new) {
+                return kept;
+            }
+            let kept: &'static str = Box::leak(new.clone().into_boxed_str());
+            made.insert(new, kept);
+            kept
+        }
+    }
 }
 
 /// How the layers below say their own sentences in the current language.
@@ -579,13 +627,13 @@ pub fn words(wording: &str) -> String {
 
 /// Like [`tr`], for an English string that needs a disambiguating `context`.
 pub fn tr_ctx<'a>(lang: Lang, context: &str, s: &'a str) -> &'a str {
-    lang.i18n().tc(lang.lang, context, s)
+    branded(lang.i18n().tc(lang.lang, context, s))
 }
 
 /// A string keyed by its command id, falling back to the translation of the English `label`. Only
 /// PdfCraft's own `@id` rows count ([`own_id`]).
 pub fn tr_id<'a>(lang: Lang, id: &str, label: &'a str) -> &'a str {
-    if own_id(lang, id, label) { lang.i18n().tid(lang.lang, id, label) } else { tr(lang, label) }
+    if own_id(lang, id, label) { branded(lang.i18n().tid(lang.lang, id, label)) } else { tr(lang, label) }
 }
 
 /// A platform service's message in the current language: its catalog id's row, else the translation of its English.
@@ -693,7 +741,7 @@ pub fn menu_label(id: &str, label: &str) -> String {
 /// The form is the language's CLDR category; `{n}` is written in `0`–`9` without grouping or
 /// isolate marks, as PdfCraft always has.
 pub fn trn(lang: Lang, n: u64, one: &str, other: &str) -> String {
-    lang.i18n().trn_plain(lang.lang, n, one, other)
+    pdfcraft_brand::brand_text(&lang.i18n().trn_plain(lang.lang, n, one, other)).into_owned()
 }
 
 /// `name` lowercased with the Latin accents that occur in language names folded away, so a

@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_pdfcraft-cli");
+const BIN: &str = env!("CARGO_BIN_EXE_brother-pdfly-cli");
 
 /// A PDF with `n` empty 200×300 pt pages.
 fn fixture(n: usize) -> Vec<u8> {
@@ -35,7 +35,7 @@ fn fixture(n: usize) -> Vec<u8> {
 
 /// A fresh directory holding `in.pdf` (3 pages), and that file's path as the command line takes it.
 fn workdir(test: &str) -> (PathBuf, String) {
-    let d = std::env::temp_dir().join(format!("pdfcraft-cli-operands-{test}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("brother-pdfly-cli-operands-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let input = d.join("in.pdf");

@@ -25,7 +25,7 @@ use crate::PdfCraftApp;
 /// How often unsaved changes are written to the recovery folder.
 pub const AUTOSAVE_SECS: f64 = 60.0;
 
-/// The folder an earlier PdfCraft kept its recovery entries in (the portable data folder's
+/// The folder an earlier Brother pdfly kept its recovery entries in (the portable data folder's
 /// `Recovery`, else `~/Library/Application Support/PdfCraft/Recovery` on macOS,
 /// `%LOCALAPPDATA%\PdfCraft\Recovery` on Windows, `$XDG_DATA_HOME/pdfcraft/recovery` elsewhere).
 /// What a crash left there is adopted into the current folder.
@@ -38,11 +38,11 @@ pub fn default_dir() -> Option<PathBuf> {
     }
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        env("HOME").map(|h| h.join("Library/Application Support/PdfCraft/Recovery"))
+        env("HOME").map(|h| h.join("Library/Application Support").join(pdfcraft_brand::folders::DESKTOP).join("Recovery"))
     } else if cfg!(windows) {
-        env("LOCALAPPDATA").map(|d| d.join("PdfCraft").join("Recovery"))
+        env("LOCALAPPDATA").map(|d| d.join(pdfcraft_brand::folders::DESKTOP).join("Recovery"))
     } else {
-        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("pdfcraft/recovery"))
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join(pdfcraft_brand::folders::UNIX).join("recovery"))
     }
 }
 
@@ -55,7 +55,7 @@ pub(crate) fn prepare_platform_recovery_dir() -> Option<PathBuf> {
     }
     let portable = crate::settings::portable_dir();
     let mode = if portable.is_some() { SettingsMode::SelfContained } else { SettingsMode::Platform };
-    let dir = recovery_dir("PdfCraft", "pdfcraft", portable.as_deref(), mode, |k| std::env::var_os(k))?;
+    let dir = recovery_dir(pdfcraft_brand::folders::DESKTOP, pdfcraft_brand::folders::UNIX, portable.as_deref(), mode, |k| std::env::var_os(k))?;
     if let Some(legacy) = default_dir() {
         let _ = adopt_legacy_recovery(&legacy, &dir);
     }
@@ -75,11 +75,11 @@ pub fn default_dictionary_dir() -> Option<PathBuf> {
     }
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        env("HOME").map(|h| h.join("Library/Application Support/PdfCraft/Dictionary"))
+        env("HOME").map(|h| h.join("Library/Application Support").join(pdfcraft_brand::folders::DESKTOP).join("Dictionary"))
     } else if cfg!(windows) {
-        env("LOCALAPPDATA").map(|d| d.join("PdfCraft").join("Dictionary"))
+        env("LOCALAPPDATA").map(|d| d.join(pdfcraft_brand::folders::DESKTOP).join("Dictionary"))
     } else {
-        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("pdfcraft/dictionary"))
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join(pdfcraft_brand::folders::UNIX).join("dictionary"))
     }
 }
 
@@ -351,7 +351,7 @@ mod idle_tests {
     pub(super) fn app_in(recovery: Option<&Path>) -> (PdfCraftApp, Arc<ScriptedFiles>, Arc<ManualJobs>) {
         let files = Arc::new(ScriptedFiles::new());
         let jobs = Arc::new(ManualJobs::new());
-        let info = AppInfo { id: "pdfcraft", name: "PdfCraft", version: env!("CARGO_PKG_VERSION") };
+        let info = AppInfo { id: "pdfcraft", name: "Brother pdfly", version: env!("CARGO_PKG_VERSION") };
         let host = Host::builder(info).jobs(jobs.clone()).files(files.clone()).build();
         let wake = craft::host::Wake::none();
         let clipboard = craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::SystemClipboard::new());

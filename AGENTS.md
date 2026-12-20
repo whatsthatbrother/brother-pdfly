@@ -63,7 +63,9 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119
 ## This repository
 <!-- craft-agents:end -->
 
-PdfCraft is a PDF viewer and editor: a Rust workspace with an egui desktop app (`apps/pdfcraft`), a CLI with an MCP server (`pdfcraft-cli`), and xtask checks.
+**Brother pdfly** (Brother Workly Office) is a fork of PdfCraft: a PDF viewer and editor, a Rust workspace with an egui desktop app (`apps/pdfcraft`, binary `brother-pdfly`), a CLI with an MCP server (`apps/pdfcraft-cli`, binary `brother-pdfly-cli`), and xtask checks.
+
+Fork rules (they override the shared Craft rules above where they differ): the product's name, IDs, folders and links come only from `crates/brand`; internal `pdfcraft-*` crate names stay, so `git merge upstream/main` keeps working; issues and PRs live in whatsthatbrother/brother-pdfly, not storytold; the ArtCraft trademarks must not come back. Changes against upstream are listed in `THIRD_PARTY_NOTICES.md`.
 
 ## Layout
 

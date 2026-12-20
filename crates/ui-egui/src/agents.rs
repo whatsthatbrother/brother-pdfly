@@ -3,7 +3,7 @@
 //! consent in Preferences › AI Integrations ([`AgentPrefs::connect_agents`]); with the flag, the
 //! ArtCraft Launcher's *Settings › AI agents* switch.
 //!
-//! The switch, the control server, its token and the connection file `pdfcraft-cli mcp` finds the
+//! The switch, the control server, its token and the connection file `brother-pdfly-cli mcp` finds the
 //! window by are the framework's (`craft::automation::agents::AgentSwitch` and `AgentLink`).
 //! PdfCraft supplies its agent settings (`agents.json`, [`crate::agent_settings`]), answers the
 //! requests with its own control methods ([`crate::control`]) and holds every file they open or
@@ -25,15 +25,15 @@ use crate::agent_scope::{self, Guard};
 pub use crate::agent_settings::{AgentPrefs, CONNECT_AGENTS, SETTINGS_FILE, read_prefs, read_settings};
 
 /// The id the ArtCraft Launcher's app list names PdfCraft by (its catalog id).
-pub const LAUNCHER_APP_ID: &str = "pdfcraft";
+pub const LAUNCHER_APP_ID: &str = pdfcraft_brand::SLUG;
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/PdfCraft`).
-pub const APP_NAME: &str = "PdfCraft";
+pub const APP_NAME: &str = pdfcraft_brand::NAME;
 /// The id of the Preferences page of the agent settings, and the key they sit under in its draft.
 pub const PAGE: &str = "integrations";
 /// The page's title in Preferences, as the other Craft apps name it.
 pub const PAGE_TITLE: &str = "AI Integrations";
 
-/// Saves the agent settings where `pdfcraft-cli mcp` reads them; `Err` says why it couldn't.
+/// Saves the agent settings where `brother-pdfly-cli mcp` reads them; `Err` says why it couldn't.
 pub type SaveFn = Box<dyn Fn(&AgentPrefs) -> Result<(), String>>;
 /// What agents may open and save with these folders; `Err` says why a folder can't be used.
 pub type GuardFn = Box<dyn Fn(&AgentFolders) -> Result<Guard, String>>;
@@ -49,7 +49,7 @@ pub fn prefs_json(prefs: &AgentPrefs) -> Value {
 }
 
 /// Saves `prefs` in `dir` (created when missing), replacing the file in one step, so a
-/// `pdfcraft-cli mcp` reading it at the same time sees the old or the new settings, never half.
+/// `brother-pdfly-cli mcp` reading it at the same time sees the old or the new settings, never half.
 pub fn write_settings(dir: &Path, prefs: &AgentPrefs) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let text = serde_json::to_vec_pretty(&prefs_json(prefs)).map_err(std::io::Error::other)?;
@@ -155,7 +155,7 @@ impl PdfCraftApp {
             return Err(format!("agents can't change the agent settings: the person sets them in Preferences › {PAGE_TITLE}"));
         }
         if agents.link.is_none() {
-            return Err("the agent settings can't be changed while PdfCraft runs with --control; change them in a run without it".into());
+            return Err("the agent settings can't be changed while Brother pdfly runs with --control; change them in a run without it".into());
         }
         if prefs.settings.control_port > u32::from(u16::MAX) {
             return Err(format!("the control port must be 0 to {}, not {}", u16::MAX, prefs.settings.control_port));
@@ -223,7 +223,7 @@ pub(crate) fn sync(app: &mut PdfCraftApp, ctx: &egui::Context) {
 }
 
 /// `agents.call {method, params, folders: {read, write}}`: runs `method` only while the agent
-/// folders the window holds requests to are `folders`. `pdfcraft-cli mcp` started with folders of
+/// folders the window holds requests to are `folders`. `brother-pdfly-cli mcp` started with folders of
 /// its own checked that they are the window's; this binds the request to that check, so a change
 /// in Preferences while the request is on its way can't let it run under other folders.
 pub const BOUND_CALL: &str = "agents.call";
@@ -248,7 +248,7 @@ pub(crate) fn bound_request(app: &PdfCraftApp, params: &Value) -> Result<(String
     let held = app.agent_folders.as_ref().is_some_and(|now| same(&read, &now.read) && same(&write, &now.write));
     if !held {
         return Err(
-            "the agent folders in PdfCraft's Preferences › AI Integrations changed; nothing was done: check agent_folders and try again".into()
+            "the agent folders in Brother pdfly's Preferences › AI Integrations changed; nothing was done: check agent_folders and try again".into(),
         );
     }
     Ok((method.to_owned(), params.get("params").cloned().unwrap_or_else(|| json!({}))))
@@ -269,7 +269,7 @@ mod tests {
 
     /// An app whose agent settings live in `dir`, PdfCraft's own consent off, without the flag.
     fn app(dir: &Path) -> PdfCraftApp {
-        let host = Host::builder(AppInfo { id: "pdfcraft", name: "PdfCraft", version: "test" }).build();
+        let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother pdfly", version: "test" }).build();
         let services = crate::AppServices::new(
             Wake::none(),
             craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::SystemClipboard::new()),
@@ -282,7 +282,7 @@ mod tests {
         let save_dir = dir.to_path_buf();
         let save: SaveFn = Box::new(move |prefs| write_settings(&save_dir, prefs).map_err(|e| e.to_string()));
         let guard_for: GuardFn = Box::new(|_| Ok(agent_scope::deny_all()));
-        let agents = Agents::new(dir.to_path_buf(), "PdfCraft test".into(), AgentSwitch::fixed(false, false), read_prefs(dir), save, guard_for);
+        let agents = Agents::new(dir.to_path_buf(), "Brother pdfly test".into(), AgentSwitch::fixed(false, false), read_prefs(dir), save, guard_for);
         app.with_agents(agents);
         app
     }

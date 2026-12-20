@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_pdfcraft-cli");
+const BIN: &str = env!("CARGO_BIN_EXE_brother-pdfly-cli");
 
 #[test]
 fn non_edit_commands_reject_unknown_options_before_io() {
@@ -37,7 +37,7 @@ fn non_edit_commands_reject_unknown_options_before_io() {
 /// string, `--page` included, which `text`'s own tests pin and this does not change.
 #[test]
 fn a_file_option_refuses_a_value_that_is_another_option() {
-    let dir = std::env::temp_dir().join(format!("pdfcraft-cli-values-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("brother-pdfly-cli-values-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     for (option, args) in [
@@ -129,7 +129,7 @@ fn assert_missing_value(args: &[&str], command: &str, option: &str) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "pdfcraft-cli-missing-{}-{}-{}",
+        "brother-pdfly-cli-missing-{}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
         NEXT.fetch_add(1, Ordering::Relaxed)

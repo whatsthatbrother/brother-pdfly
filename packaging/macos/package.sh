@@ -68,7 +68,7 @@ case "$ARCH" in
   aarch64)   want_archs="arm64" ;;
   x86_64)    want_archs="x86_64" ;;
 esac
-for bin in pdfcraft pdfcraft-cli; do
+for bin in brother-pdfly brother-pdfly-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   if [[ "${#inputs[@]}" -eq 1 ]]; then
@@ -130,10 +130,10 @@ notarize() {
 echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
-cp "$WORK/bin/pdfcraft" "$APP/Contents/MacOS/PdfCraft"
+cp "$WORK/bin/brother-pdfly" "$APP/Contents/MacOS/PdfCraft"
 # The CLI too, beside the app: the ArtCraft Launcher finds `pdfcraft-cli` next to the app's
 # executable and registers `pdfcraft-cli mcp` for agents.
-cp "$WORK/bin/pdfcraft-cli" "$APP/Contents/MacOS/pdfcraft-cli"
+cp "$WORK/bin/brother-pdfly-cli" "$APP/Contents/MacOS/brother-pdfly-cli"
 cp "$ROOT/assets/app-icon/pdfcraft.icns" "$APP/Contents/Resources/PdfCraft.icns"
 # Required embedded-font notices are independent of optional font inputs.
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
@@ -152,7 +152,7 @@ printf 'APPL????' >"$APP/Contents/PkgInfo"
 
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
 # The bundled CLI is nested executable code; sign it before sealing the app bundle.
-sign --options runtime --identifier ai.storyteller.pdfcraft-cli "$APP/Contents/MacOS/pdfcraft-cli"
+sign --options runtime --identifier io.github.whatsthatbrother.BrotherPdfly-cli "$APP/Contents/MacOS/brother-pdfly-cli"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/PdfCraft"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
@@ -220,7 +220,7 @@ fi
 echo "==> building $CLI_ZIP"
 CLI_DIR="$WORK/pdfcraft-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
-cp "$WORK/bin/pdfcraft-cli" "$CLI_DIR/"
+cp "$WORK/bin/brother-pdfly-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
 sign --options runtime "$CLI_DIR/pdfcraft-cli"
 codesign --verify --strict --verbose=2 "$CLI_DIR/pdfcraft-cli"
@@ -231,9 +231,9 @@ if [[ "$NOTARIZE" = 1 ]]; then notarize "$CLI_ZIP"; fi
 
 HOST_ARCH="$(uname -m)"
 if [[ "$ARCH" = universal || ( "$ARCH" = aarch64 && "$HOST_ARCH" = arm64 ) || ( "$ARCH" = x86_64 && "$HOST_ARCH" = x86_64 ) ]]; then
-  "$WORK/bin/pdfcraft-cli" --version
+  "$WORK/bin/brother-pdfly-cli" --version
 elif [[ "$ARCH" = x86_64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
-  arch -x86_64 "$WORK/bin/pdfcraft-cli" --version
+  arch -x86_64 "$WORK/bin/brother-pdfly-cli" --version
 else
   warn "macOS: skipped pdfcraft-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
 fi

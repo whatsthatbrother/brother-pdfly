@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pdfcraft_cos::{Algorithm, NewEncryption};
 
-const BIN: &str = env!("CARGO_BIN_EXE_pdfcraft-cli");
+const BIN: &str = env!("CARGO_BIN_EXE_brother-pdfly-cli");
 
 /// A one-page 200×300 pt PDF reading "Page 1", drawn by `content`.
 fn fixture(content: &str) -> Vec<u8> {
@@ -59,7 +59,7 @@ fn protected_with(algorithm: Algorithm, content: &str) -> Vec<u8> {
 }
 
 fn tmp(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("pdfcraft-cli-owner-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("brother-pdfly-cli-owner-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d.join(name)
 }
@@ -179,7 +179,7 @@ fn render_reports_a_missing_or_wrong_password_as_info_does() {
                 .unwrap();
             let (info, stderr) = (String::from_utf8_lossy(&info.stderr), String::from_utf8_lossy(&render.stderr));
             assert!(!render.status.success(), "{alg:?} with {password:?}");
-            assert_eq!(stderr.trim(), format!("pdfcraft-cli: {expected}"), "{alg:?} with {password:?}");
+            assert_eq!(stderr.trim(), format!("brother-pdfly-cli: {expected}"), "{alg:?} with {password:?}");
             assert_eq!(stderr, info, "{alg:?} with {password:?}: the same words as info");
             assert!(!png.exists(), "{alg:?} with {password:?}: no image is written");
         }

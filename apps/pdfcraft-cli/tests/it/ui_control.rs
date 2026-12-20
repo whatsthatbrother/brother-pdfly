@@ -1,4 +1,4 @@
-//! `pdfcraft-cli ui --control PORT`: the CLI reaches the app on the port the user names and
+//! `brother-pdfly-cli ui --control PORT`: the CLI reaches the app on the port the user names and
 //! sends the token it read from the user's own token file.
 
 use std::io::{BufRead, BufReader, Write};
@@ -25,7 +25,7 @@ impl Drop for Scratch {
 }
 
 fn scratch(test: &str) -> Scratch {
-    let dir = std::env::temp_dir().join(format!("pdfcraft-cli-ui-{test}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("brother-pdfly-cli-ui-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     Scratch(dir)
@@ -75,7 +75,7 @@ fn a_token_file_of_your_own_reaches_the_app() {
     let spy = spy();
     let token_file = dir.join("token");
     let token = craft::automation::security::server_token(None, Some(&token_file)).unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_pdfcraft-cli"))
+    let o = Command::new(env!("CARGO_BIN_EXE_brother-pdfly-cli"))
         .arg("ui")
         .arg("--control")
         .arg(spy.port.to_string())

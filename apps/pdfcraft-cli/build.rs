@@ -1,5 +1,5 @@
-//! Windows only: embed version info (VERSIONINFO) into `pdfcraft-cli.exe`, so Explorer's
-//! Details tab, `(Get-Item pdfcraft-cli.exe).VersionInfo` and inventory tools can read the version
+//! Windows only: embed version info (VERSIONINFO) into `brother-pdfly-cli.exe`, so Explorer's
+//! Details tab, `(Get-Item brother-pdfly-cli.exe).VersionInfo` and inventory tools can read the version
 //! and publisher, as they can for `pdfcraft.exe` (`apps/pdfcraft/build.rs`).
 //!
 //! On every other target this does nothing. A missing resource compiler is a warning, so a
@@ -26,16 +26,16 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     let mut res = winresource::WindowsResource::new();
-    res.set("ProductName", "PdfCraft")
-        .set("FileDescription", "PdfCraft command-line tool")
-        .set("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "pdfcraft-cli.exe")
-        .set("InternalName", "pdfcraft-cli");
+    res.set("ProductName", "Brother pdfly")
+        .set("FileDescription", "Brother pdfly command-line tool")
+        .set("LegalCopyright", "Copyright (c) the Brother pdfly contributors. MIT OR Apache-2.0.")
+        .set("OriginalFilename", "brother-pdfly-cli.exe")
+        .set("InternalName", "brother-pdfly-cli");
     if let Err(e) = res.compile() {
         if std::env::var_os("PDFCRAFT_REQUIRE_WINRES").is_some() {
             println!("cargo::error=embedding Windows resources failed: {e}");
             return;
         }
-        println!("cargo:warning=pdfcraft-cli.exe built without version resources: {e}");
+        println!("cargo:warning=brother-pdfly-cli.exe built without version resources: {e}");
     }
 }

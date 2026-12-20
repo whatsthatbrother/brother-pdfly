@@ -1,0 +1,59 @@
+# Third-party notices
+
+Brother pdfly is part of **Brother Workly Office**. It is a modified version of
+**PdfCraft** (<https://github.com/storytold/pdfcraft>).
+
+| | |
+|---|---|
+| Upstream | PdfCraft 0.23.1, commit `95ca06887e9e8659f54dc0c5a147bd2514bfaab3` (2026-12-20) |
+| Upstream copyright | Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors |
+| Upstream licence | MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)) |
+| Brother pdfly licence | the same: MIT OR Apache-2.0, at your option |
+
+Both licence texts and PdfCraft's [NOTICE](NOTICE) are kept unchanged in meaning. The per-file list of
+bundled third-party material (fonts, icons, models; author, source, licence, SHA-256) is in
+[ATTRIBUTION.md](ATTRIBUTION.md), generated from [ATTRIBUTION.toml](ATTRIBUTION.toml).
+
+Brother pdfly is not made, endorsed or supported by the ArtCraft Team. It ships none of the ArtCraft
+trademarks: the ArtCraft name, wordmark and logos (PdfCraft's `docs/brand/`) were removed, as their
+licence requires of modified versions.
+
+## Modifications
+
+Apache-2.0 §4(b) asks that modified files carry a notice that they were changed. Brother pdfly's
+changes against the upstream commit above are:
+
+**Product identity (Phase 2: rebrand)**
+
+- New crate `crates/brand` (`pdfcraft-brand`): the single place for the product name, IDs, folder
+  names, web links and update policy.
+- Product name, window titles, About dialog, home screen, Help menu, CLI help and `--version`, MCP
+  server info, written-file metadata (PDF `/Producer`, signature `/Prop_Build`, DOCX/RTF generator,
+  print job name) now say Brother pdfly.
+- Binaries renamed: `brother-pdfly` (desktop) and `brother-pdfly-cli`. Internal crate names
+  (`pdfcraft-*`) are kept so upstream fixes merge cleanly.
+- App ID `io.github.whatsthatbrother.BrotherPdfly`; settings, recovery, dictionary and clipboard
+  folders are Brother pdfly's own (`Brother pdfly` / `brother-pdfly` / `BrotherPdflyData`). PdfCraft's
+  and PrintCraft's folders are never read, moved or written.
+- Translations: the craft-i18n catalogs are rebranded when they load (`crates/ui-egui/src/i18n.rs`,
+  `branded_catalog`), so every existing translation, Albanian included, keeps working.
+- Removed: the ArtCraft community card, the Discord button and `help.discord` command, the ArtCraft
+  logos and the screenshot that showed them. Added `help.report_problem`.
+- Self-update disabled (`pdfcraft_brand::UPDATES`): the inherited updater reads PdfCraft's release
+  feed and would replace Brother pdfly with PdfCraft. "Check for updates" opens Brother pdfly's
+  releases page.
+- New app icon (original artwork, MIT OR Apache-2.0) in `assets/app-icon/`; `packaging/icons.sh`
+  also works with `rsvg-convert` and writes the `.icns` without macOS.
+- Packaging: Windows MSI (new UpgradeCode, manufacturer, registry keys, install folder
+  `Brother Workly Office\Brother pdfly`), Linux desktop entry, AppStream and deb/rpm metadata, macOS
+  bundle name, FreeBSD archive names.
+
+**Not rebranded on purpose**
+
+- The upstream nightly channel (`ai.storyteller.pdfcraft.nightly`, `pdfcraft-nightly*` icons and
+  scripts): it is tied to the upstream `craft-nightly` service and Brother pdfly does not ship it.
+- Messages that name PdfCraft inside the engine crates (signature, OCR, optimizer, accessibility
+  wording) keep their upstream source text, so merges stay clean. Those shown through the
+  translation layer are rebranded on screen. A few error messages that skip it can still say
+  "PdfCraft"; they are on the Phase 4 list.
+- Content-stream markers such as `%PdfCraft` that the engine uses to recognise its own edits.

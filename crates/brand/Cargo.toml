@@ -1,0 +1,11 @@
+[package]
+name = "pdfcraft-brand"
+description = "Brother pdfly product identity: name, IDs, folders, web links and update policy, in one place"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

@@ -256,11 +256,11 @@ fn the_languages_offered_are_the_embedded_ones_of_the_list() {
         return;
     }
     let listed: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
-    assert_eq!(all, listed, "every language PdfCraft lists has its catalog in craft-i18n");
+    assert_eq!(all, listed, "every language Brother pdfly lists has its catalog in craft-i18n");
     assert!(Lang::from_code("pseudo").is_none(), "the pseudo locale is never a setting");
     // craft-i18n has catalogs PdfCraft doesn't offer (yet); they are never offered here.
     for code in CRAFT_I18N.iter().map(|(c, ..)| *c).filter(|c| !listed.contains(c)) {
-        assert_eq!(Lang::from_code(code), None, "{code} is not one of PdfCraft's languages");
+        assert_eq!(Lang::from_code(code), None, "{code} is not one of Brother pdfly's languages");
     }
 }
 
@@ -577,7 +577,7 @@ fn arabic_catalog_stays_logical() {
     needs_catalogs!();
     let ar = arabic();
     assert_eq!(tr(ar, "Save as…"), "حفظ باسم…");
-    assert_eq!(tr(ar, "About PdfCraft"), "حول PdfCraft");
+    assert_eq!(tr(ar, "About Brother pdfly"), "حول Brother pdfly");
     assert_eq!(tr(ar, "Name:"), "الاسم:");
     assert_eq!(tr(ar, "Issued by: "), "صادرة عن: ");
     // Placeholders survive in their logical positions.
@@ -623,7 +623,7 @@ fn unused_id_rows() -> String {
                 continue;
             }
             let Some(command) = pdfcraft_engine::commands::command(&id) else {
-                out.push(format!("{}: @id {id:?} names a command PdfCraft doesn't have", lang.code()));
+                out.push(format!("{}: @id {id:?} names a command Brother pdfly doesn't have", lang.code()));
                 continue;
             };
             if !same_shape(&translation, command.label) {
@@ -750,4 +750,16 @@ fn date_languages_are_the_interface_languages() {
 #[test]
 fn properties_stale_notice_is_in_translation_scan() {
     assert!(ui_literals().contains("The document changed. Reopen Document Properties to edit the current version."));
+}
+
+#[test]
+fn rebranded_catalog_translates_old_and_new_product_names() {
+    let catalog = branded_catalog(&format!("# header names {UP}\n\tAbout {UP}\tRreth {UP}\n\tOpen\tHap\n", UP = pdfcraft_brand::UPSTREAM_NAME));
+    let (i18n, problems) = I18n::from_owned([("sq".to_owned(), String::new(), catalog)], &["sq"]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let sq = i18n.from_code("sq").expect("sq offered");
+    let rebranded = format!("Rreth {}", pdfcraft_brand::NAME);
+    assert_eq!(i18n.t(sq, &format!("About {}", pdfcraft_brand::UPSTREAM_NAME)), rebranded, "the upstream key still matches, and says the new name");
+    assert_eq!(i18n.t(sq, &format!("About {}", pdfcraft_brand::NAME)), rebranded, "the rebranded key matches too");
+    assert_eq!(i18n.t(sq, "Open"), "Hap", "other rows are untouched");
 }

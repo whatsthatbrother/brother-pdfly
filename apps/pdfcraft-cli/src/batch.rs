@@ -225,7 +225,7 @@ mod tests {
         // Acquire the directory first, then arm the recursive cleanup guard only after
         // create_dir succeeds, so a pre-existing path is never removed if creation fails.
         let path = std::env::temp_dir()
-            .join(format!("pdfcraft-cli-write-log-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+            .join(format!("brother-pdfly-cli-write-log-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir(&path).expect("exclusive temporary directory");
         let dir = TempDir(path);
 

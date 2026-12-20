@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the app icons from assets/app-icon/pdfcraft.svg and the Windows PDF file icon
+# Regenerate the Brother pdfly app icons from assets/app-icon/pdfcraft.svg and the Windows PDF file icon
 # from assets/app-icon/pdfcraft-document.svg. Both are master vectors.
 #
 # Needs: resvg (brew install resvg / cargo install resvg) and python3 (stdlib only, for the .ico).
@@ -12,24 +12,30 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="$ROOT/assets/app-icon"
 SVG="$DIR/pdfcraft.svg"
-ID="ai.storyteller.pdfcraft"
+ID="io.github.whatsthatbrother.BrotherPdfly"  # pdfcraft_brand::APP_ID
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-command -v resvg >/dev/null || { echo "error: resvg not found (brew install resvg)" >&2; exit 1; }
+if command -v resvg >/dev/null; then RENDERER=resvg
+elif command -v rsvg-convert >/dev/null; then RENDERER=rsvg-convert
+else echo "error: neither resvg nor rsvg-convert found (brew install resvg)" >&2; exit 1; fi
 
 # The master is a full-bleed 512 tile (rx=112): right for Windows and Linux. macOS icons follow
 # Apple's grid instead: an 824 px body centred on a transparent 1024 canvas.
 MAC="$TMP/macos.svg"
-{
-  echo '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">'
-  echo '<image x="100" y="100" width="824" height="824" xlink:href="'"$SVG"'"/>'
-  echo '</svg>'
-} >"$MAC"
+# The master nested inline (not linked through <image>), so every renderer draws it.
+python3 - "$SVG" "$MAC" <<'PY'
+import re, sys
+master = open(sys.argv[1]).read()
+inner = re.sub(r"^.*?<svg[^>]*>", "", master, count=1, flags=re.S).rsplit("</svg>", 1)[0]
+open(sys.argv[2], "w").write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+    '<svg x="100" y="100" width="824" height="824" viewBox="0 0 512 512">' + inner + "</svg></svg>")
+PY
 
 render() {
   local src="$1" size="$2" out="$3"
-  resvg -w "$size" -h "$size" "$src" "$out" </dev/null
+  if [ "$RENDERER" = resvg ]; then resvg -w "$size" -h "$size" "$src" "$out" </dev/null
+  else rsvg-convert -w "$size" -h "$size" "$src" -o "$out" </dev/null; fi
 }
 
 # 1024 px PNG on Apple's grid (also the runtime Dock icon on macOS, see apps/pdfcraft/src/main.rs).
@@ -45,7 +51,8 @@ cp "$SVG" "$DIR/hicolor/scalable/apps/$ID.svg"
 
 # Windows .ico: PNG-compressed entries, 16-256 px. The document icon has its own resource
 # in pdfcraft.exe; the app icon remains the first/default icon.
-for name in pdfcraft pdfcraft-document; do
+# The document icon (pdfcraft-document) is unchanged artwork; regenerate it too with ICONS_DOCUMENT=1.
+for name in pdfcraft ${ICONS_DOCUMENT:+pdfcraft-document}; do
   ICO_PNGS=()
   for s in 16 20 24 32 40 48 64 128 256; do
     render "$DIR/$name.svg" "$s" "$TMP/$name-$s.png"
@@ -76,6 +83,16 @@ if command -v iconutil >/dev/null; then
   done
   iconutil -c icns -o "$DIR/pdfcraft.icns" "$SET"
 else
-  echo "warning: iconutil not found (macOS only); pdfcraft.icns not regenerated" >&2
+  # Without iconutil: an .icns of PNG entries (ic07-ic10 hold 128-1024 px PNGs; macOS reads them).
+  for s in 128 256 512 1024; do render "$MAC" "$s" "$TMP/mac-$s.png"; done
+  python3 - "$DIR/pdfcraft.icns" "$TMP" <<'PY'
+import struct, sys
+out, tmp = sys.argv[1], sys.argv[2]
+body = b""
+for kind, size in ((b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 1024)):
+    png = open(f"{tmp}/mac-{size}.png", "rb").read()
+    body += kind + struct.pack(">I", 8 + len(png)) + png
+open(out, "wb").write(b"icns" + struct.pack(">I", 8 + len(body)) + body)
+PY
 fi
 echo "icons written to $DIR"

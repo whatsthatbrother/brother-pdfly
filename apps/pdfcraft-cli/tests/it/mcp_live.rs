@@ -1,4 +1,4 @@
-//! Plain `pdfcraft-cli mcp`: it looks for the open window the person lets agents into (with the
+//! Plain `brother-pdfly-cli mcp`: it looks for the open window the person lets agents into (with the
 //! suite's AI-MCP flag the ArtCraft Launcher's switch, without it PdfCraft's own consent), and
 //! works without one when there is none.
 #![cfg(feature = "mcp")]
@@ -9,10 +9,10 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_pdfcraft-cli");
+const BIN: &str = env!("CARGO_BIN_EXE_brother-pdfly-cli");
 
 fn temp(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("pdfcraft-cli-live-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("brother-pdfly-cli-live-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("settings")).unwrap();
     std::fs::create_dir_all(dir.join("launcher")).unwrap();
@@ -32,7 +32,7 @@ fn session_with(base: &Path, suite_flags: &str, flags: &[&str], requests: &[Valu
         .args(flags)
         .env("CRAFT_FLAGS", suite_flags)
         .env("CRAFT_MCP_DIR", base.join("launcher"))
-        .env("PDFCRAFT_CONFIG_DIR", base.join("settings"))
+        .env(pdfcraft_brand::folders::CONFIG_DIR_ENV, base.join("settings"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -61,7 +61,7 @@ fn plain_mcp_offers_the_window_and_works_without_it() {
     let names = tool_names(&replies[0]);
     assert!(names.iter().any(|n| n == "ui_state") && names.iter().any(|n| n == "agent_folders"), "{names:?}");
     assert_eq!(replies[1]["result"]["isError"], true);
-    assert!(replies[1]["result"]["content"][0]["text"].as_str().unwrap().contains("needs the open PdfCraft window"), "{}", replies[1]);
+    assert!(replies[1]["result"]["content"][0]["text"].as_str().unwrap().contains("needs the open Brother pdfly window"), "{}", replies[1]);
     assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
     let _ = std::fs::remove_dir_all(base);
 }

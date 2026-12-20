@@ -1,7 +1,7 @@
 //! A Model Context Protocol server over the automation tools.
 //!
 //! **Opt-in only.** Nothing in PdfCraft starts this server on its own: it runs when a user
-//! launches `pdfcraft-cli mcp` (usually by adding that command to their agent's MCP
+//! launches `brother-pdfly-cli mcp` (usually by adding that command to their agent's MCP
 //! configuration), and stops when its input closes. It opens no network port; the transport is
 //! newline-delimited JSON-RPC 2.0 over stdin/stdout.
 //!
@@ -66,7 +66,7 @@ const TOOL_SEARCH: &str = "tool_search";
 const TOOL_CALL: &str = "tool_call";
 
 /// Where a server's calls run. A plain [`Automation`] runs them all in its one session; plain
-/// `pdfcraft-cli mcp` routes them to the open window or a session without one (the CLI's `agents`
+/// `brother-pdfly-cli mcp` routes them to the open window or a session without one (the CLI's `agents`
 /// module), and adds the tools that reach the window.
 pub trait Sessions {
     /// The session the next document call (a tool or a resource) runs in. `Err` is that call's error.
@@ -173,7 +173,7 @@ impl<S: Sessions> McpServer<S> {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
-                    "serverInfo": { "name": "pdfcraft", "title": "PdfCraft", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": pdfcraft_engine::links::APP_PAGE },
+                    "serverInfo": { "name": pdfcraft_brand::SLUG, "title": pdfcraft_brand::NAME, "version": env!("CARGO_PKG_VERSION"), "websiteUrl": pdfcraft_engine::links::APP_PAGE },
                     "instructions": format!(
                         "{INSTRUCTIONS}{}{}",
                         if self.compact { COMPACT_INSTRUCTIONS } else { "" },
@@ -275,7 +275,7 @@ fn meta_tools() -> [Value; 2] {
     [
         json!({
             "name": TOOL_SEARCH,
-            "title": "Find PdfCraft tools",
+            "title": "Find Brother pdfly tools",
             "description": "Search and list all PdfCraft automation tools, including the core tools, with a one-sentence description each. Filter by query \
         (words matched against name, title and description) and/or category (the name prefix: doc, page, text, form, …). \
         With name, return that one tool in full, including its input_schema. Run a tool with tool_call.",
@@ -289,11 +289,11 @@ fn meta_tools() -> [Value; 2] {
                 "required": [],
                 "additionalProperties": false,
             },
-            "annotations": { "title": "Find PdfCraft tools", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
+            "annotations": { "title": "Find Brother pdfly tools", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
         }),
         json!({
             "name": TOOL_CALL,
-            "title": "Run any PdfCraft tool",
+            "title": "Run any Brother pdfly tool",
             "description": "Run any PdfCraft tool by name with its arguments, exactly as if it were called directly. \
         Find names and argument schemas with tool_search. The result is the tool's own result.",
             "inputSchema": {
@@ -305,7 +305,7 @@ fn meta_tools() -> [Value; 2] {
                 "required": ["name"],
                 "additionalProperties": false,
             },
-            "annotations": { "title": "Run any PdfCraft tool", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
+            "annotations": { "title": "Run any Brother pdfly tool", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
         }),
     ]
 }
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(replies[0]["error"]["code"], -32700);
         assert_eq!(replies[1]["error"]["code"], -32600);
         assert_eq!(replies[2]["id"], 1);
-        assert_eq!(replies[2]["result"]["serverInfo"]["name"], "pdfcraft");
+        assert_eq!(replies[2]["result"]["serverInfo"]["name"], pdfcraft_brand::SLUG);
     }
 
     #[test]
@@ -690,7 +690,7 @@ mod tests {
         for (i, version) in super::PROTOCOL_VERSIONS.iter().enumerate() {
             assert_eq!(replies[i]["id"], i + 1);
             assert_eq!(replies[i]["result"]["protocolVersion"], *version);
-            assert_eq!(replies[i]["result"]["serverInfo"]["name"], "pdfcraft");
+            assert_eq!(replies[i]["result"]["serverInfo"]["name"], pdfcraft_brand::SLUG);
         }
         let fallback = &replies[super::PROTOCOL_VERSIONS.len()];
         assert_eq!(fallback["id"], 99);
@@ -717,7 +717,7 @@ mod tests {
         let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(replies.len(), 4, "{replies:?}");
         assert_eq!(replies[0]["id"], 1);
-        assert_eq!(replies[0]["result"]["serverInfo"]["name"], "pdfcraft");
+        assert_eq!(replies[0]["result"]["serverInfo"]["name"], pdfcraft_brand::SLUG);
         assert_eq!(replies[1]["id"], Value::Null);
         assert_eq!(replies[1]["error"]["code"], -32600);
         assert_eq!(replies[2], json!([{"jsonrpc": "2.0", "id": 2, "result": {}}]));
