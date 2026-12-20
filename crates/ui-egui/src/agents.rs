@@ -90,7 +90,7 @@ impl Agents {
             connect_agents,
             save,
             guard_for,
-            default_folder: craft::control::agents::default_folder(APP_NAME),
+            default_folder: pdfcraft_brand::rebase_agents_folder(craft::control::agents::default_folder(APP_NAME)),
         }
     }
 

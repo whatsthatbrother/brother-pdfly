@@ -58,12 +58,17 @@ changes against the upstream commit above are:
 - The showcase document (`assets/demo/showcase.html`, `xtask/src/demo_pdf`) names Brother pdfly.
 - `crates/ui-egui/examples/shot.rs` installs the interface runtime, so headless screenshots run.
 
+**Phase 4: fixes and hardening**
+
+- Messages from the engine crates that people see (signatures, OCR, optimizer, accessibility,
+  measurements, redaction, XFA, comments, image crops) name Brother pdfly.
+- The default AI-agents folder is `Documents/Brother Workly Office/Agents/Brother pdfly`, not
+  the shared library's `Documents/ArtCraft/Agents/...`.
+- Recovered documents are marked on their tabs (clock icon and tooltip) until saved or closed.
+
 **Not rebranded on purpose**
 
 - The upstream nightly channel (`ai.storyteller.pdfcraft.nightly`, `pdfcraft-nightly*` icons and
   scripts): it is tied to the upstream `craft-nightly` service and Brother pdfly does not ship it.
-- Messages that name PdfCraft inside the engine crates (signature, OCR, optimizer, accessibility
-  wording) keep their upstream source text, so merges stay clean. Those shown through the
-  translation layer are rebranded on screen. A few error messages that skip it can still say
-  "PdfCraft"; they are on the Phase 4 list.
+- Code comments, test fixtures and internal markers still say PdfCraft (the crates are PdfCraft's).
 - Content-stream markers such as `%PdfCraft` that the engine uses to recognise its own edits.

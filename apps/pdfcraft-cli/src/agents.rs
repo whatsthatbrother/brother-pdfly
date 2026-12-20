@@ -293,7 +293,7 @@ fn roots_for(folders: &AgentFolders, confine: bool) -> Result<Option<Arc<Automat
     let roots = AutomationRoots::new(folders.read.as_deref(), folders.write.as_deref())?;
     if roots.is_none() && confine {
         return Err(
-            "there is no agent folder (Documents/ArtCraft/Agents/Brother pdfly could not be made, and none is set in Preferences › AI Integrations)"
+            "there is no agent folder (Documents/Brother Workly Office/Agents/Brother pdfly could not be made, and none is set in Preferences › AI Integrations)"
                 .into(),
         );
     }
@@ -332,7 +332,7 @@ impl LiveConfig {
             launch: None,
             launch_timeout: shared::LAUNCH_TIMEOUT,
             allowed: allowed_now,
-            default_folder: shared::default_folder(APP_NAME),
+            default_folder: pdfcraft_brand::rebase_agents_folder(shared::default_folder(APP_NAME)),
         }
     }
 }

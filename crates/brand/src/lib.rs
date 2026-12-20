@@ -69,6 +69,18 @@ pub mod links {
     pub const UPSTREAM: &str = "https://github.com/storytold/pdfcraft";
 }
 
+/// The folder AI agents get by default inside `documents` (the person's Documents folder):
+/// `Documents/Brother Workly Office/Agents/Brother pdfly`.
+pub fn agents_folder(documents: &std::path::Path) -> std::path::PathBuf {
+    documents.join(SUITE).join("Agents").join(NAME)
+}
+
+/// The shared Craft library names the default agents folder `Documents/ArtCraft/Agents/<app>`;
+/// this is the same place under Brother pdfly's own suite folder. `None` stays `None`.
+pub fn rebase_agents_folder(craft_default: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+    craft_default.and_then(|path| path.ancestors().nth(3).map(agents_folder))
+}
+
 /// How the app may update itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdatePolicy {
@@ -99,6 +111,15 @@ mod tests {
     fn upstream_name_is_replaced_and_other_text_is_borrowed() {
         assert_eq!(brand_text("Welcome to PdfCraft"), format!("Welcome to {NAME}"));
         assert!(matches!(brand_text("Open a file"), std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn the_agents_folder_moves_under_the_suite_folder() {
+        let documents = std::path::Path::new("/home/a/Documents");
+        let craft = documents.join("ArtCraft").join("Agents").join(NAME);
+        let ours = rebase_agents_folder(Some(craft)).expect("a folder");
+        assert!(ours.starts_with(documents.join(SUITE)), "{ours:?}");
+        assert!(!ours.to_string_lossy().contains("ArtCraft"), "{ours:?}");
     }
 
     // The settings library names the override variable after the folder; a rename of one alone
