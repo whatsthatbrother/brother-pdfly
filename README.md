@@ -41,6 +41,7 @@
 - **Comment, fill and sign:** annotations, interactive forms (AcroForm, XFA), digital signatures (PAdES).
 - **Secure:** open password-protected files, set passwords and permissions, redact for real.
 - **Convert:** export to Word (.docx), RTF and HTML; create PDFs from images and text; OCR scanned pages; PDF/A.
+- **OCR in Albanian and Macedonian:** with [Tesseract](https://github.com/tesseract-ocr/tesseract) installed (and its `sqi` / `mkd` language data), Recognize text reads ë, ç and Cyrillic correctly. Choose the Tesseract engine and the language in the dialog; Brother pdfly finds `tesseract` on the PATH, or at the path in the `PDFCRAFT_TESSERACT` environment variable (on Windows, the full path to `tesseract.exe`).
 - **Automate:** `brother-pdfly-cli` runs every feature headless, and an opt-in MCP server lets AI agents use it inside folders you choose.
 - **Languages:** English and many more, Albanian (`sq`) included, when built with the translation catalogs.
 

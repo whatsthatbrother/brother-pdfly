@@ -65,6 +65,7 @@ changes against the upstream commit above are:
 - The default AI-agents folder is `Documents/Brother Workly Office/Agents/Brother pdfly`, not
   the shared library's `Documents/ArtCraft/Agents/...`.
 - Recovered documents are marked on their tabs (clock icon and tooltip) until saved or closed.
+- OCR through Tesseract offers Albanian (`sq` → `sqi`) and Macedonian (`mk` → `mkd`).
 
 **Not rebranded on purpose**
 
