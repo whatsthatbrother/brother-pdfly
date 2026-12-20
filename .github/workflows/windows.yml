@@ -14,7 +14,7 @@ permissions:
 jobs:
   windows-x64:
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     env:
       # The interface translations (Albanian among them) and the CJK fonts: both optional build
       # inputs, checked out next to the repository at the commits this version pins.
