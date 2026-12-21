@@ -23,4 +23,4 @@ sys-locale = "0.3"
 rfd = { workspace = true }
 
 [dev-dependencies]
-egui_kittest = { workspace = true, features = ["eframe", "wgpu", "snapshot"] }
+egui_kittest = { workspace = true, features = ["eframe", "wgpu"] }
