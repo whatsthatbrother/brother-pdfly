@@ -71,6 +71,12 @@ changes against the upstream commit above are:
 - A page label wider than the page box (such as "Cover") is set at caption size instead of being
   cut off.
 - OCR through Tesseract offers Albanian (`sq` → `sqi`) and Macedonian (`mk` → `mkd`).
+- The Swiss paper layout: paper colours in the light theme, the Brother Workly Office mark in the
+  title bar, the menus and the modes on two rows, a status bar, the All tools list in groups.
+- The menus no longer rebuild their model on frames whose only input is pointer movement, and
+  command lookups use an index (`pdfcraft_engine::commands::command`).
+- New app `apps/workly-setup` (Brother Workly Office Setup), written for Brother Pdfly; not part of
+  PdfCraft.
 
 **Not rebranded on purpose**
 

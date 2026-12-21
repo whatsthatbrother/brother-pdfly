@@ -1,0 +1,26 @@
+[package]
+name = "workly-setup"
+description = "Brother Workly Office Setup: picks the suite's apps and installs their Windows packages (offline or online)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "brother-workly-setup"
+path = "src/main.rs"
+
+[dependencies]
+pdfcraft-brand = { workspace = true }
+eframe = { workspace = true, features = ["default_fonts", "glow", "accesskit", "wayland", "x11"] }
+egui = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = "0.11"
+sys-locale = "0.3"
+rfd = { workspace = true }
+
+[dev-dependencies]
+egui_kittest = { workspace = true, features = ["eframe", "wgpu", "snapshot"] }

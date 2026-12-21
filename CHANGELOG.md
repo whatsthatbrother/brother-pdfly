@@ -9,6 +9,15 @@ here; this list is what Brother Pdfly changed. The full list of modifications is
 
 ### New
 
+- **Brother Workly Office Setup** (`apps/workly-setup`), the suite's installer: choose the apps,
+  for yourself or for everyone, the folder and a Desktop shortcut, in English or Albanian. The
+  **offline** setup carries the packages; the **online** one downloads only the chosen apps from the
+  release and checks each against the SHA-256 it was built with before running it. Apps that are
+  not out yet (Slidely, Docly, Sheetly, Notely) are listed as coming soon and cannot be chosen.
+- **Swiss paper layout:** the suite mark in the title bar; the menus with the command search in the
+  middle and Save and Print at the end; the modes on their own row; a status bar with the page, the
+  zoom and the text-recognition language; the All tools list in groups.
+- **Faster menus.** Moving through an open menu no longer rebuilds every menu on each pointer move.
 - **Albanian and Macedonian OCR.** Recognize text reads Albanian (ë, ç) and Macedonian through
   Tesseract when it and its language data (`sqi`, `mkd`) are installed.
 - **Mode strip:** All tools · Comments · Organize · Edit · Fill & Sign · Protect · Convert. Each

@@ -4,7 +4,7 @@
 
 Every asset PdfCraft includes, bundles or uses to build its published material, with its author, source and licence. The policy is in [AGENTS.md](AGENTS.md) §1. The machine-readable list, with the SHA-256 of every asset, is [ATTRIBUTION.toml](ATTRIBUTION.toml). Licence texts are kept beside the assets and summarised in [NOTICE](NOTICE).
 
-## In this repository (133)
+## In this repository (134)
 
 | Asset | Title | Author | Licence | Source | Used for |
 |---|---|---|---|---|---|
@@ -141,6 +141,7 @@ Every asset PdfCraft includes, bundles or uses to build its published material, 
 | `assets/icons/panel-right.svg` | Lucide icon "panel-right" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/panel-right.svg) | UI icon, embedded via crates/ui-egui/src/icon_data.rs |
 | `assets/theme/brother-pdfly.json` | Brother Pdfly design theme | Brother Pdfly contributors | MIT OR Apache-2.0 | Original work for Brother Pdfly (colours chosen and contrast-checked for this app) | The interface colours in light and dark mode (crates/ui-egui/src/app.rs, brother_theme) |
 | `assets/brand/workly-mark.svg` | Brother Workly Office mark | Brother Pdfly contributors | MIT OR Apache-2.0 | Original work for Brother Workly Office (four tiles, one per app) | The suite mark at the start of the title bar (crates/ui-egui/src/brand.rs, suite_mark) |
+| `assets/brand/workly-mark-256.png` | Brother Workly Office mark, 256 px | Brother Pdfly contributors | MIT OR Apache-2.0 | Rendered from assets/brand/workly-mark.svg with rsvg-convert -w 256 -h 256 | The window icon of Brother Workly Office Setup (apps/workly-setup/src/main.rs) |
 
 ## Compiled in through dependencies (24)
 
