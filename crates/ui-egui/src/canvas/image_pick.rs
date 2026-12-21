@@ -176,7 +176,8 @@ mod picture_tests {
     fn open_page(ctx: &egui::Context) -> (Harness<'static, PdfCraftApp>, Arc<ManualJobs>, impl Fn(f32, f32) -> egui::Pos2) {
         let jobs = Arc::new(ManualJobs::new());
         let host_jobs = jobs.clone();
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        // 1400 × 970: the document area a 900-high window had before the three top rows and the status bar.
+        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 970.0)).build_eframe(move |cc| {
             crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
             {
                 let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" }).jobs(host_jobs).build();

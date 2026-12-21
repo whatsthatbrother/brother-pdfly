@@ -26,6 +26,11 @@ pub mod fixtures;
 pub mod input;
 
 /// Numeric fields follow the formatting region even when the interface language is English.
+/// The usual test window. The Swiss paper layout puts three rows and a status bar around the document; this is
+/// 1400 wide and tall enough that the document area is about what a 900-high window gave before it, so a test's
+/// points on the page stay on screen.
+pub const WINDOW: egui::Vec2 = egui::vec2(1400.0, 970.0);
+
 pub fn typed_decimal(value: f64, places: usize) -> String {
     craft_i18n::Format::new(&craft_i18n::Region::system(), craft_i18n::Digits::Locale).number_ungrouped(value, places)
 }

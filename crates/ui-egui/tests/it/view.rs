@@ -33,7 +33,7 @@ fn harness(options: &'static [(&'static str, &'static str)]) -> Harness<'static,
 
 /// [`harness`] with frames `step_dt` seconds apart (a quarter second is kittest's default).
 fn harness_stepping(step_dt: f32, options: &'static [(&'static str, &'static str)]) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(step_dt).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(step_dt).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -151,7 +151,7 @@ trailer << /Root 1 0 R >>
 %%EOF";
 
 fn mixed_harness(options: &'static [(&'static str, &'static str)]) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -227,7 +227,7 @@ fn page_gaps_in_organizer_do_not_move_the_document_scroll_position() {
 
 /// A three-page comparison, with the old pane leading while the new document stays active.
 fn page_gaps_comparison_harness() -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -291,7 +291,7 @@ fn page_gaps_default_survives_restart_and_applies_to_new_documents() {
     let mut restored = crate::control::new_app();
     restored.apply_settings(&app.settings_snapshot());
     restored.open_bytes(&egui::Context::default(), "pages.pdf", None, PAGES.to_vec()).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         restored
     });
@@ -343,7 +343,7 @@ fn page_gaps_work_for_mixed_sizes_and_two_page_rows() {
 #[test]
 fn page_gaps_stay_closed_at_fractional_device_scales() {
     for ppp in [1.0, 1.25, 1.5, 2.0] {
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_pixels_per_point(ppp).build_eframe(|cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).with_pixels_per_point(ppp).build_eframe(|cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -636,7 +636,7 @@ fn long_labelled_pdf(pages: usize) -> Vec<u8> {
 #[test]
 fn the_rail_page_box_and_position_fit_a_long_document() {
     use egui::accesskit::Role;
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         let mut app = crate::control::new_app();
         app.set_option(&egui::Context::default(), "language", "en").unwrap();
@@ -1032,7 +1032,7 @@ fn dests_harness() -> Harness<'static, PdfCraftApp> {
 
 /// `pdf` open with the Bookmarks panel showing, once the window's layout holds still.
 fn bookmarks_harness(name: &'static str, pdf: &'static [u8]) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1181,7 +1181,7 @@ trailer << /Root 1 0 R >>
 %%EOF";
 
 fn form_harness() -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1282,7 +1282,7 @@ fn tints_over(h: &Harness<'static, PdfCraftApp>, pdf: [f32; 4]) -> usize {
 /// box, or one its scripts have not opened yet) is left as it is drawn, as in Acrobat.
 #[test]
 fn highlight_fields_leaves_read_only_fields_alone() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1315,7 +1315,7 @@ trailer << /Root 1 0 R >>
 /// can be chosen, is tinted.
 #[test]
 fn highlight_fields_leaves_a_groups_read_only_button_alone() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1346,7 +1346,7 @@ trailer << /Root 1 0 R >>
 /// animation's frames are push buttons); the text field beside it is tinted.
 #[test]
 fn highlight_fields_leaves_push_buttons_alone() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1374,7 +1374,7 @@ trailer << /Root 1 0 R >>
 /// The viewer runs the open action of the page being read, and its timers as they fall due.
 #[test]
 fn the_viewer_runs_the_pages_open_action_and_its_timers() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1497,7 +1497,7 @@ trailer << /Root 1 0 R >>
 /// Under a dialog nothing acts on the document: the page's open action waits until it closes.
 #[test]
 fn page_actions_and_timers_wait_under_a_dialog() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1530,7 +1530,7 @@ trailer << /Root 1 0 R >>
 /// interval that close action stops doesn't run in between.
 #[test]
 fn timers_wait_for_the_page_a_page_action_goes_to() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1582,7 +1582,7 @@ fn press_field(h: &mut Harness<'static, PdfCraftApp>, name: &str) {
 /// timer's value instead of writing the old one back.
 #[test]
 fn a_timer_writing_the_focused_field_shows_in_its_editor() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1633,7 +1633,7 @@ trailer << /Root 1 0 R >>
 /// their flags in the document say.
 #[test]
 fn buttons_take_presses_as_the_scripts_show_them() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1671,7 +1671,7 @@ fn buttons_take_presses_as_the_scripts_show_them() {
 /// can.
 #[test]
 fn a_groups_read_only_button_is_not_chosen_by_a_click() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1720,7 +1720,7 @@ trailer << /Root 1 0 R >>
 #[test]
 fn required_radio_buttons_get_a_round_red_border() {
     let _gpu = gpu();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1770,7 +1770,7 @@ trailer << /Root 1 0 R >>
 #[test]
 fn round_check_boxes_get_a_round_highlight() {
     let _gpu = gpu();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2034,7 +2034,7 @@ fn compare_page_with_raster(h: &mut Harness<'static, PdfCraftApp>, pdf: &[u8], z
 #[test]
 fn sidebar_collapse_and_resize_preserves_scroll_position() {
     use pdfcraft_ui_egui::canvas::Fit;
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2112,7 +2112,7 @@ fn final_spread_at_scroll_end(heights: &[u32], cover: bool) -> (Vec<(usize, egui
         pdf += &format!("{} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 {height}] >> endobj\n", i + 3);
     }
     pdf += "trailer << /Root 1 0 R >>\n%%EOF";
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2190,7 +2190,7 @@ fn switching_modes_keeps_the_current_page_at_fixed_zoom() {
     }
     pdf.push_str("trailer << /Root 1 0 R >>\n%%EOF");
     let other = pdf.clone().into_bytes();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2439,7 +2439,7 @@ fn the_pages_panel_tools_insert_from_a_file_and_extract() {
         craft::host::Picked::Paths(vec![out.clone()]),
     ]));
     let host_files = files.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::app_with_files(files);
@@ -2732,7 +2732,7 @@ fn full_screen_esc_from_a_field_closes_the_field_first() {
 /// so a page filling the screen is whole on it; the bar is back on leaving.
 #[test]
 fn full_screen_hides_the_notice_bar_and_the_page_fits_whole() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         let ctx = egui::Context::default();
         let mut app = crate::control::new_app();
@@ -2834,6 +2834,7 @@ fn presenting(options: &'static [(&'static str, &'static str)]) -> Harness<'stat
 
 /// [`presenting`] with another document.
 fn presenting_pdf(pdf: &'static [u8], options: &'static [(&'static str, &'static str)]) -> Harness<'static, PdfCraftApp> {
+    // A presentation shows the page alone, without the rows around the document: the window keeps its 900 points.
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(0.1).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
@@ -3280,7 +3281,7 @@ fn a_page_whose_content_was_cut_is_named_in_a_notice() {
     let _gpu = gpu();
     let pdf = cut_content_pdf();
     let (client, channel) = std::sync::mpsc::channel();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();

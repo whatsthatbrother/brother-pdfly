@@ -27,7 +27,7 @@ fn harness_with_files(files: std::sync::Arc<craft::host::ScriptedFiles>) -> Harn
 }
 
 fn harness_on(app: PdfCraftApp, name: &'static str, bytes: Vec<u8>) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             cc.egui_ctx.options_mut(|options| options.warn_on_id_clash = true);
@@ -1936,7 +1936,7 @@ fn fields_sharing_a_name_each_show_their_own_formula() {
         bytes.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
     bytes.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();

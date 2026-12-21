@@ -23,7 +23,7 @@ fn harness_bytes(bytes: Vec<u8>) -> Harness<'static, PdfCraftApp> {
 }
 
 fn harness_bytes_with_step_dt(bytes: Vec<u8>, step_dt: f32) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(step_dt).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(step_dt).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -45,7 +45,7 @@ fn held_harness() -> (Harness<'static, PdfCraftApp>, std::sync::Arc<craft::host:
 
 fn held_harness_bytes(bytes: Vec<u8>) -> (Harness<'static, PdfCraftApp>, std::sync::Arc<craft::host::ManualJobs>) {
     let (app, jobs) = crate::control::app_with_manual_jobs();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(0.25).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(0.25).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = app;
@@ -954,7 +954,8 @@ fn hover_mode_tabs(h: &mut Harness<'static, PdfCraftApp>, what: impl Fn(&Harness
     h.state_mut().views[0].view.go_to = Some(GoTo::Top { page: 0, fraction: ((top - (tabs - y)) / page(h).height()).into() });
     h.run_steps(4);
     let under = what(h);
-    for label in ["All tools", "Comments", "Organize", "Edit"] {
+    // The modes start at the window's edge, left of the page: the tabs from Comments on lie over it.
+    for label in ["Comments", "Organize", "Edit"] {
         let at = mode_tab(h, label).center();
         assert!(under.contains(at), "{under:?} lies under {label} at {at:?}");
         h.hover_at(at);
@@ -1144,6 +1145,9 @@ fn added_picture_resizes_repeatedly_and_drags_back_from_out_of_bounds_without_sm
         h.state_mut()
             .apply_edit(&ctx_h, pdfcraft_engine::Edit::UpdateContent { page: 0, index: 0, content: pdfcraft_engine::AddedContent::Image(img) })
     );
+    crate::support::settle(&mut h);
+    // Bring the page's bottom edge up into the window, clear of the status bar under the page area.
+    h.state_mut().views[0].view.go_to_fraction(0, 0.25);
     crate::support::settle(&mut h);
     let from = item_on_screen(&h, [120.0, -30.0, 180.0, 30.0]);
     let grab = pos2(from.center().x, from.top() + 10.0);

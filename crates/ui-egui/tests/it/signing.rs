@@ -54,7 +54,7 @@ fn harness_with(dir: std::path::PathBuf, pdf: &'static [u8]) -> Harness<'static,
     // Each signing asks where to save once: the file picker answers `contract_signed.pdf` in `dir`.
     let answers = std::iter::repeat_with(|| Picked::Saved { path: dir.join("contract_signed.pdf"), file_type: None }).take(8);
     let files = Arc::new(ScriptedFiles::answering(answers));
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::app_with_files(files);
@@ -394,7 +394,7 @@ fn save_as_keeps_a_signed_document_incremental() {
     let (bytes, cert) = (signed.to_vec(), digital_id.certificate.clone());
     let files = Arc::new(ScriptedFiles::answering([Picked::Saved { path: out.clone(), file_type: None }]));
     let app_files = files.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::app_with_files(app_files);
@@ -452,7 +452,7 @@ fn save_as_appends_to_a_document_whose_field_walk_passes_a_signature_over() {
     let (original, out) = (bytes.clone(), dir().join("copy.pdf"));
     let files = Arc::new(ScriptedFiles::answering([Picked::Saved { path: out.clone(), file_type: None }]));
     let app_files = files.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::app_with_files(app_files);
@@ -1019,7 +1019,7 @@ fn the_validation_marks_over_signatures_can_be_turned_off() {
     let opts = pdfcraft_engine::SignOptions { page: 0, rect: Some(widget), ..Default::default() };
     let signed = s.sign(id, &digital_id, opts).unwrap();
     let (bytes, cert) = (signed.to_vec(), digital_id.certificate.clone());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();

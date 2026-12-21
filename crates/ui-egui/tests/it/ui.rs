@@ -21,7 +21,7 @@ trailer << /Root 1 0 R >>
 %%EOF";
 
 fn harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1980,7 +1980,7 @@ fn intake_harness() -> (Harness<'static, PdfCraftApp>, craft::platform::open::In
     use craft::host::Wake;
     use craft::platform::open::FileIntake;
     let (intake, sender) = FileIntake::new(Wake::none());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = host_app(std::sync::Arc::new(craft::host::ThreadJobs), intake);
@@ -2762,7 +2762,7 @@ fn page_size_hint_hides_under_a_covering_layer() {
     let cover = std::rc::Rc::new(std::cell::Cell::new(None::<egui::Pos2>));
     let id = egui::Id::unique("cover-page-size-corner");
     let mut frame = eframe::Frame::_new_kittest();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_context_setup(support::install_runtime).build_ui_state(
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_context_setup(support::install_runtime).build_ui_state(
         {
             let cover = cover.clone();
             move |ui, app: &mut PdfCraftApp| {
@@ -2794,7 +2794,8 @@ fn page_size_hint_hides_under_a_covering_layer() {
 fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
     // The rail starts on the right; the dock button moves it to the left.
     for on_left in [false, true] {
-        let (width, height) = (1000.0, 560.0);
+        // Short, but with room in the rail's scrolling part for a whole button under the three top rows and the status bar.
+        let (width, height) = (1000.0, 630.0);
         let mut h = Harness::builder().with_size(egui::vec2(width, height)).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
@@ -3101,7 +3102,7 @@ fn unused_document_tab_space_moves_and_zooms_the_macos_inset_window() {
 fn unused_document_tab_space_moves_and_zooms_the_window(os: craft::window::policy::Os) {
     use craft::ui::testing::windows::set_os;
     use craft::window::policy::{self, Backend, Desktop, Runtime, TitleBarPref, WindowKind};
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(1.0 / 60.0).build_eframe(|cc| {
         let desktop = Desktop { kind: Default::default(), ssd: None, gtk_theme: None, icon_theme: None };
         let frame = policy::decide(os, Runtime::Native, Backend::X11, &desktop, WindowKind::Main, TitleBarPref::Integrated, None);
         assert!(os != policy::Os::Mac || matches!(frame.frame, policy::Frame::Inset(_)), "macOS draws an inset title bar");

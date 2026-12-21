@@ -43,7 +43,7 @@ fn visible_page_harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harne
 }
 
 fn harness_with_bytes(bytes: Vec<u8>, setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
-    harness_with_size(bytes, egui::vec2(1400.0, 900.0), setup)
+    harness_with_size(bytes, crate::support::WINDOW, setup)
 }
 
 fn harness_with_size(bytes: Vec<u8>, size: egui::Vec2, setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
@@ -68,7 +68,7 @@ fn harness_with_size(bytes: Vec<u8>, size: egui::Vec2, setup: impl FnOnce(&mut P
 fn harness_copying(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> (Harness<'static, PdfCraftApp>, support::RecordingClipboard) {
     let clipboard = support::RecordingClipboard::default();
     let kept = clipboard.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::support::app_with_clipboard(clipboard);
@@ -87,7 +87,7 @@ fn harness_copying(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> (Harness<'
 
 /// Like [`harness`], on a host whose file picker answers from `files`.
 fn harness_on_files(files: std::sync::Arc<ScriptedFiles>, setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let info = AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: env!("CARGO_PKG_VERSION") };
@@ -1191,7 +1191,7 @@ const PEN_WIDTH: f64 = 7.0;
 /// renders among them) wait until the test runs them; the pages are rendered once before it returns.
 fn pen_harness() -> (Harness<'static, PdfCraftApp>, std::sync::Arc<craft::host::ManualJobs>) {
     let (app, jobs) = crate::control::app_with_manual_jobs();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = app;
@@ -2338,7 +2338,7 @@ fn reply_menus(h: &Harness<'static, PdfCraftApp>) -> usize {
 fn delete_one_reply_row() {
     let clipboard = support::RecordingClipboard::default();
     let kept = clipboard.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::support::app_with_clipboard(clipboard);
@@ -3380,7 +3380,7 @@ fn attachment_comment_fixture() -> Vec<u8> {
 }
 
 fn attachment_harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3480,7 +3480,7 @@ fn hovering_a_comment_shows_its_author_and_text() {
         "trailer",
         "8 0 obj << /Type /Annot /Subtype /Square /Rect [50 50 150 120] /C [1 0 0] /T (Ada) /Contents (Check this figure) >> endobj\ntrailer",
     );
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3514,7 +3514,7 @@ fn preference_hides_author_only_highlight_hover_previews() {
         "trailer",
         "8 0 obj << /Type /Annot /Subtype /Highlight /Rect [50 50 150 120] /C [1 1 0] /T (Ada) /QuadPoints [50 120 150 120 50 50 150 50] >> endobj\ntrailer",
     );
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3563,7 +3563,7 @@ fn markup_hover_harness(pdf: Vec<u8>, view_rotation: u16) -> Harness<'static, Pd
     // Give the fixture a complete xref so byte comparisons do not measure repair-on-save.
     let doc = pdfcraft_cos::Document::open(std::sync::Arc::new(pdf)).expect("synthetic fixture parses");
     let pdf = pdfcraft_cos::write_full(&doc, &Default::default()).expect("writes complete fixture");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4403,7 +4403,7 @@ fn a_locked_replace_text_window_shows_the_replacement_read_only() {
 fn a_double_click_on_a_replace_text_opens_its_one_window() {
     for (caret_first, on_caret) in [(true, true), (false, false)] {
         let pdf = replace_text_pdf(caret_first, false);
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -4442,7 +4442,7 @@ fn a_double_click_on_a_replace_text_opens_its_one_window() {
 #[test]
 fn a_double_click_opens_a_notes_pop_up_which_drags_and_closes() {
     // Frames a sixtieth apart, so two clicks land within egui's double-click time.
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();

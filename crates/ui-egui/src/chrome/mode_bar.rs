@@ -1,12 +1,15 @@
-//! The top slot: the menus, the mode strip, the document buttons and the command search.
+//! The two rows under the title bar: the menus with the command search and the document buttons, then the mode strip.
 
 use std::borrow::Cow;
 
 use craft::behavior::{DisplayOrder, IconId, ItemSource, SelectionChange};
 use craft::keymap::CommandRef;
+use craft::theme::variant::Tone;
+use craft::theme::{TypeRole, Variant};
 use craft::ui::bars::{Bar, BarKind};
-use craft::ui::buttons::{CommandSearch, IconButton};
-use craft::ui::contract::{Bind, CollectionEvent, Pad, Props as _, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::buttons::{Button, CommandSearch, IconButton};
+use craft::ui::contract::{Bind, CollectionEvent, Pad, Props as _, RowAlign, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::display::Text;
 use craft::ui::layout_components::Row;
 use craft::ui::menu::{HelpEntry, SearchIndex, SearchWords, Synonyms};
 use craft::ui::patterns::panels::CommandPalette;
@@ -52,63 +55,43 @@ impl DisplayOrder<usize> for ModeTabs {
 
 impl ItemSource<usize> for ModeTabs {}
 
-/// Draw the menus, the mode strip and the buttons after it, then the command palette over them.
-pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+/// The second row: the menus, the command search in the middle, and the document buttons at the end;
+/// then the command palette over the window while it is open.
+pub(super) fn show_menus(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let hidden = app.hidden_interface();
     let menus = app.native_menu.is_none() && !hidden.menubar;
-    Row::new().fill().show(ui, |ui, _| {
-        if menus {
-            // The mode bar insets its controls by the control pad. Give the menu titles the same inset.
-            Row::new().pad(Pad::Control).show(ui, |ui, _| app.menu_bar_ui(ui));
-        }
-        // Production replaces the search field with its icon when the field cannot keep its minimum width.
-        let compact_search = ui.available_width() < 140.0 + 116.0;
-        // Below room for the current mode, the search icon and the three document buttons, the buttons give way
-        // (their commands stay in the menus and on their shortcuts) so the search never lands on the strip.
-        let document_buttons = ui.available_width() >= 200.0;
-        // A tab shows its tools panel. With the panel closed, no tab is selected, so the
-        // framework can select the same workspace again by pointer, keyboard, or accessibility.
-        // The page grid counts as Organize pages, however it was opened (tool, thumbnails, command).
-        let current = if crate::panels::organize_panel::showing(app) { Mode::Organize } else { app.mode };
-        let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == current);
-        Bar::new(tl!("Modes"), BarKind::Tool)
-            .trailing(|ui, _| {
-                if hidden.toolbar {
-                    return;
-                }
-                if compact_search {
-                    IconButton::command(IconId::new("search"), "view.palette").label(tl!("Find tools and commands")).show(ui);
-                } else {
-                    CommandSearch::new("view.palette", tl!("Find tools and commands")).show(ui);
-                }
-                // Production puts the search first and the document buttons at the right edge.
-                if document_buttons {
-                    IconButton::command(IconId::new("info"), "file.properties").show(ui);
-                    IconButton::command(IconId::new("save"), "file.save").show(ui);
-                    IconButton::command(IconId::new("printer"), "print.dialog").show(ui);
-                }
-            })
-            .show(ui, |ui, _| {
-                if hidden.toolbar {
-                    return;
-                }
-                // The bar lays its parts out along an unbounded row, so the strip takes its natural length (16.3).
-                let strip = TabStrip::new(tl!("Modes")).kind(TabKind::Text).natural_height(true);
-                let strip = match shown {
-                    Some(at) => strip.shown(at),
-                    None => strip,
-                };
-                let out = strip
-                    .show_items(ui, &ModeTabs, &mut |key, _| Tab::new(tl!(MODES[*key % MODES.len()].1)).text_role(craft::theme::TypeRole::Label));
-                for event in out.response.events {
-                    if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
-                        && let Some((mode, _)) = keys.last().and_then(|at| MODES.get(*at))
-                    {
-                        app.switch_mode(ui.ctx(), *mode, true);
-                    }
-                }
-            });
-    });
+    // Production replaces the search field with its icon when the field cannot keep its minimum width.
+    let compact_search = ui.available_width() < 140.0 + 116.0;
+    // Below room for the search icon and the three document buttons, the buttons give way (their commands
+    // stay in the menus and on their shortcuts) so the search never lands on the menus.
+    let document_buttons = ui.available_width() >= 200.0;
+    Bar::new(tl!("Menus"), BarKind::Tool)
+        .compact()
+        .align(RowAlign::Center)
+        .leading(|ui, _| {
+            if menus {
+                // The bar insets its controls by the control pad. Give the menu titles the same inset.
+                Row::new().pad(Pad::Control).show(ui, |ui, _| app.menu_bar_ui(ui));
+            }
+        })
+        .trailing(|ui, _| {
+            if hidden.toolbar || !document_buttons {
+                return;
+            }
+            IconButton::command(IconId::new("info"), "file.properties").show(ui);
+            Button::command("file.save").variant(Variant::GHOST).show(ui);
+            Button::command("print.dialog").variant(Variant::GHOST).show(ui);
+        })
+        .show(ui, |ui, _| {
+            if hidden.toolbar {
+                return;
+            }
+            if compact_search {
+                IconButton::command(IconId::new("search"), "view.palette").label(tl!("Find tools and commands")).show(ui);
+            } else {
+                CommandSearch::new("view.palette", tl!("Find tools and commands")).show(ui);
+            }
+        });
     if app.palette_open {
         let ctx = ui.ctx().clone();
         let entries = palette_entries(app, &ctx);
@@ -117,6 +100,41 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         let index = SearchIndex::new(&view, &entries, &Synonyms::of(&view.words::<SearchWords>()));
         CommandPalette::new(tl!("Find tools and commands"), &entries, &index, Bind::bound(&mut app.palette_open)).show(ui);
     }
+}
+
+/// The third row: the mode strip, and at its end a note that the app works offline.
+pub(super) fn show_modes(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let hidden = app.hidden_interface();
+    if hidden.toolbar {
+        return;
+    }
+    // A tab shows its tools panel. With the panel closed, no tab is selected, so the
+    // framework can select the same workspace again by pointer, keyboard, or accessibility.
+    // The page grid counts as Organize pages, however it was opened (tool, thumbnails, command).
+    let current = if crate::panels::organize_panel::showing(app) { Mode::Organize } else { app.mode };
+    let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == current);
+    Bar::new(tl!("Modes"), BarKind::Tool)
+        .compact()
+        .trailing(|ui, _| {
+            // Nothing in the app reports to anyone: no account, no telemetry, and documents stay on this computer.
+            Text::new(format!("● {}", tl!("Works offline · no telemetry"))).role(TypeRole::Caption).tone(Tone::Good).show(ui);
+        })
+        .show(ui, |ui, _| {
+            // The bar lays its parts out along an unbounded row, so the strip takes its natural length (16.3).
+            let strip = TabStrip::new(tl!("Modes")).kind(TabKind::Filled).natural_height(true);
+            let strip = match shown {
+                Some(at) => strip.shown(at),
+                None => strip,
+            };
+            let out = strip.show_items(ui, &ModeTabs, &mut |key, _| Tab::new(tl!(MODES[*key % MODES.len()].1)).text_role(TypeRole::Label));
+            for event in out.response.events {
+                if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
+                    && let Some((mode, _)) = keys.last().and_then(|at| MODES.get(*at))
+                {
+                    app.switch_mode(ui.ctx(), *mode, true);
+                }
+            }
+        });
 }
 
 /// What the palette searches: the menus' commands, each ready tool group, and the catalogue items

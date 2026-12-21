@@ -138,7 +138,7 @@ fn harness_with_files(pages: usize, files: Arc<ScriptedFiles>) -> (Harness<'stat
 /// channel attached.
 fn harness_on(app: PdfCraftApp, pages: usize, width: f32, scale: f32) -> (Harness<'static, PdfCraftApp>, ControlClient) {
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut h = Harness::builder().with_size(egui::vec2(width, 900.0)).with_pixels_per_point(scale).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(egui::vec2(width, crate::support::WINDOW.y)).with_pixels_per_point(scale).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         // What `automation::server::serve` does for the running app: keep the presented frame's access tree for
         // `ui.inspect`, `ui.click {label}` and `ui.focus`.
@@ -1363,9 +1363,12 @@ fn the_navigation_rail_and_modes_align_with_neighboring_controls() {
     use egui::accesskit::Role;
     let (h, _) = harness();
     let midpoint = |role, name| h.get_by_role_and_label(role, name).rect().center();
-    let menu = midpoint(Role::MenuItem, "File");
-    let mode = midpoint(Role::Tab, "All tools");
-    assert!((menu.y - mode.y).abs() <= 2.0, "the modes and menus share a line: {menu:?}, {mode:?}");
+    // The modes have a row of their own under the menus (the Swiss paper layout): one under the other,
+    // starting at the same edge.
+    let menu = h.get_by_role_and_label(Role::MenuItem, "File").rect();
+    let mode = h.get_by_role_and_label(Role::Tab, "All tools").rect();
+    assert!(mode.top() >= menu.bottom(), "the modes sit under the menus: {menu:?}, {mode:?}");
+    assert!((menu.left() - mode.left()).abs() <= 12.0, "the modes start where the menus start: {menu:?}, {mode:?}");
     let pages = midpoint(Role::Button, "Page thumbnails");
     let zoom = midpoint(Role::Button, "Zoom in");
     assert!((pages.x - zoom.x).abs() <= 1.0, "the view controls align with the panel icons: {pages:?}, {zoom:?}");
@@ -1625,7 +1628,7 @@ fn a_horizontal_toolbar_fits_its_controls_above_or_below_the_page() {
         let dock_bottom = h.get_by_role_and_label(Role::Canvas, "Pages").rect().bottom();
         ok(&mut h, &c, "ui.dock.apply", json!({"action":{"Move":{"panel":"toolbar","anchor":"document","placement":{"Edge":edge}}}}));
         for width in [1400.0, 820.0, 1400.0] {
-            h.set_size(egui::vec2(width, 900.0));
+            h.set_size(egui::vec2(width, crate::support::WINDOW.y));
             h.run_steps(6);
             let rail = h.get_by_role_and_label(Role::Toolbar, "Toolbar").rect();
             let pages = h.get_by_role_and_label(Role::Canvas, "Pages").rect();
@@ -1836,7 +1839,7 @@ fn control_open_of_an_already_open_file_replies_ok_and_focuses_its_tab() {
     std::fs::write(&b, fixture(3)).unwrap();
     let (mut app, jobs) = app_with_manual_jobs();
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             app.set_option(&egui::Context::default(), "language", "en").unwrap();
@@ -1876,7 +1879,7 @@ fn control_open_replies_pending_while_the_worker_opens_and_focuses_once_it_has()
     std::fs::write(&a, fixture(2)).unwrap();
     let (mut app, jobs) = app_with_manual_jobs();
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             app.set_option(&egui::Context::default(), "language", "en").unwrap();
@@ -1983,7 +1986,7 @@ fn wheel_zoom_is_scoped_to_the_viewport_and_respects_existing_limits() {
 #[test]
 fn initial_zoom_option_is_applied_before_the_first_viewport_layout() {
     for percent in [50, 100, 200, 400] {
-        let h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = new_app();

@@ -40,7 +40,7 @@ fn audit(app: &PdfCraftApp) -> Vec<pdfcraft_engine::optimize::SpaceUse> {
 
 /// An app with `doc.pdf` open and the Space Audit tab of Properties showing.
 fn space_audit_harness() -> Harness<'static, PdfCraftApp> {
-    Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -86,7 +86,7 @@ fn space_audit_tab_measures_again_after_an_edit() {
 
 #[test]
 fn page_hover_cursors_stay_off_while_a_dialog_is_open() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();

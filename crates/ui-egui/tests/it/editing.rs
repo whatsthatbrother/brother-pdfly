@@ -90,7 +90,7 @@ fn saved_file(path: &std::path::Path) -> Vec<u8> {
 }
 
 fn harness(pages: usize, setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
-    let mut builder = Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+    let mut builder = Harness::builder().with_size(crate::support::WINDOW);
     if std::env::var_os("PDFCRAFT_ORGANIZE_SNAPSHOT").is_some() {
         builder = builder.wgpu();
     }
@@ -147,7 +147,7 @@ pub(crate) fn clipboard_app(ctx: &egui::Context, copies: &Copies) -> PdfCraftApp
 pub(crate) fn clipboard_harness(name: &'static str, bytes: Vec<u8>) -> (Harness<'static, PdfCraftApp>, Copies) {
     let copies = Copies::default();
     let sink = copies.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = clipboard_app(&cc.egui_ctx, &sink);
@@ -805,7 +805,7 @@ impl Drop for TempPdfs {
 
 /// The app with Preferences ▸ Reopen the files that were open when PdfCraft last closed on.
 fn session_harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -822,7 +822,7 @@ fn session_harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'s
 /// [`session_harness`] over a host that runs its jobs on the calling thread: an open finishes within the call
 /// that asked for it.
 fn inline_session_harness() -> Harness<'static, PdfCraftApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let host = craft::host::Host::builder(crate::control::info()).jobs(std::sync::Arc::new(craft::host::InlineJobs)).build();
@@ -1291,7 +1291,7 @@ fn a_custom_property_whose_name_the_tools_refuse_is_listed_and_left_alone() {
         "/Root 1 0 R >>\nstartxref",
         "/Root 1 0 R /Info << /Client#20name (Acme) /Project#20 (Padded) /Dept#E9 (Sales) /Project (Apollo) /Revision 4 >> >>\nstartxref",
     );
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1341,7 +1341,7 @@ fn a_custom_property_is_deleted_from_an_info_dictionary_in_the_trailer() {
     let pdf = String::from_utf8(fixture(1))
         .unwrap()
         .replace("/Root 1 0 R >>\nstartxref", "/Root 1 0 R /Info << /Project (Apollo) /Revision (4) >> >>\nstartxref");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -1369,7 +1369,7 @@ fn add_stops_at_the_256_custom_properties_the_tab_lists() {
         let entries: String = (0..count).map(|n| format!("/P{n:03} (v) ")).collect();
         let pdf =
             String::from_utf8(fixture(1)).unwrap().replace("/Root 1 0 R >>\nstartxref", &format!("/Root 1 0 R /Info << {entries}>> >>\nstartxref"));
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -2620,7 +2620,7 @@ fn asynchronous_launch_display(explicit: bool) {
     }
     let path = temp_path(&format!("async-startup-layout-{explicit}.pdf"));
     std::fs::write(&path, protected("reader", "owner", -4)).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2673,7 +2673,7 @@ fn canceling_launch_display_override_does_not_affect_later_documents() {
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
     file.write_all(&protected("reader", "owner", -4)).unwrap();
     drop(file);
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2716,7 +2716,7 @@ fn a_startup_file_after_a_protected_one_keeps_its_password_prompt() {
         std::fs::write(&other, fixture(2)).unwrap();
         let (locked_path, other_path) = (locked.to_str().unwrap().to_string(), other.to_str().unwrap().to_string());
         let (first, second) = (locked_path.clone(), other_path.clone());
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -2764,7 +2764,7 @@ fn a_protected_file_named_twice_at_startup_asks_for_its_password_once() {
     std::fs::write(&other, fixture(2)).unwrap();
     let (locked_path, other_path) = (locked.to_str().unwrap().to_string(), other.to_str().unwrap().to_string());
     let (first, second) = (locked_path.clone(), other_path.clone());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2801,7 +2801,7 @@ fn a_password_retry_finishes_before_the_next_protected_files_prompt() {
     std::fs::write(&b, protected("reader", "owner", -4)).unwrap();
     let (a_path, b_path) = (a.to_str().unwrap().to_string(), b.to_str().unwrap().to_string());
     let (first, second) = (a_path.clone(), b_path.clone());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2839,7 +2839,7 @@ fn a_long_startup_list_behind_a_password_prompt_opens_every_file() {
     let locked_path = locked.to_str().unwrap().to_string();
     let other_paths: Vec<String> = others.iter().map(|p| p.to_str().unwrap().to_string()).collect();
     let (first, rest) = (locked_path.clone(), other_paths.clone());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2869,7 +2869,7 @@ fn a_long_startup_list_behind_a_password_prompt_opens_every_file() {
 
 #[test]
 fn password_prompt_opens_and_security_tab_reports_the_details() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2954,7 +2954,7 @@ fn the_security_notice_wraps_beside_its_buttons_and_lines_up_with_them() {
 /// notice offers Unlock…, which takes the permissions password and lifts the restrictions.
 #[test]
 fn the_security_notice_unlocks_with_the_permissions_password() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2988,7 +2988,7 @@ fn entering_the_open_password_says_which_password_is_needed() {
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let path = temp_path(&format!("open-password-{nonce}.pdf"));
     std::fs::write(&path, protected("reader", "owner", 0b0100)).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3018,7 +3018,7 @@ fn entering_the_open_password_says_which_password_is_needed() {
 #[test]
 fn the_security_notice_can_be_turned_off_for_good() {
     let open = |settings: Option<pdfcraft_ui_egui::settings::PdfCraftSettings>| {
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -3075,7 +3075,7 @@ fn the_security_notice_can_be_turned_off_for_good() {
 /// does too), then carries on.
 #[test]
 fn remove_security_asks_for_the_permissions_password_first() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3125,7 +3125,7 @@ fn a_secured_form_shows_its_form_notice_and_its_security() {
 
 #[test]
 fn restricted_documents_show_a_notice_and_block_page_changes() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3161,7 +3161,7 @@ fn copying_out_of_a_document_honours_its_security() {
     fn open(password: &'static str) -> (Harness<'static, PdfCraftApp>, Copies) {
         let copies = Copies::default();
         let sink = copies.clone();
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = clipboard_app(&cc.egui_ctx, &sink);
@@ -3240,7 +3240,7 @@ fn replace_pages_dialog_swaps_page_content() {
     app.open_bytes(&egui::Context::default(), "doc.pdf", None, fixture(3)).unwrap();
     app.views[0].select_pages(&[1]);
     app.start_replace(&egui::Context::default(), "other.pdf".into(), fixture(5));
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         app
     });
@@ -3300,7 +3300,7 @@ fn replace_split_selection_keeps_the_unchecked_page() {
         app.open_bytes(&egui::Context::default(), "original.pdf", None, sized(3, 200, 300, "Original")).unwrap();
         app.views[0].select_pages(selected);
         app.start_replace(&egui::Context::default(), "other.pdf".into(), sized(5, 400, 500, "Replacement"));
-        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             app
         });
@@ -3483,7 +3483,7 @@ fn moved_organize_page_updates_the_painted_thumbnail_in_the_same_session() {
     let jobs = Arc::new(craft::host::ManualJobs::new());
     let uploads = OrganizeUploads::default();
     let on = jobs.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).renderer(uploads.clone()).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).renderer(uploads.clone()).build_eframe(move |cc| {
         support::install_runtime(&cc.egui_ctx);
         let mut app = support::test_app(support::host_with(on.clone(), Arc::new(craft::host::ScriptedFiles::new())));
         app.set_option(&egui::Context::default(), "language", "en").unwrap();
@@ -3685,7 +3685,7 @@ fn source_font_fixture_with_text(body: &str) -> Vec<u8> {
 }
 
 fn open_source_font_fixture() -> Harness<'static, PdfCraftApp> {
-    Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3777,7 +3777,7 @@ fn switching_from_a_narrow_editor_keeps_one_frame_and_a_wide_heading_on_one_line
     let bytes = source_font_fixture_with_text(
         "BT /F1 18 Tf 20 220 Td (Editable PDF heading) Tj ET BT /F2 18 Tf 20 120 Td (Mono) Tj ET BT /F2 18 Tf 20 98 Td (Text) Tj ET",
     );
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3859,7 +3859,7 @@ fn switching_from_a_narrow_editor_keeps_one_frame_and_a_wide_heading_on_one_line
 fn opening_a_paragraph_leaves_the_page_as_it_is() {
     let _gpu = gpu();
     let bytes = source_font_fixture_with_text("0 0 0.45 rg 10 180 280 70 re f 1 1 1 rg BT /F2 20 Tf 20 205 Td (White on a banner) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3918,7 +3918,7 @@ fn opening_a_paragraph_leaves_the_page_as_it_is() {
 fn a_quick_click_into_another_paragraph_keeps_both_in_place() {
     let _gpu = gpu();
     let bytes = source_font_fixture_with_text("BT /F1 24 Tf 20 220 Td (Top) Tj ET BT /F2 24 Tf 20 120 Td (Bottom) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3981,7 +3981,7 @@ fn a_quick_click_into_another_paragraph_keeps_both_in_place() {
 #[test]
 fn switching_straight_to_another_box_applies_the_open_paragraph() {
     let bytes = source_font_fixture_with_text("BT /F1 24 Tf 20 220 Td (Top) Tj ET BT /F2 24 Tf 20 120 Td (Bottom) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4029,7 +4029,7 @@ fn switching_straight_to_another_box_applies_the_open_paragraph() {
 #[test]
 fn text_typed_into_an_open_paragraph_counts_as_unsaved_work() {
     let bytes = source_font_fixture_with_text("BT /F1 24 Tf 20 220 Td (Top) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4084,7 +4084,7 @@ fn an_applied_paragraph_keeps_its_edited_look_until_the_page_is_redrawn() {
     let bytes = source_font_fixture_with_text("BT /F1 24 Tf 20 220 Td (Topmost) Tj ET BT /F2 24 Tf 20 120 Td (Bottom) Tj ET");
     // The jobs, the page renders among them, wait until the test runs them.
     let (app, jobs) = crate::control::app_with_manual_jobs();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = app;
@@ -4143,7 +4143,7 @@ fn a_paragraph_whose_edit_fails_stays_open_with_its_typing() {
         return;
     }
     let bytes = source_font_fixture_with_text("BT /F1 24 Tf 20 220 Td (Top) Tj ET BT /F2 24 Tf 20 120 Td (Bottom) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4186,7 +4186,7 @@ fn a_paragraph_whose_edit_fails_stays_open_with_its_typing() {
 /// unless the system asks for less motion, and the test harness turns them off.
 fn two_boxes_animated() -> (Harness<'static, PdfCraftApp>, [egui::Rect; 2]) {
     let bytes = source_font_fixture_with_text("BT /F1 24 Tf 20 220 Td (Top) Tj ET BT /F2 24 Tf 20 120 Td (Bottom) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).with_step_dt(1.0 / 60.0).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4652,7 +4652,7 @@ fn text_tool_clicking_source_text_edits_instead_of_adding_a_copy() {
 fn text_tool_mixed_style_row_grows_in_the_editor_and_saved_pdf() {
     let _gpu = gpu();
     let bytes = source_font_fixture_with_text("BT /F1 12 Tf 20 220 Td (Small ) Tj /F2 12 Tf (row) Tj ET");
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4731,7 +4731,7 @@ fn double_drawn() -> Vec<u8> {
 
 #[test]
 fn editing_a_double_drawn_line_replaces_every_copy() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4776,7 +4776,7 @@ fn editing_existing_images_on_the_page() {
 fn add_text_places_a_box_on_a_picture_and_beside_a_paragraph() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4869,7 +4869,7 @@ fn add_text_finishes_a_paragraph_drag_that_leaves_its_box() {
 fn dragging_the_rotate_knob_turns_a_page_image() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -4929,7 +4929,7 @@ fn dragging_the_rotate_knob_turns_a_page_image() {
 fn dragging_rotate_knob_on_already_rotated_image_applies_delta_only() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -5025,7 +5025,7 @@ fn editing_existing_form_artwork_on_the_page() {
 }
 
 fn check_existing_artwork(name: &'static str, bytes: Vec<u8>) {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -5078,7 +5078,7 @@ fn edit_text_does_not_offer_text_drawn_as_a_clipping_path() {
     // (#4786); ordinary text on the same page still opens.
     let bytes =
         fixture_with(1, |_| "BT /F1 24 Tf 20 150 Td (Ink) Tj ET q BT /F1 24 Tf 7 Tr 20 220 Td (Mask) Tj ET 1 0 0 rg 0 0 200 300 re f Q".into());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         let mut app = crate::control::new_app();
         app.set_option(&cc.egui_ctx, "language", "en").unwrap();
@@ -5110,7 +5110,7 @@ fn edit_text_does_not_offer_text_drawn_as_a_clipping_path() {
 fn image_right_click_context_menu_items_and_actions() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -5222,7 +5222,7 @@ fn default_page_context_menu_when_not_in_edit_mode() {
 #[test]
 fn page_context_menu_items_disabled_on_protected_pdf() {
     let bytes = protected("", "owner", 0b0100);
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -5275,7 +5275,7 @@ fn image_edge_handle_stretch_and_crop_mode() {
     image::RgbImage::from_pixel(100, 100, image::Rgb([100, 150, 200]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -5775,7 +5775,7 @@ fn selected_figure() -> Harness<'static, PdfCraftApp> {
     })
     .unwrap();
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -7017,7 +7017,7 @@ fn one_editor_contains_mixed_styles_and_visual_rows() {
          BT 0 g /F2 12 Tf 20 215 Td (Plain ) Tj /F1 12 Tf 0 0.2 0.5 rg (bold) Tj /F2 12 Tf 0 g ( words) Tj ET \
          BT /F2 10 Tf 20 195 Td (Last row) Tj ET",
     );
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -7104,7 +7104,7 @@ fn the_caret_on_a_small_row_is_as_tall_as_that_row() {
          BT 0 g /F2 12 Tf 20 215 Td (Plain ) Tj /F1 12 Tf 0 0.2 0.5 rg (bold) Tj /F2 12 Tf 0 g ( words) Tj ET \
          BT /F2 10 Tf 20 195 Td (Last row) Tj ET",
     );
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -7211,7 +7211,7 @@ fn stand_in_words_fixture() -> (Vec<u8>, Vec<&'static str>) {
 #[test]
 fn dragging_over_a_word_selects_that_word_when_the_editor_uses_a_stand_in_face() {
     let (bytes, words) = stand_in_words_fixture();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -8208,7 +8208,7 @@ fn moving_text_offers_the_four_way_arrow() {
 fn cropping_a_picture_with_its_handles() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -8895,7 +8895,7 @@ fn shift_click_anchor_resets_after_page_deletion() {
 /// current page is preserved instead of remapping as if pages were removed.
 #[test]
 fn preserve_current_page_when_deletion_fails() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = scripted_app();
@@ -8981,7 +8981,7 @@ fn a_drag_from_a_hole_in_the_selected_picture_moves_it() {
 fn a_right_click_on_a_crop_grip_past_the_page_edge_keeps_crop_mode() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -9013,7 +9013,7 @@ fn a_right_click_on_a_crop_grip_past_the_page_edge_keeps_crop_mode() {
 fn a_crop_grip_past_the_page_edge_drags() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -9182,7 +9182,7 @@ fn an_add_text_click_pressed_beside_a_paragraph_starts_a_box_there() {
 fn dragging_the_rotate_knob_past_the_page_edge_turns_the_picture() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -9386,7 +9386,7 @@ fn image_copy_cut_paste_keyboard_and_context_menu() {
     image::RgbImage::from_pixel(60, 40, image::Rgb([180, 50, 50])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
     let copies = Copies::default();
     let sink = copies.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = clipboard_app(&cc.egui_ctx, &sink);
@@ -9677,7 +9677,7 @@ fn newer_clipboard_override_beats_stale_in_app_copy() {
 fn rotated_image_selection_and_crop() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -9739,7 +9739,7 @@ fn rotated_image_selection_and_crop() {
 fn test_image_context_menu_precedence() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -9782,7 +9782,7 @@ fn test_image_context_menu_precedence() {
 fn test_image_context_menu_in_crop_mode_and_when_moved() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(100, 100, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10164,7 +10164,7 @@ fn crop_action_pills_interactive_and_apply_cancel_reset() {
     image::RgbImage::from_pixel(100, 100, image::Rgb([100, 150, 200]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10237,7 +10237,7 @@ fn test_cropped_image_selection_and_bounding_box() {
     image::RgbImage::from_pixel(100, 100, image::Rgb([100, 150, 200]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10341,7 +10341,7 @@ fn convert_colours_from_the_dialog() {
     )));
     doc.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), pdfcraft_cos::Object::Ref(cs))).unwrap();
     let bytes = pdfcraft_cos::write_full(&doc, &Default::default()).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10379,7 +10379,7 @@ fn fix_hairlines_from_the_dialog() {
         .add(pdfcraft_cos::Object::Stream(pdfcraft_cos::Stream::flate(pdfcraft_cos::Dict::new(), b"0 w 10 10 m 100 10 l S 2 w 10 20 m 100 20 l S")));
     doc.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), pdfcraft_cos::Object::Ref(cs))).unwrap();
     let bytes = pdfcraft_cos::write_full(&doc, &Default::default()).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10417,7 +10417,7 @@ fn fix_hairlines_notice_uses_singular_and_plural() {
         doc.update_dict(page.obj, |d| d.set(b"Contents".to_vec(), pdfcraft_cos::Object::Ref(cs))).unwrap();
     }
     let bytes = pdfcraft_cos::write_full(&doc, &Default::default()).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10486,7 +10486,7 @@ fn arrange_duplicate_image_clears_selection_when_ambiguous() {
     .unwrap();
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
 
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10550,7 +10550,7 @@ fn arrange_unique_image_preserves_selection() {
     .unwrap();
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
 
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10612,7 +10612,7 @@ fn undo_arrange_re_resolves_image_selection_or_clears() {
     .unwrap();
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
 
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -10820,14 +10820,25 @@ fn mode_tab(h: &Harness<'static, PdfCraftApp>, label: &str) -> egui::Rect {
 }
 
 /// Hover each mode bar tab that page 1's text lies under after scrolling it up under the bar.
-/// With All tools closed the text lies under Comments, Organize and Edit.
+/// With All tools closed the text lies under Organize, Edit, Fill & Sign and Protect.
 fn hover_mode_tabs(h: &mut Harness<'static, PdfCraftApp>, text: egui::Rect) {
-    h.state_mut().views[0].view.go_to = Some(craft::pages::ui::GoTo::Top { page: 0, fraction: 0.5 });
+    // Scroll so the text's middle is level with the tabs, wherever the mode row is.
+    let tabs = mode_tab(h, "Convert").center().y;
+    h.state_mut().views[0].view.go_to = Some(craft::pages::ui::GoTo::Top { page: 0, fraction: 0.0 });
+    h.run_steps(4);
+    let page = h.state().views[0].page_screen_rect(0).expect("on screen");
+    let fraction = f64::from((page.top() - (tabs - text.center().y)) / page.height());
+    h.state_mut().views[0].view.go_to = Some(craft::pages::ui::GoTo::Top { page: 0, fraction });
     h.run_steps(4);
     let offset = h.state().views[0].page_screen_rect(0).expect("on screen").top();
-    for label in ["Comments", "Organize", "Edit"] {
+    // The modes start at the window's edge; from Organize on, the tabs lie over the page's text.
+    for label in ["Organize", "Edit", "Fill & Sign", "Protect"] {
         let at = mode_tab(h, label).center();
-        assert!(text.translate(egui::vec2(0.0, offset)).contains(at), "the text lies under {label}");
+        assert!(
+            text.translate(egui::vec2(0.0, offset)).contains(at),
+            "the text {:?} lies under {label} at {at:?}",
+            text.translate(egui::vec2(0.0, offset))
+        );
         h.hover_at(at);
         h.run_steps(2);
     }
@@ -10947,7 +10958,7 @@ fn copy_pasted_image_discards_coordinates_and_moves_without_offset() {
 fn clicking_after_image_context_menu_action_resets_menu_state_and_updates_selection() {
     let mut png = Vec::new();
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -11087,7 +11098,7 @@ fn format_panel_shows_selection_size_and_updates_after_font_applied() {
     }
     pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", objs.len() + 1).as_bytes());
 
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -11931,7 +11942,7 @@ fn ungroup_in_the_artwork_menu_makes_a_forms_text_editable() {
     ];
     let pdf = pdf_of_objects(&objs);
 
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -12010,7 +12021,7 @@ fn one_click_on_grouped_text_opens_it_for_editing() {
         pdf_stream("<< /Type /XObject /Subtype /Form /BBox [0 0 60 60] /Resources << >>", b"0 0 1 rg 0 0 60 60 re f"),
     ];
     let pdf = pdf_of_objects(&objs);
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -12062,7 +12073,7 @@ fn outward_image_grip_drags_grow_on_rotated_pages() {
                 image::RgbImage::from_pixel(100, 80, image::Rgb([100, 150, 200]))
                     .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
                     .unwrap();
-                let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+                let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
                     crate::support::install_runtime(&cc.egui_ctx);
                     {
                         let mut app = crate::control::new_app();
@@ -12349,7 +12360,7 @@ fn artwork_in_a_form_whose_bbox_gives_its_top_first_is_picked_in_edit_text() {
         pdf.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
     pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         let mut app = crate::control::new_app();
         app.set_option(&cc.egui_ctx, "language", "en").unwrap();

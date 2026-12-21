@@ -43,7 +43,7 @@ fn harness_saving(files: &Arc<ScriptedFiles>, out: &std::path::Path) -> Harness<
 
 fn harness_on(fixture: &[u8], files: Option<Arc<ScriptedFiles>>, path: Option<String>) -> Harness<'static, PdfCraftApp> {
     let fixture = fixture.to_vec();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = match &files {
@@ -2795,7 +2795,8 @@ fn scroll_under_mode_tabs(h: &mut Harness<'static, PdfCraftApp>, what: impl Fn(&
     h.state_mut().views[0].view.go_to_fraction(0, fraction);
     h.run_steps(4);
     let under = first.translate(egui::vec2(0.0, page(h).top() - first_top));
-    for label in ["All tools", "Comments", "Organize", "Edit"] {
+    // The modes start at the window's edge, left of the page: the tabs from Comments on lie over it.
+    for label in ["Comments", "Organize", "Edit"] {
         let at = mode_tab(h, label).center();
         assert!(under.contains(at), "{under:?} lies under {label} at {at:?}");
     }

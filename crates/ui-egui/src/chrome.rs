@@ -4,8 +4,11 @@ use craft::behavior::{Cursor, CursorIcon, CursorPriority, IconId};
 use craft::keymap::CommandRef;
 use craft::menu::ThemeChoice;
 use craft::theme::ModeChoice;
+use craft::theme::TypeRole;
+use craft::ui::bars::{Bar, BarKind};
 use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Bind, Outcome as _, Props as _, Show as _, ShowContainer as _};
+use craft::ui::display::Text;
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::popover::DropVeil;
 use craft::ui::runtime::env::WindowKey;
@@ -45,7 +48,8 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         // with them, Home beside the lights and the tabs reading from the right (production 4448ee940).
         .title_follows_lights(true)
         .title_bar(|_| None, |ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
-        .top(Slot::new("modes").visible(modes_visible), |_| None, |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
+        .top(Slot::new("menus").visible(modes_visible), |_| None, |ui, _, app: &mut PdfCraftApp| mode_bar::show_menus(app, ui))
+        .top(Slot::new("modes").visible(modes_visible), |_| None, |ui, _, app: &mut PdfCraftApp| mode_bar::show_modes(app, ui))
         .top(
             Slot::new("view-rail-top").visible(controls_bar),
             |_| None,
@@ -66,6 +70,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             |_| None,
             |ui, _, app: &mut PdfCraftApp| view_rail::show(app, ui),
         )
+        .status(window_ui, |_| None, |ui, _, app: &mut PdfCraftApp| status_bar(app, ui))
         .body(|ui, _, app: &mut PdfCraftApp| window_body(app, ui))
         .show(ui, app);
     // PLAN: assumed `set_screen_mode(&mut self, ScreenMode)` (pdf-shell-w8)
@@ -135,6 +140,7 @@ fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             IconButton::command(IconId::new("settings"), "app.preferences").show(ui);
         })
         .show(ui, |ui, _| {
+            crate::brand::suite_mark(ui);
             let home = app.active.is_none() && !app.combine_showing();
             if IconButton::new(IconId::new(HOME_ICON)).label(tl!("Home")).selected(home).show(ui).clicked() {
                 app.active = None;
@@ -155,6 +161,31 @@ fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     if out.close_requested {
         app.request_quit(&ctx);
     }
+}
+
+/// The status bar: the app's name at the start; the page, the zoom and the text-recognition language at the end.
+fn status_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let readout = app.active_ids().and_then(|(index, id)| {
+        let pages = app.session.get(id)?.info.pages.len();
+        let view = app.views.get(index)?;
+        let shown = if view.current() < pages { view.current() + 1 } else { pages };
+        Some((shown, pages, (view.zoom() * 100.0).round()))
+    });
+    let ocr = format!("{}: {}", tl!("Text recognition"), app.ocr_draft.language.to_uppercase());
+    Bar::new(tl!("Status"), BarKind::Status)
+        .compact()
+        .trailing(|ui, _| {
+            if let Some((shown, pages, zoom)) = readout {
+                Text::new(format!("{} {shown} / {pages}", tl!("Page"))).role(TypeRole::Caption).show(ui);
+                Text::new("·").role(TypeRole::Caption).show(ui);
+                Text::new(format!("{}: {zoom}%", tl!("Zoom"))).role(TypeRole::Caption).show(ui);
+                Text::new("·").role(TypeRole::Caption).show(ui);
+            }
+            Text::new(ocr.clone()).role(TypeRole::Caption).show(ui);
+        })
+        .show(ui, |ui, _| {
+            Text::new(format!("{} · {}", pdfcraft_brand::NAME, pdfcraft_brand::SUITE)).role(TypeRole::Caption).show(ui);
+        });
 }
 
 /// What the rail shows under the page box: the page count, or, when the current page's label is

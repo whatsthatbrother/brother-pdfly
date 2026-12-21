@@ -102,7 +102,7 @@ fn harness() -> Harness<'static, PdfCraftApp> {
 /// The two documents of [`harness`] on an app whose pickers answer from `files`, and whose clipboard writes land in `written`.
 fn harness_on(files: Arc<ScriptedFiles>, written: &Written) -> Harness<'static, PdfCraftApp> {
     let written = written.clone();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = app_on(files, &written);
@@ -1500,7 +1500,7 @@ fn a_document_opened_while_hidden_names_the_titles() {
     // A deliberate Open whose picker answers with the file's contents, as a browser's does.
     let bytes = pdfcraft_engine::Session::new().create_from_text("Arrived", "Arrived while hidden").unwrap();
     let files = Arc::new(ScriptedFiles::answering([Picked::Contents(vec![("arrived.pdf".into(), bytes.to_vec())])]));
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = app_with_intake(files, &Written::default()).0;
@@ -1850,7 +1850,7 @@ fn a_new_document_opens_at_the_top_after_a_relaunch() {
     h.ctx.memory(|m| eframe::set_value(&mut settings, "egui", m));
     let memory: egui::Memory = eframe::get_value(&settings, "egui").expect("egui's memory round-trips");
     // Next launch: a document never seen before, which gets a.pdf's old id.
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         // eframe restores the memory before it calls the app's creator, which installs the runtime.
         cc.egui_ctx.memory_mut(|m| *m = memory);
         crate::support::install_runtime(&cc.egui_ctx);
@@ -2026,7 +2026,7 @@ fn left_and_right_scroll_a_page_wider_than_the_window_before_turning_it() {
 #[test]
 fn left_and_right_follow_the_current_pages_width_in_continuous_view() {
     use egui::Key;
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2067,7 +2067,7 @@ fn right_scrolls_to_a_spreads_second_page_off_screen_before_turning() {
     // The page gap (points on screen).
     const GAP: f32 = 14.0;
     let build = |zoom: f32| {
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -2204,7 +2204,7 @@ fn page_down_steps_every_spread_when_several_fit_on_screen() {
     sizes.push((200, 300));
     for fit in [Fit::Width, Fit::Page, Fit::Height] {
         let bytes = sized_fixture(&sizes);
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
             {
                 let mut app = crate::control::new_app();
@@ -2233,7 +2233,7 @@ fn page_down_steps_every_spread_when_several_fit_on_screen() {
 /// Open `sizes` in Fit width, continuous, with the Pages panel showing.
 fn pages_panel_harness(sizes: &[(u32, u32)]) -> Harness<'static, PdfCraftApp> {
     let bytes = sized_fixture(sizes);
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -2558,7 +2558,7 @@ fn the_invert_middle_drag_preference_is_off_by_default_and_kept_in_the_settings(
 
 /// A 40 × 30 picture (one red corner) and a harness showing a PDF of it.
 fn picture_harness() -> (image::RgbaImage, Harness<'static, PdfCraftApp>) {
-    picture_harness_sized(egui::vec2(1400.0, 900.0))
+    picture_harness_sized(crate::support::WINDOW)
 }
 
 /// [`picture_harness`] in a window of this size.
@@ -2704,7 +2704,7 @@ fn a_picture_inside_form_artwork_under_text_is_selected_and_copied() {
         pdf.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
     pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = app_on(Arc::new(ScriptedFiles::new()), &Written::default());
@@ -3082,7 +3082,7 @@ fn arrow_keys_follow_the_scroll_speed_preference() {
 #[test]
 fn go_to_page_brings_the_page_into_view_horizontally() {
     use pdfcraft_ui_egui::canvas::Fit;
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -3134,7 +3134,7 @@ fn the_accessible_window_has_the_window_title_as_its_name() {
 fn rulers_toggle_reserves_space_and_reports_state() {
     use pdfcraft_ui_egui::canvas::rulers::RULER_THICKNESS;
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         let mut app = crate::control::new_app();
         app.set_option(&egui::Context::default(), "language", "en").unwrap();
@@ -3364,7 +3364,7 @@ fn three_lines() -> Vec<u8> {
 /// again (it reads a line break as a space), so the bar shows what was selected and finds it.
 #[test]
 fn find_shortcut_searches_a_selection_over_three_lines() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         let mut app = app_on(Arc::new(ScriptedFiles::new()), &Written::default());
         app.set_option(&egui::Context::default(), "language", "en").unwrap();
