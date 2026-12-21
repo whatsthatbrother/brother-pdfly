@@ -489,8 +489,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("help.about", "About Brother Pdfly", HELP, None, Nothing, "info"),
 ];
 
+/// The registry entry for `id`. The menus and the command table look ids up many times a frame,
+/// so this reads an index built once instead of scanning the whole registry.
 pub fn command(id: &str) -> Option<&'static CommandSpec> {
-    COMMANDS.iter().find(|c| c.id == id)
+    static INDEX: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static CommandSpec>> = std::sync::OnceLock::new();
+    // The first entry wins, as the scan this replaces did.
+    INDEX.get_or_init(|| COMMANDS.iter().rev().map(|c| (c.id, c)).collect()).get(id).copied()
 }
 
 /// Commands that appear in `menu`, in order.

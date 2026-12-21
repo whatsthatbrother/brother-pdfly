@@ -766,6 +766,9 @@ pub struct PdfCraftApp {
     pub(crate) native_menu: Option<craft::menu::NativeMenu>,
     /// The in-window menu bar's model, kept across passes so its revision moves only when a menu changed.
     pub(crate) window_menu_bar: craft::ui::contract::Tracked<craft::menu::MenuBar>,
+    /// When the in-window bar was last built from the commands, and in which language: frames that only
+    /// move the pointer reuse it for a moment, since a move changes no command's state.
+    pub(crate) window_menu_built: Option<(f64, &'static str)>,
     /// The window title last sent to the platform.
     pub window_title: String,
     /// The web page's title last set: the window title, but always with the file's name.

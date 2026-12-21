@@ -532,6 +532,7 @@ impl PdfCraftApp {
             attachment_zones: Default::default(),
             native_menu: None,
             window_menu_bar: Default::default(),
+            window_menu_built: None,
             window_title: String::new(),
             page_title: String::new(),
             control: None,

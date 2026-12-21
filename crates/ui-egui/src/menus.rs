@@ -7,6 +7,8 @@
 //! keys, the recent files and the open documents. Each is a command of the app's catalog
 //! (`commands::catalog`), fired once per click, whichever bar it came from.
 
+use std::collections::HashSet;
+
 use craft::keymap::{Key, Mods};
 use craft::menu::{Chord, CommandRef, Document, Gate, Item, ItemRole, ItemState, Layout, LayoutOptions, Menu, MenuBar, MenuRole, Node, Target};
 use craft::ui::runtime::commands::{FireSource, fire, resolve};
@@ -291,13 +293,32 @@ fn english_label(command: &CommandRef) -> Option<String> {
     FILL.iter().find(|(id, _)| *id == command.id).map(|(_, label)| (*label).to_owned())
 }
 
+/// The English of a translated menu or submenu title, if it is one of [`TITLES`]. The titles are
+/// translated once per language rather than for every title the menus show each frame.
+fn english_title(title: &str) -> Option<String> {
+    thread_local! {
+        static BY_TITLE: std::cell::RefCell<(&'static str, std::collections::HashMap<String, &'static str>)> =
+            std::cell::RefCell::new(("", std::collections::HashMap::new()));
+    }
+    let lang = crate::i18n::current().code();
+    BY_TITLE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.0 != lang || cell.1.is_empty() {
+            // The first English title wins when two translate the same, as the search this replaces did.
+            let map = TITLES.iter().rev().map(|t| (tl!(t).to_owned(), *t)).collect();
+            *cell = (lang, map);
+        }
+        cell.1.get(title).map(|t| (*t).to_owned())
+    })
+}
+
 /// Puts the English names on the menu model, for the bar's mnemonics and the Help search.
 fn name_in_english(nodes: &mut [Node]) {
     for node in nodes {
         match node {
             Node::Item(item) => item.english = english_label(&item.command),
             Node::Submenu { label, english, children, .. } => {
-                *english = TITLES.iter().find(|t| tl!(t) == label.as_str()).map(|t| (*t).to_owned());
+                *english = english_title(label);
                 name_in_english(children);
             }
             _ => {}
@@ -340,14 +361,14 @@ impl PdfCraftApp {
     pub fn menu_bar(&self, ctx: &egui::Context) -> MenuBar {
         let mac = crate::commands::mac_shortcuts(ctx);
         let windows = crate::commands::windows_shortcuts(ctx);
-        let mut used: Vec<&str> = Vec::new();
-        let list = |ids: &[&'static str], used: &mut Vec<&'static str>| -> Vec<Node> {
+        let mut used: HashSet<&str> = HashSet::new();
+        let list = |ids: &[&'static str], used: &mut HashSet<&'static str>| -> Vec<Node> {
             ids.iter()
                 .map(|&id| {
                     if id == SEP {
                         return Node::Separator;
                     }
-                    used.push(id);
+                    used.insert(id);
                     self.menu_item(id, None, mac, windows)
                 })
                 .collect()
@@ -392,7 +413,7 @@ impl PdfCraftApp {
             tl!("Fill & Sign"),
             FILL.iter()
                 .map(|&(id, label)| {
-                    used.push(id);
+                    used.insert(id);
                     self.menu_item(id, Some(tl!(label)), mac, windows)
                 })
                 .collect(),
@@ -433,7 +454,7 @@ impl PdfCraftApp {
         ])
         .documents(self.menu_documents());
         for menu in &mut bar.menus {
-            menu.english = TITLES.iter().find(|t| tl!(t) == menu.title.as_str()).map(|t| (*t).to_owned());
+            menu.english = english_title(&menu.title);
             name_in_english(&mut menu.children);
         }
         bar.tag_item(&CommandRef::new("help.about"), ItemRole::About);
@@ -485,22 +506,21 @@ impl PdfCraftApp {
 
     /// View ▸ Tools: the All tools groups, each a submenu of its ready tools that no other menu
     /// lists, sections apart.
-    fn tools_menu(&self, used: &[&str], mac: bool, windows: bool) -> Vec<Node> {
+    fn tools_menu(&self, used: &HashSet<&str>, mac: bool, windows: bool) -> Vec<Node> {
         TOOL_GROUPS
             .iter()
             .filter(|g| g.availability == Availability::Ready)
             .map(|group| {
                 let mut nodes = Vec::new();
-                let mut seen: Vec<&str> = Vec::new();
+                let mut seen: HashSet<&str> = HashSet::new();
                 for section in group.sections {
                     nodes.push(Node::Separator);
                     for tool in section.items.iter().filter(|t| t.availability == Availability::Ready) {
                         let actions: &[&'static str] = if tool.actions.is_empty() { std::slice::from_ref(&tool.command) } else { tool.actions };
                         for &id in actions {
-                            if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) {
+                            if commands::command(id).is_none() || used.contains(id) || !seen.insert(id) {
                                 continue;
                             }
-                            seen.push(id);
                             let label = if tool.actions.is_empty() { Some(tl!(tool.label)) } else { None };
                             nodes.push(self.menu_item(id, label, mac, windows));
                         }
@@ -540,10 +560,22 @@ impl PdfCraftApp {
     pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let target = shell_target(&ctx);
-        let bar = craft::menu::layout(&self.menu_bar(&ctx), target, &layout_options()).bar;
         let modal = gated(self);
-        if *self.window_menu_bar != bar {
-            *self.window_menu_bar = bar;
+        // Building the bar asks every command for its label, shortcut and state, which is most of a
+        // frame's work while a menu is open and each pointer move draws one. A move
+        // changes no command, so a frame whose only input is pointer movement keeps the bar built
+        // under REUSE seconds ago; any other input, a new language or an older bar builds it again.
+        const REUSE: f64 = 0.25;
+        let (now, moves_only) =
+            ctx.input(|i| (i.time, i.events.iter().all(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::MouseMoved(_)))));
+        let lang = crate::i18n::current().code();
+        let reuse = moves_only && self.window_menu_built.is_some_and(|(at, built)| built == lang && (0.0..REUSE).contains(&(now - at)));
+        if !reuse {
+            let bar = craft::menu::layout(&self.menu_bar(&ctx), target, &layout_options()).bar;
+            if *self.window_menu_bar != bar {
+                *self.window_menu_bar = bar;
+            }
+            self.window_menu_built = Some((now, lang));
         }
         craft::menu::MenuBarUi::new(&self.window_menu_bar).target(target).keyboard(!modal).icons(false).compact(true).show(ui);
     }

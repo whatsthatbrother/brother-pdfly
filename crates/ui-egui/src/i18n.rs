@@ -36,7 +36,7 @@
 //!   translators may reorder placeholders freely.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use craft_i18n::I18n;
@@ -729,12 +729,34 @@ pub fn command_label(text: &str) -> String {
 /// A registered command's menu label: its `@id` entry in PdfCraft's own catalog if there is one
 /// that keeps the label's shape ([`own_id`]), otherwise [`command_label`] of the current English
 /// label.
+///
+/// The menus ask for every item's label each frame, so the answer is kept per language, catalogs,
+/// id and English label: the same question gets the same words until one of those changes.
 pub fn menu_label(id: &str, label: &str) -> String {
+    type Key = (String, usize, String, String);
+    // A label that names an edit ("Undo Rotate pages") makes new keys; past this many the cache starts over.
+    const KEPT: usize = 4096;
+    thread_local! {
+        static LABELS: std::cell::RefCell<HashMap<Key, String>> = std::cell::RefCell::new(HashMap::new());
+    }
     let lang = current();
-    match own_id(lang, id, label).then(|| lang.i18n().get(lang.lang, "@id", id)).flatten() {
+    let catalogs = lang.catalogs.map_or(0, |c| std::ptr::from_ref(c) as usize);
+    let key: Key = (lang.code().to_owned(), catalogs, id.to_owned(), label.to_owned());
+    if let Some(hit) = LABELS.with(|labels| labels.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let words = match own_id(lang, id, label).then(|| lang.i18n().get(lang.lang, "@id", id)).flatten() {
         Some(translated) => translated.to_owned(),
         None => command_label(label),
-    }
+    };
+    LABELS.with(|labels| {
+        let mut labels = labels.borrow_mut();
+        if labels.len() >= KEPT {
+            labels.clear();
+        }
+        labels.insert(key, words.clone());
+    });
+    words
 }
 
 /// A plural-aware message: `one`/`other` are the English forms (with `{n}` where the count goes).
