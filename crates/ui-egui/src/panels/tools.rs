@@ -128,27 +128,65 @@ fn all_tools(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| all_tools_body(app, ui));
 }
 
-fn all_tools_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+/// The All tools list in groups, each under its heading, in the order given here; any tool no group names goes
+/// under a last heading, More tools.
+const TOOL_SECTIONS: [(&str, &[&str]); 3] = [
+    ("Edit & convert", &["edit", "export", "create", "combine", "organize"]),
+    ("Sign & security", &["fill_sign", "scan", "protect", "redact", "compress", "certificate"]),
+    ("Review & forms", &["comment", "form", "stamp", "measure", "compare"]),
+];
+
+/// A line of the All tools list.
+#[derive(Clone, Copy)]
+enum ToolLine {
+    Heading(&'static str),
+    Tool(&'static ToolGroup, bool),
+}
+
+/// The All tools lines for the tools shown: each section's heading and its tools, then "More tools" for the rest.
+fn tool_lines(app: &PdfCraftApp) -> Vec<ToolLine> {
     let shown = visible_tools(app.all_tools_expanded);
-    let pins: Vec<bool> = shown.iter().map(|g| app.is_tool_pinned(g.id)).collect();
+    let mut lines = Vec::new();
+    let mut placed = std::collections::HashSet::new();
+    let sections = TOOL_SECTIONS.iter().map(|(title, ids)| (*title, ids.to_vec()));
+    let rest: Vec<&str> = shown.iter().map(|g| g.id).filter(|id| !TOOL_SECTIONS.iter().any(|(_, ids)| ids.contains(id))).collect();
+    for (title, ids) in sections.chain(std::iter::once(("More tools", rest))) {
+        let groups: Vec<&'static ToolGroup> =
+            ids.iter().filter_map(|id| shown.iter().find(|g| g.id == *id)).filter(|g| placed.insert(g.id)).collect();
+        if groups.is_empty() {
+            continue;
+        }
+        lines.push(ToolLine::Heading(title));
+        lines.extend(groups.into_iter().map(|g| ToolLine::Tool(g, app.is_tool_pinned(g.id))));
+    }
+    lines
+}
+
+fn all_tools_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+    let lines = tool_lines(app);
     let out = List::<usize>::new(tl!("All tools").to_owned())
         .natural_height(true)
         .select(SelectMode::Single)
         .activate(ActivateOn::Click)
         .selection(Bind::given(Selection::default()))
-        .show_items(ui, &Rows(shown.len()), &mut |at, _| match (shown.get(*at), pins.get(*at)) {
-            (Some(g), Some(pinned)) => tool_row(g, *pinned),
-            _ => ListRow::spacer(),
+        .show_items(ui, &Rows(lines.len()), &mut |at, _| match lines.get(*at) {
+            Some(ToolLine::Heading(title)) => ListRow::new(tl!(title).to_uppercase()).heading().ink(RowInk::Dimmed),
+            Some(ToolLine::Tool(g, pinned)) => tool_row(g, *pinned),
+            None => ListRow::spacer(),
         });
+    let tool_at = |at: usize| match lines.get(at) {
+        Some(ToolLine::Tool(g, _)) => Some(*g),
+        _ => None,
+    };
     for event in out.events {
         match event {
             CollectionEvent::Activate(at) => {
-                if let Some(g) = TOOL_GROUPS.get(at) {
+                if let Some(g) = tool_at(at) {
                     app.select_tool(ui.ctx(), g.id);
                 }
             }
             CollectionEvent::Item(at, RowEvent::Trailing { part, .. }) if part == PIN => {
-                if let Some(g) = TOOL_GROUPS.get(at) {
+                if let Some(g) = tool_at(at) {
                     app.toggle_pin_tool(g.id);
                 }
             }

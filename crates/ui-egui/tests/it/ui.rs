@@ -551,17 +551,19 @@ fn short_tools_dock_wheel_reaches_view_more_and_the_last_tool() {
 fn short_tools_dock_reveals_the_row_focused_by_the_keyboard() {
     let mut h = tools_dock(360.0);
     let dock = tools_dock_rect(&h);
-    let first = pdfcraft_engine::catalog::TOOL_GROUPS.first().unwrap().label;
+    // The list shows the tools under their group headings: Edit a PDF comes first.
+    let first = "Edit a PDF";
     let target = "Redact a PDF";
     assert!(tool_row(&h, target).rect().height() < 1.0, "the target starts below the fold: scrolled out of view");
     tool_row(&h, first).focus();
     h.run_steps(2);
     assert!(tool_row(&h, first).is_focused());
     let list_focus = h.ctx.memory(|m| m.focused()).expect("the list owns egui keyboard focus");
-    for group in pdfcraft_engine::catalog::TOOL_GROUPS.iter().skip(1) {
+    // Down through the rows (the headings take no focus) until the target has it, at most once per tool.
+    for _ in pdfcraft_engine::catalog::TOOL_GROUPS.iter().skip(1) {
         h.key_press(egui::Key::ArrowDown);
         h.run_steps(3);
-        if group.label == target {
+        if tool_row(&h, target).is_focused() {
             break;
         }
     }
@@ -576,7 +578,8 @@ fn short_tools_dock_reveals_the_row_focused_by_the_keyboard() {
 
 #[test]
 fn tall_tools_dock_keeps_even_margins_without_a_scrollbar() {
-    let mut h = tools_dock(1200.0);
+    // Tall enough for every tool and its group heading.
+    let mut h = tools_dock(1400.0);
     let dock = tools_dock_rect(&h);
     let first_row = tool_row(&h, "Export a PDF").rect();
     let left = first_row.left() - dock.left();
