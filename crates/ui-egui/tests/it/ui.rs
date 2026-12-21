@@ -2353,8 +2353,12 @@ fn long_german_tool_labels_stay_within_the_sidebar() {
     // The tool heading has to leave room for Back and Close even when translated.
     h.set_option("tool", "fill_sign").unwrap();
     h.run_steps(4);
-    let heading =
-        painted_text(&h).into_iter().find(|(s, ..)| s.starts_with("Ausfüllen und")).expect("translated heading is painted, whole or elided");
+    // The Fill & Sign mode tab says the same above the sidebar; the heading is the lower of the two.
+    let heading = painted_text(&h)
+        .into_iter()
+        .filter(|(s, ..)| s.starts_with("Ausfüllen und"))
+        .max_by(|a, b| a.2.top().total_cmp(&b.2.top()))
+        .expect("translated heading is painted, whole or elided");
     assert!(heading.2.right() <= 330.0, "translated heading runs past the sidebar: {:?}", heading.2);
     // A long sub-tool name must stop before its status chip, not paint over the PDF.
     h.set_option("tool", "protect").unwrap();
