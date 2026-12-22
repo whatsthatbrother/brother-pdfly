@@ -32,10 +32,7 @@ fn main() -> eframe::Result {
         {
             setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
         }
-        eframe::run_native("brother-workly-setup", options, Box::new(move |cc| {
-            read_texels_without_a_gpu(cc);
-            Ok(Box::new(ui::Setup::new(&cc.egui_ctx, preview)))
-        }))
+        eframe::run_native("brother-workly-setup", options, Box::new(move |cc| Ok(Box::new(ui::Setup::new(&cc.egui_ctx, preview)))))
     };
     let shown = run(eframe::Renderer::Wgpu).or_else(|_| run(eframe::Renderer::Glow));
     if let Err(error) = &shown {
@@ -47,16 +44,4 @@ fn main() -> eframe::Result {
             .show();
     }
     shown
-}
-
-/// Where the processor draws, Windows' software renderer takes some 70 ms on an AMD processor to sample a texture over
-/// one window, and egui samples one for every pixel it fills. Reading the texels in the shader gives the same picture
-/// in an eighth of that. A graphics card keeps its own sampler.
-fn read_texels_without_a_gpu(cc: &eframe::CreationContext<'_>) {
-    use eframe::egui_wgpu::{Renderer, RendererOptions};
-    let Some(state) = &cc.wgpu_render_state else { return };
-    if state.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu {
-        let options = RendererOptions { predictable_texture_filtering: true, ..Default::default() };
-        *state.renderer.write() = Renderer::new(&state.device, state.target_format, options);
-    }
 }
