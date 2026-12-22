@@ -132,35 +132,49 @@ Note "memory with nothing open: $([math]::Round((Get-Process -Id $app.Id).Workin
 
 # How long after the pointer reaches a menu row that row lights up on screen. On a runner without a graphics card the
 # picture is drawn by the processor, so a real computer is faster than this.
+$cpu0 = (Get-Process -Id $app.Id).TotalProcessorTime; Start-Sleep 3
+Note ("nothing open: the app uses {0:n2} processors" -f (((Get-Process -Id $app.Id).TotalProcessorTime - $cpu0).TotalSeconds / 3))
 $file = if ($aw) { Find $aw '^File$' 30 }
 if ($file) {
   Press $file; Start-Sleep 1; Shot 'app-2-menu'
   $strip = [System.Drawing.Bitmap]::new(120, 1); $g = [System.Drawing.Graphics]::FromImage($strip)
   # A strip of the row is compared, since the highlight's rounded ends and the text take up part of it.
   function Row([int] $x, [int] $y) { $g.CopyFromScreen([System.Drawing.Point]::new($x, $y), [System.Drawing.Point]::Empty, $strip.Size); (0..11 | ForEach-Object { $strip.GetPixel($_ * 10, 0).ToArgb() }) -join ',' }
-  function Times([string] $what, [string] $one, [string] $two, [int] $rest) {
+  function Busy([string] $what) {
+    Start-Sleep 1
+    $cpu = (Get-Process -Id $app.Id).TotalProcessorTime; $wall = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep 3
+    Note ("{0}: the app uses {1:n2} processors" -f $what, (((Get-Process -Id $app.Id).TotalProcessorTime - $cpu).TotalMilliseconds / $wall.Elapsed.TotalMilliseconds))
+  }
+  # The pointer travels as a hand moves it, a few pixels at a time; the clock starts as it enters the row.
+  function Times([string] $what, [string] $one, [string] $two) {
     $rects = foreach ($name in $one, $two) { $e = Find $aw $name 3; if (-not $e) { Note "menu timing, ${what}: '$name' not found"; return }; $e.Current.BoundingRectangle }
-    $cpu = (Get-Process -Id $app.Id).TotalProcessorTime; $wall = [Diagnostics.Stopwatch]::StartNew(); $times = @()
-    for ($n = 0; $n -lt 24; $n++) {
-      $q = $rects[$n % 2]; $x = [int]$q.X + 2; $y = [int]($q.Y + $q.Height / 2)
-      $before = Row $x $y
-      $t = [Diagnostics.Stopwatch]::StartNew(); [void][Mouse]::SetCursorPos($x + 40, $y)
-      do { $now = Row $x $y } while ($now -eq $before -and $t.ElapsedMilliseconds -lt 2000)
-      $times += if ($now -eq $before) { -1 } else { [int]$t.Elapsed.TotalMilliseconds }
-      Start-Sleep -Milliseconds $rest
+    $times = @(); $x = [int]$rects[0].X + 60; $at = [int]($rects[0].Y + $rects[0].Height / 2)
+    for ($n = 1; $n -le 20; $n++) {
+      $q = $rects[$n % 2]; $goal = [int]($q.Y + $q.Height / 2); $way = [math]::Sign($goal - $at)
+      $edge = if ($way -gt 0) { [int]$q.Y + 1 } else { [int]($q.Y + $q.Height) - 1 }
+      while (($edge - $at) * $way -gt 3) { $at += 3 * $way; [void][Mouse]::SetCursorPos($x, $at); Start-Sleep -Milliseconds 8 }
+      $before = Row ([int]$q.X + 2) $goal
+      $t = [Diagnostics.Stopwatch]::StartNew(); $seen = -1
+      while ($t.ElapsedMilliseconds -lt 1500) {
+        if ($at -ne $goal) { $at += $way * [math]::Min(3, [math]::Abs($goal - $at)); [void][Mouse]::SetCursorPos($x, $at) }
+        if ((Row ([int]$q.X + 2) $goal) -ne $before) { $seen = [int]$t.Elapsed.TotalMilliseconds; break }
+      }
+      $times += $seen
+      while ($at -ne $goal) { $at += $way * [math]::Min(3, [math]::Abs($goal - $at)); [void][Mouse]::SetCursorPos($x, $at); Start-Sleep -Milliseconds 8 }
+      Start-Sleep -Milliseconds 300
     }
-    $busy = ((Get-Process -Id $app.Id).TotalProcessorTime - $cpu).TotalMilliseconds / $wall.Elapsed.TotalMilliseconds
-    Note ("menu timing, {0} (ms, -1 not seen): {1}; app used {2:n1} processors" -f $what, ($times -join ' '), $busy)
+    Note ("menu timing, {0} (ms, -1 not seen): {1}" -f $what, ($times -join ' '))
   }
   $t = [Diagnostics.Stopwatch]::StartNew(); foreach ($n in 1..20) { [void](Row 200 200) }
   Note ("one look at the screen takes {0:n0} ms; {1} processors" -f ($t.Elapsed.TotalMilliseconds / 20), $env:NUMBER_OF_PROCESSORS)
-  Times 'plain rows' '^Open(\.\.\.|…)$' '^Pin folder' 400
-  Times 'plain rows, quickly' '^Open(\.\.\.|…)$' '^Pin folder' 40
-  Times 'row with a submenu' '^Pin folder' '^Create$' 400
+  Busy 'menu open, pointer still'
+  Times 'plain rows' '^Open(\.\.\.|…)$' '^Pin folder'
+  Shot 'app-4-plain'
+  Times 'row with a submenu' '^Pin folder' '^Create$'
   Shot 'app-3-hover'
 } else { Note 'menu timing: the File menu was not found' }
 
-foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 'app-3-hover') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
+foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 'app-3-hover', 'app-4-plain') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
 
 # ---- Removal -------------------------------------------------------------------------------------
 Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue
