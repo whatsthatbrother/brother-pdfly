@@ -105,6 +105,7 @@ function Installed { Get-ItemProperty $uninstall -ErrorAction SilentlyContinue |
 # the same. Not explained yet, so each such start is reported, and Setup is started again.
 foreach ($try in 1..5) {
   $p = Start-Process $Setup -PassThru -RedirectStandardError (Join-Path $Out 'setup-stderr.txt')
+  Start-Sleep 12 # asked only once the window has drawn: is a start without controls a race with its opening?
   $w = Window $p.Id 60
   if (-not $w) { break }
   Start-Sleep (2 * $try)
