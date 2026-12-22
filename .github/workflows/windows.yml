@@ -3,7 +3,7 @@ name: Windows build
 # Builds the Windows x64 installer (MSI) and portable zip with packaging/windows/package.ps1, then
 # Brother Workly Office Setup (apps/workly-setup) in its online and offline forms.
 # Run it by hand (Actions ▸ Windows build ▸ Run workflow): the files are attached to the run.
-# Pushing a tag `v*` builds the same and publishes them as a GitHub release of that tag.
+# Pushing a tag `v*`, or publishing a release with a new tag on GitHub, builds the same and puts them on that release.
 on:
   workflow_dispatch:
   push:
@@ -90,4 +90,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem dist/release -Include *.msi, *.zip, *.exe -Recurse | ForEach-Object FullName
-          gh release create $env:GITHUB_REF_NAME $files --title "Brother Pdfly $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          # A release made on GitHub's own page exists before this build ends: it gets the files.
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME $files --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME $files --title "Brother Pdfly $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          }
+          exit $LASTEXITCODE
