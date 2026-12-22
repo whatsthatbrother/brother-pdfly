@@ -6,8 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: The Windows build run to test
-        required: true
+        description: The Windows build run to test (its offline setup)
+        required: false
+      tag:
+        description: Or a release to test, such as v0.23.1; its files come from the public links and the online setup is used
+        required: false
 
 permissions:
   contents: read
@@ -20,16 +23,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: inputs.run_id
         with:
           name: brother-pdfly-windows-x64
           path: build
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
+      - name: Download the release's files as a visitor does
+        if: inputs.tag
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; New-Item -ItemType Directory build | Out-Null
+          $v = $env:TAG.TrimStart('v')
+          foreach ($file in "brother-workly-office-setup-$v-online.exe", "brother-workly-office-setup-$v-offline.exe", "brother-pdfly-$v-windows-x64.msi", "brother-pdfly-$v-windows-x64-portable.zip") {
+            Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$file" -OutFile "build/$file"
+            Write-Output "downloaded $file, $((Get-Item "build/$file").Length) bytes"
+          }
       - name: Install, start and remove
         timeout-minutes: 8
         shell: pwsh
+        env:
+          KIND: ${{ inputs.tag && '*online.exe' || '*offline.exe' }}
         run: |
-          $setup = Get-ChildItem build -Filter '*offline.exe' | Select-Object -First 1
+          $setup = Get-ChildItem build -Filter $env:KIND | Select-Object -First 1
           pwsh -NoProfile -File packaging/windows/check-setup.ps1 -Setup $setup.FullName -Out check
       - uses: actions/upload-artifact@v4
         if: always()
