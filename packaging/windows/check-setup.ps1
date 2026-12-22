@@ -41,7 +41,10 @@ function Window([int] $id, [int] $seconds) {
   }
 }
 function Find($window, [string] $pattern, [int] $seconds) {
+  $id = $window.Current.ProcessId; $handle = $window.Current.NativeWindowHandle
   for ($i = 0; $i -lt $seconds * 2; $i++) {
+    # Asked for afresh each time: a window asked before it had set up its accessibility tree answers as empty for good.
+    try { $window = $auto::FromHandle([IntPtr]$handle) } catch { $window = Window $id 1 }
     foreach ($e in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
       try { if ($e.Current.Name -match $pattern) { return $e } } catch { }
     }
@@ -75,6 +78,7 @@ function Installed { Get-ItemProperty $uninstall -ErrorAction SilentlyContinue |
 # ---- Setup -------------------------------------------------------------------------------------
 $p = Start-Process $Setup -PassThru -RedirectStandardError (Join-Path $Out 'setup-stderr.txt')
 $w = Window $p.Id 60
+Start-Sleep 5
 Check 'Setup opens a window' ($null -ne $w)
 if (-not $w) { Shot 'setup-0-none'; Note "Setup exited: $($p.HasExited) $($p.ExitCode)"; Get-Content (Join-Path $Out 'setup-stderr.txt') | ForEach-Object { Note $_ }; exit 1 }
 $install = Find $w '^Install 1 app$' 30
@@ -124,26 +128,26 @@ $file = if ($aw) { Find $aw '^File$' 30 }
 if ($file) {
   Press $file; Start-Sleep 1; Shot 'app-2-menu'
   $r = $file.Current.BoundingRectangle
-  $x = [int]($r.X + 30); $times = @()
-  $dot = [System.Drawing.Bitmap]::new(1, 1); $g = [System.Drawing.Graphics]::FromImage($dot)
-  $size = [System.Drawing.Size]::new(1, 1)
+  $x = [int]($r.X + 60); $times = @()
+  # A strip of the row is compared, since the highlight's rounded ends and the text take up part of it.
+  $strip = [System.Drawing.Bitmap]::new(120, 1); $g = [System.Drawing.Graphics]::FromImage($strip)
+  function Row([int] $y) { $g.CopyFromScreen([System.Drawing.Point]::new([int]$r.X, $y), [System.Drawing.Point]::Empty, $strip.Size); (0..11 | ForEach-Object { $strip.GetPixel($_ * 10, 0).ToArgb() }) -join ',' }
   for ($n = 0; $n -lt 30; $n++) {
-    $y = [int]($r.Bottom + 25 + ($n % 6) * 28)
-    # The pointer hides nothing in a screen copy; the sample is off the text, at the row's start.
-    $at = [System.Drawing.Point]::new($x - 24, $y)
-    $g.CopyFromScreen($at, [System.Drawing.Point]::Empty, $size); $before = $dot.GetPixel(0, 0).ToArgb()
+    $y = [int]($r.Bottom + 30 + ($n % 6) * 34)
+    $before = Row $y
     $t = [Diagnostics.Stopwatch]::StartNew(); [void][Mouse]::SetCursorPos($x, $y)
-    do { $g.CopyFromScreen($at, [System.Drawing.Point]::Empty, $size) } while ($dot.GetPixel(0, 0).ToArgb() -eq $before -and $t.ElapsedMilliseconds -lt 1000)
+    do { $now = Row $y } while ($now -eq $before -and $t.ElapsedMilliseconds -lt 1000)
     if ($t.ElapsedMilliseconds -lt 1000) { $times += $t.Elapsed.TotalMilliseconds }
     Start-Sleep -Milliseconds 150
   }
+  Shot 'app-3-hover'
   if ($times.Count) {
     $s = $times | Sort-Object
     Note ("menu row lights up after: median {0:n0} ms, slowest {1:n0} ms ({2} of 30 moves seen)" -f $s[[int]($s.Count / 2)], $s[-1], $s.Count)
   } else { Note 'menu timing: no row change was seen' }
 } else { Note 'menu timing: the File menu was not found' }
 
-foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
+foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 'app-3-hover') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
 
 # ---- Removal -------------------------------------------------------------------------------------
 Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue
