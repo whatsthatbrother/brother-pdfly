@@ -101,11 +101,10 @@ $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKL
 function Installed { Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*' | Select-Object -First 1 }
 
 # ---- Setup -------------------------------------------------------------------------------------
-# On some starts Windows gets no controls from Setup's window though it is drawn and works; screen readers would meet
-# the same. Not explained yet, so each such start is reported, and Setup is started again.
+# Should a start show no controls all the same, it is reported and Setup is started again.
 foreach ($try in 1..5) {
   $p = Start-Process $Setup -PassThru -RedirectStandardError (Join-Path $Out 'setup-stderr.txt')
-  Start-Sleep 12 # asked only once the window has drawn: is a start without controls a race with its opening?
+  Start-Sleep 12 # a window asked while it still opens answers Windows as one without controls, for good
   $w = Window $p.Id 60
   if (-not $w) { break }
   Start-Sleep (2 * $try)

@@ -619,6 +619,11 @@ impl PanelSpecs<PanelId> for DockSpecs {
     }
 }
 
+/// Whether the toolbar is docked in a column at a side of the window, rather than floating or beside the page.
+pub(crate) fn toolbar_in_a_column(app: &PdfCraftApp) -> bool {
+    matches!(app.dock.layout().place(&PanelId::Toolbar), Some(PanelPlace::Dock { .. }))
+}
+
 /// Reads the specs' inputs from the app, moving the specs' revision only when one changed.
 fn refresh_specs(app: &mut PdfCraftApp, ui: &Ui) {
     let mut specs = DockSpecs::of(app);

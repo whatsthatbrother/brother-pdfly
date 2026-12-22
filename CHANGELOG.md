@@ -1,6 +1,6 @@
 # Changelog
 
-## Brother Pdfly 0.23.1 — first release (unreleased)
+## Brother Pdfly 0.23.1 — first release (2026-12-22)
 
 The first version of **Brother Pdfly**, the PDF app of **Brother Workly Office**, created by Diar
 Fazliu. It includes open-source code under MIT OR Apache-2.0, whose notices are kept in
@@ -22,6 +22,7 @@ Fazliu. It includes open-source code under MIT OR Apache-2.0, whose notices are 
   middle and Save and Print at the end; the modes on their own row; a status bar; the All tools list in groups.
 - **New icons** for the whole suite by Diar Fazliu: Pdfly in teal, and Slidely, Docly, Sheetly and
   Notely in Setup.
+- **Even menus.** Every menu row has the same height, and the empty strip over the side panels is gone.
 - **Faster menus.** Moving through an open menu no longer rebuilds every menu on each pointer move.
 - **Albanian and Macedonian OCR.** Recognize text reads Albanian (ë, ç) and Macedonian through
   Tesseract when it and its language data (`sqi`, `mkd`) are installed.

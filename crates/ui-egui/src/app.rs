@@ -624,8 +624,11 @@ impl PdfCraftApp {
     /// The app's root values for this frame: appearance mode, motion, interface scale and the
     /// interface language's direction. The one place the app's `RootEnv` is built.
     pub(crate) fn root_env(&self, ctx: &egui::Context) -> RootEnv {
-        static SIZES: std::sync::OnceLock<Arc<craft::theme::AppSizes>> = std::sync::OnceLock::new();
-        let sizes = SIZES.get_or_init(|| {
+        // A docked toolbar's column needs its bar whole, for the arrow that switches between one and two columns.
+        let whole_bar = side_panels::toolbar_in_a_column(self);
+        static SIZES: [std::sync::OnceLock<Arc<craft::theme::AppSizes>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+        let [thin, whole] = &SIZES;
+        let sizes = if whole_bar { whole } else { thin }.get_or_init(|| {
             let mut sizes = craft::theme::AppSizes::default();
             // Brother Pdfly's shapes and sizes from before the framework port (v0.22.0's `theme.rs`), over the
             // framework's Comfortable set: buttons with 6-point corners rather than pills, windows with 10-point
@@ -639,8 +642,14 @@ impl PdfCraftApp {
                 ("typography.label.size", 13.0),
                 ("typography.caption.size", 11.0),
                 ("space.gap.item", 8.0),
+                // Every menu row, with a submenu or not, is this high.
+                ("size.row.menu", 26.0),
             ] {
                 sizes.comfortable.insert(path.into(), craft::theme::SizeValue::Number(value));
+            }
+            if !whole_bar {
+                // The panels' columns have no arrow, so their bar is only the band that moves them: the least height.
+                sizes.comfortable.insert("size.bar.column".into(), craft::theme::SizeValue::Number(8.0));
             }
             Arc::new(sizes)
         });
