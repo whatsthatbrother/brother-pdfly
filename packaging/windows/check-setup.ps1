@@ -212,6 +212,9 @@ foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 
 # ---- Update --------------------------------------------------------------------------------------
 # The app told it is 0.1.0 must find the newest release on GitHub, install it over itself once it has closed, for the
 # same person and in the same folder, and start again.
+# Windows Installer refuses an older version over a newer one, so a build ahead of the newest release can't take it.
+$newest = try { ((Invoke-WebRequest 'https://github.com/whatsthatbrother/brother-pdfly/releases/latest').BaseResponse.RequestMessage.RequestUri.Segments[-1]).TrimStart('v') } catch { '0.0.0' }
+if ([version]$newest -lt [version]$entry.DisplayVersion) { Note "update not tried: the newest release, $newest, is older than this $($entry.DisplayVersion)" } else {
 Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 $exe = Join-Path $folder 'brother-pdfly.exe'; $old = (Get-FileHash $exe).Hash; $before = Installed
 $env:BROTHER_PDFLY_PRETEND_VERSION = '0.1.0'
@@ -234,9 +237,13 @@ if ($offer) {
   $after = Installed; $new = (Get-FileHash $exe).Hash
   Note "program before $($old.Substring(0, 12)), after $($new.Substring(0, 12)); product $($before.PSChildName) -> $($after.PSChildName)"
   Check 'the program in the folder is another one' ($new -ne $old -or $before.PSChildName -eq $after.PSChildName)
-  Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*' | ForEach-Object { Note "  listed: $($_.PSPath -replace '.*::', '') $($_.DisplayVersion)" }
-  Check 'it is installed once, for this person' (@(Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*').Count -eq 1 -and $after.PSPath -match 'HKEY_CURRENT_USER')
+  # Not by where the uninstall entry is: Windows puts a person's own installation in HKLM too when UAC is off, as here.
+  $mine = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\brother-pdfly.exe' -ErrorAction SilentlyContinue).'(default)'
+  $everyones = Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\brother-pdfly.exe'
+  $count = @(Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*').Count
+  Check "it is installed once, for this person ($count listed, $mine)" ($count -eq 1 -and $mine -eq $exe -and -not $everyones)
   $entry = $after
+}
 }
 $log = Join-Path $env:LOCALAPPDATA 'Brother Pdfly\logs\self-update-error.txt'
 if (Test-Path $log) { Note "update error: $(Get-Content $log -Raw)" }

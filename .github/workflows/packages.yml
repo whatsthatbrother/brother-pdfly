@@ -58,6 +58,7 @@ jobs:
           brother-pdfly-cli --version
           mkdir -p check
           xvfb-run -a -s '-screen 0 1280x800x24' bash -c 'brother-pdfly & p=$!; sleep 25; import -window root check/linux.png; kill -0 $p'
+          convert check/linux.png -resize 1000x check/small.jpg; echo "PICTURE linux"; base64 -w 4000 check/small.jpg | sed 's/^/B64 /'
           chmod +x dist/release/*.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 dist/release/*.AppImage --version
       - uses: actions/upload-artifact@v4
@@ -102,6 +103,7 @@ jobs:
           sleep 25
           screencapture -x check/macos.png || true
           kill -0 $p
+          sips -Z 1000 -s format jpeg check/macos.png --out check/small.jpg >/dev/null; echo "PICTURE macos"; base64 -b 4000 -i check/small.jpg | sed 's/^/B64 /'
       - uses: actions/upload-artifact@v4
         with:
           name: brother-pdfly-macos-universal

@@ -1,6 +1,6 @@
 # Changelog
 
-## Brother Pdfly 0.23.2 (unreleased)
+## Brother Pdfly 0.23.2 (2026-12-23)
 
 ### New
 
