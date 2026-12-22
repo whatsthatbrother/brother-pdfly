@@ -135,24 +135,29 @@ Note "memory with nothing open: $([math]::Round((Get-Process -Id $app.Id).Workin
 $file = if ($aw) { Find $aw '^File$' 30 }
 if ($file) {
   Press $file; Start-Sleep 1; Shot 'app-2-menu'
-  $r = $file.Current.BoundingRectangle
-  $x = [int]($r.X + 60); $times = @()
-  # A strip of the row is compared, since the highlight's rounded ends and the text take up part of it.
   $strip = [System.Drawing.Bitmap]::new(120, 1); $g = [System.Drawing.Graphics]::FromImage($strip)
-  function Row([int] $y) { $g.CopyFromScreen([System.Drawing.Point]::new([int]$r.X, $y), [System.Drawing.Point]::Empty, $strip.Size); (0..11 | ForEach-Object { $strip.GetPixel($_ * 10, 0).ToArgb() }) -join ',' }
-  for ($n = 0; $n -lt 30; $n++) {
-    $y = [int]($r.Bottom + 30 + ($n % 6) * 34)
-    $before = Row $y
-    $t = [Diagnostics.Stopwatch]::StartNew(); [void][Mouse]::SetCursorPos($x, $y)
-    do { $now = Row $y } while ($now -eq $before -and $t.ElapsedMilliseconds -lt 1000)
-    if ($t.ElapsedMilliseconds -lt 1000) { $times += $t.Elapsed.TotalMilliseconds }
-    Start-Sleep -Milliseconds 150
+  # A strip of the row is compared, since the highlight's rounded ends and the text take up part of it.
+  function Row([int] $x, [int] $y) { $g.CopyFromScreen([System.Drawing.Point]::new($x, $y), [System.Drawing.Point]::Empty, $strip.Size); (0..11 | ForEach-Object { $strip.GetPixel($_ * 10, 0).ToArgb() }) -join ',' }
+  function Times([string] $what, [string] $one, [string] $two, [int] $rest) {
+    $rects = foreach ($name in $one, $two) { $e = Find $aw $name 3; if (-not $e) { Note "menu timing, ${what}: '$name' not found"; return }; $e.Current.BoundingRectangle }
+    $cpu = (Get-Process -Id $app.Id).TotalProcessorTime; $wall = [Diagnostics.Stopwatch]::StartNew(); $times = @()
+    for ($n = 0; $n -lt 24; $n++) {
+      $q = $rects[$n % 2]; $x = [int]$q.X + 2; $y = [int]($q.Y + $q.Height / 2)
+      $before = Row $x $y
+      $t = [Diagnostics.Stopwatch]::StartNew(); [void][Mouse]::SetCursorPos($x + 40, $y)
+      do { $now = Row $x $y } while ($now -eq $before -and $t.ElapsedMilliseconds -lt 2000)
+      $times += if ($now -eq $before) { -1 } else { [int]$t.Elapsed.TotalMilliseconds }
+      Start-Sleep -Milliseconds $rest
+    }
+    $busy = ((Get-Process -Id $app.Id).TotalProcessorTime - $cpu).TotalMilliseconds / $wall.Elapsed.TotalMilliseconds
+    Note ("menu timing, {0} (ms, -1 not seen): {1}; app used {2:n1} processors" -f $what, ($times -join ' '), $busy)
   }
+  $t = [Diagnostics.Stopwatch]::StartNew(); foreach ($n in 1..20) { [void](Row 200 200) }
+  Note ("one look at the screen takes {0:n0} ms; {1} processors" -f ($t.Elapsed.TotalMilliseconds / 20), $env:NUMBER_OF_PROCESSORS)
+  Times 'plain rows' '^Open(\.\.\.|…)$' '^Pin folder' 400
+  Times 'plain rows, quickly' '^Open(\.\.\.|…)$' '^Pin folder' 40
+  Times 'row with a submenu' '^Pin folder' '^Create$' 400
   Shot 'app-3-hover'
-  if ($times.Count) {
-    $s = $times | Sort-Object
-    Note ("menu row lights up after: median {0:n0} ms, slowest {1:n0} ms ({2} of 30 moves seen)" -f $s[[int]($s.Count / 2)], $s[-1], $s.Count)
-  } else { Note 'menu timing: no row change was seen' }
 } else { Note 'menu timing: the File menu was not found' }
 
 foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 'app-3-hover') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
