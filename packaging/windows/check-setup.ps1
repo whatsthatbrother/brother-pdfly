@@ -48,15 +48,19 @@ function Find($window, [string] $pattern, [int] $seconds) {
     Start-Sleep -Milliseconds 500
   }
 }
-# What the check saw, in the log itself: the windows of a process, the names in one, and a small picture.
+# A small copy of a screenshot in the log itself.
+function Picture([string] $shot) {
+  $full = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $Out "$shot.png")))
+  $small = [System.Drawing.Bitmap]::new($full, 1000, [int](1000 * $full.Height / $full.Width)); $bytes = [System.IO.MemoryStream]::new()
+  $small.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg); $full.Dispose()
+  Write-Output "PICTURE $shot"; [Convert]::ToBase64String($bytes.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Output "B64 $_" }
+}
+# What the check saw: the windows of a process, the names in one, and the picture.
 function Explain([int] $id, $window, [string] $shot) {
   $by = [System.Windows.Automation.PropertyCondition]::new($auto::ProcessIdProperty, $id)
   foreach ($e in $auto::RootElement.FindAll('Children', $by)) { Note "window: '$($e.Current.Name)' $($e.Current.ClassName) $($e.Current.BoundingRectangle)" }
   foreach ($e in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) { Note "  $($e.Current.ControlType.ProgrammaticName) '$($e.Current.Name)' $($e.Current.BoundingRectangle)" }
-  $full = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $Out "$shot.png")))
-  $small = [System.Drawing.Bitmap]::new($full, 800, [int](800 * $full.Height / $full.Width)); $bytes = [System.IO.MemoryStream]::new()
-  $small.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg); $full.Dispose()
-  Write-Output "PICTURE $shot"; [Convert]::ToBase64String($bytes.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Output "B64 $_" }
+  Picture $shot
 }
 function Press($element) { $r = $element.Current.BoundingRectangle; [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
 
@@ -138,6 +142,8 @@ if ($file) {
     Note ("menu row lights up after: median {0:n0} ms, slowest {1:n0} ms ({2} of 30 moves seen)" -f $s[[int]($s.Count / 2)], $s[-1], $s.Count)
   } else { Note 'menu timing: no row change was seen' }
 } else { Note 'menu timing: the File menu was not found' }
+
+foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
 
 # ---- Removal -------------------------------------------------------------------------------------
 Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue
