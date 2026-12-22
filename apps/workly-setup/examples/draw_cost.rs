@@ -144,6 +144,7 @@ fn main() {
     });
     gpu.shader("flat colour", "return vec4<f32>(0.5, 0.5, 0.5, 0.5);", 1);
     gpu.shader("flat colour", "return vec4<f32>(0.5, 0.5, 0.5, 0.5);", 8);
+    gpu.shader("power sum", "return vec4<f32>(pow(vec3<f32>(p.x / 1000.0), vec3<f32>(2.4)), 0.5);", 1);
     gpu.shader("dither sum", "let n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y)); return vec4<f32>(vec3<f32>(0.5 + n / 255.0), 0.5);", 1);
     for dithering in [true, false] {
         let d = if dithering { "dithered" } else { "plain" };
