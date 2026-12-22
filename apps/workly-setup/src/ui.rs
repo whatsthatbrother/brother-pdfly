@@ -235,8 +235,9 @@ impl eframe::App for Setup {
         egui::Rgba::from(PAPER).to_array()
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        eprintln!("frame {:.3} s, last {:?} ms, why {:?}", ctx.input(|i| i.time), frame.info().cpu_usage.map(|s| (s * 1000.0).round()), ctx.repaint_causes().iter().map(ToString::to_string).collect::<Vec<_>>());
         self.drain();
         if self.preview && self.step == Step::Installing {
             self.preview_tick(ctx.input(|i| i.time));

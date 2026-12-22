@@ -15,7 +15,11 @@
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/io.github.whatsthatbrother.BrotherPdfly.png")),
     accent: Some([0x2a, 0x4b, 0xd7]),
-    ..craft::update::suite::PDFCRAFT
+    developer: pdfcraft_brand::AUTHOR,
+    publisher: pdfcraft_brand::PUBLISHER,
+    bundle_id_override: Some(pdfcraft_brand::APP_ID),
+    by_checksum: true,
+    ..craft::update::app::App::new(pdfcraft_brand::SLUG, pdfcraft_brand::NAME, pdfcraft_brand::TAGLINE, pdfcraft_brand::links::REPO)
 };
 
 /// Brother Pdfly as the framework's services know it (the host, About, recovery).

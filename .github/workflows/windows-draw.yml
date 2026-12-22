@@ -1,0 +1,38 @@
+name: Windows draw cost
+on:
+  push:
+    branches: [windows-draw-speed]
+permissions:
+  contents: read
+jobs:
+  draw:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_RELEASE_DEBUG: '0', CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16', AWS_LC_SYS_PREBUILT_NASM: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: windows-draw, save-if: 'true' }
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          (Get-Item C:\Windows\System32\d3d10warp.dll).VersionInfo.FileVersion
+          cargo build --release -p workly-setup --example draw_cost --bin brother-workly-setup
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          target\release\examples\draw_cost.exe
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class M { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+          [void][M]::SetProcessDPIAware(); [void][M]::SetCursorPos(5, 5)
+          $p = Start-Process target\release\brother-workly-setup.exe -PassThru -RedirectStandardError err.txt
+          Start-Sleep 12
+          foreach ($n in 1..6) { [void][M]::SetCursorPos(400 + $n, 300); Start-Sleep 2 }
+          foreach ($n in 1..6) { [void][M]::SetCursorPos(400, 300 + 40 * $n); Start-Sleep 2 }
+          Stop-Process $p; Start-Sleep 1; Get-Content err.txt
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env: { AWS_LC_SYS_PREBUILT_NASM: '1', CARGO_PROFILE_DEV_DEBUG: '0' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: windows-check, save-if: 'true' }
+      - run: cargo check -p pdfcraft
