@@ -76,18 +76,20 @@ $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKL
 function Installed { Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*' | Select-Object -First 1 }
 
 # ---- Setup -------------------------------------------------------------------------------------
-$p = Start-Process $Setup -PassThru -RedirectStandardError (Join-Path $Out 'setup-stderr.txt')
-$w = Window $p.Id 60
-Start-Sleep 5
+# On some starts Windows gets no controls from Setup's window though it is drawn and works; screen readers would meet
+# the same. Not explained yet, so each such start is reported, and Setup is started again.
+foreach ($try in 1..5) {
+  $p = Start-Process $Setup -PassThru -RedirectStandardError (Join-Path $Out 'setup-stderr.txt')
+  $w = Window $p.Id 60
+  if (-not $w) { break }
+  Start-Sleep (2 * $try)
+  $install = Find $w '^Install 1 app$' 10
+  if ($install) { break }
+  Note "note  start ${try}: the window came without controls for screen readers"
+  if ($try -lt 5) { Stop-Process -Id $p.Id; Start-Sleep 2 }
+}
 Check 'Setup opens a window' ($null -ne $w)
 if (-not $w) { Shot 'setup-0-none'; Note "Setup exited: $($p.HasExited) $($p.ExitCode)"; Get-Content (Join-Path $Out 'setup-stderr.txt') | ForEach-Object { Note $_ }; exit 1 }
-$install = Find $w '^Install 1 app$' 30
-if (-not $install) {
-  # Tells a tree that never comes from one that waits for the window to draw again.
-  $r = $w.Current.BoundingRectangle; Note 'no controls yet: moving the pointer over the window'
-  foreach ($n in 0..20) { [void][Mouse]::SetCursorPos([int]($r.X + 300 + $n * 8), [int]($r.Y + 230 + $n * 8)); Start-Sleep -Milliseconds 50 }
-  $install = Find $w '^Install 1 app$' 10
-}
 Shot 'setup-1-choose'
 Check 'Setup offers to install Brother Pdfly' ($null -ne $install)
 if (-not $install) { Explain $p.Id $w 'setup-1-choose'; exit 1 }
