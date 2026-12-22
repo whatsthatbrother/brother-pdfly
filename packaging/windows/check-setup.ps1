@@ -48,6 +48,16 @@ function Find($window, [string] $pattern, [int] $seconds) {
     Start-Sleep -Milliseconds 500
   }
 }
+# What the check saw, in the log itself: the windows of a process, the names in one, and a small picture.
+function Explain([int] $id, $window, [string] $shot) {
+  $by = [System.Windows.Automation.PropertyCondition]::new($auto::ProcessIdProperty, $id)
+  foreach ($e in $auto::RootElement.FindAll('Children', $by)) { Note "window: '$($e.Current.Name)' $($e.Current.ClassName) $($e.Current.BoundingRectangle)" }
+  foreach ($e in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) { Note "  $($e.Current.ControlType.ProgrammaticName) '$($e.Current.Name)' $($e.Current.BoundingRectangle)" }
+  $full = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $Out "$shot.png")))
+  $small = [System.Drawing.Bitmap]::new($full, 800, [int](800 * $full.Height / $full.Width)); $bytes = [System.IO.MemoryStream]::new()
+  $small.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg); $full.Dispose()
+  Write-Output "PICTURE $shot"; [Convert]::ToBase64String($bytes.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Output "B64 $_" }
+}
 function Press($element) { $r = $element.Current.BoundingRectangle; [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -66,7 +76,7 @@ if (-not $w) { Shot 'setup-0-none'; Note "Setup exited: $($p.HasExited) $($p.Exi
 $install = Find $w '^Install 1 app$' 30
 Shot 'setup-1-choose'
 Check 'Setup offers to install Brother Pdfly' ($null -ne $install)
-if (-not $install) { exit 1 }
+if (-not $install) { Explain $p.Id $w 'setup-1-choose'; exit 1 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 Press $install
 Start-Sleep 2; Shot 'setup-2-installing'
