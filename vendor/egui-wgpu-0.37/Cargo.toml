@@ -54,7 +54,7 @@ fragile-send-sync-non-atomic-wasm = ["wgpu/fragile-send-sync-non-atomic-wasm"]
 macos-window-resize-jitter-fix = ["wgpu/metal"]
 
 [dependencies]
-epaint = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff", default-features = false, features = ["bytemuck"] }
+epaint = { version = "0.37.0", git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff", default-features = false, features = ["bytemuck"] }
 
 ahash = { version = "0.8.12", default-features = false, features = ["no-rng", "std"] }
 bytemuck = "1.25"
@@ -68,7 +68,7 @@ wgpu = { version = "30.0", default-features = false, features = ["std", "wgsl"] 
 
 # Optional dependencies:
 
-egui = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff", optional = true, default-features = false }
+egui = { version = "0.37.0", git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff", optional = true, default-features = false }
 winit = { version = "0.30.13", optional = true, default-features = false }
 
 [dev-dependencies]

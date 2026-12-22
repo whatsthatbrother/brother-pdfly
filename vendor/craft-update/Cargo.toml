@@ -29,11 +29,11 @@ screen-testing = ["ui", "craft-ui/testing"]
 
 [dependencies]
 egui = { version = "0.37", default-features = false, optional = true }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", optional = true }
+craft-ui = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", optional = true }
 # `Tone` for the dialogs' notices.
-craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", optional = true }
+craft-theme = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", optional = true }
 # `Host::app` and `Host::icon_png`: the name and icon the update dialogs show.
-craft-host = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["ui"], optional = true }
+craft-host = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["ui"], optional = true }
 # Decodes the app icon the update dialogs show (`Host::icon_png`); PNG only.
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 serde = { version = "1", features = ["derive"] }
@@ -49,8 +49,8 @@ chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 semver = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
-craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["suite"] }
+craft-testkit = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+craft-ui = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["suite"] }
 flate2 = "1"
 
 [target.'cfg(unix)'.dependencies]
