@@ -218,7 +218,7 @@ $env:BROTHER_PDFLY_PRETEND_VERSION = '0.1.0'
 $app = Start-Process $exe -PassThru
 $env:BROTHER_PDFLY_PRETEND_VERSION = $null
 Start-Sleep 15; $aw = Window $app.Id 60
-$offer = if ($aw) { Find $aw '^Update and Restart$|^Update$' 60 }
+$offer = if ($aw) { Find $aw '^Update and Restart$' 60 }
 Shot 'update-1-offer'
 Check 'the app offers the newest release by itself' ($null -ne $offer)
 if ($offer) {
@@ -234,6 +234,7 @@ if ($offer) {
   $after = Installed; $new = (Get-FileHash $exe).Hash
   Note "program before $($old.Substring(0, 12)), after $($new.Substring(0, 12)); product $($before.PSChildName) -> $($after.PSChildName)"
   Check 'the program in the folder is another one' ($new -ne $old -or $before.PSChildName -eq $after.PSChildName)
+  Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*' | ForEach-Object { Note "  listed: $($_.PSPath -replace '.*::', '') $($_.DisplayVersion)" }
   Check 'it is installed once, for this person' (@(Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*').Count -eq 1 -and $after.PSPath -match 'HKEY_CURRENT_USER')
   $entry = $after
 }
