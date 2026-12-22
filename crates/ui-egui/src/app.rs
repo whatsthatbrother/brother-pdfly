@@ -642,8 +642,8 @@ impl PdfCraftApp {
                 ("typography.label.size", 13.0),
                 ("typography.caption.size", 11.0),
                 ("space.gap.item", 8.0),
-                // Every menu row, with a submenu or not, is this high.
-                ("size.row.menu", 26.0),
+                // Every menu row, with a submenu or not, is this high: the File menu fits the least window.
+                ("size.row.menu", 22.0),
             ] {
                 sizes.comfortable.insert(path.into(), craft::theme::SizeValue::Number(value));
             }
