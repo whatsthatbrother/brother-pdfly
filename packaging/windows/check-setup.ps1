@@ -69,6 +69,10 @@ function Press($element) { $r = $element.Current.BoundingRectangle; [Mouse]::Cli
 
 $os = Get-CimInstance Win32_OperatingSystem
 Note "Windows: $($os.Caption) $($os.Version); display: $((Get-CimInstance Win32_VideoController | ForEach-Object Name) -join ', ')"
+# How fast this computer is, since the timings below are made on whichever one the run was given.
+Add-Type 'public static class Spin { public static double Ms() { var t = System.Diagnostics.Stopwatch.StartNew(); uint x = 1; for (int i = 0; i < 300000000; i++) x = x * 1664525u + 1013904223u; return t.Elapsed.TotalMilliseconds + (x == 0 ? 1 : 0); } }'
+[void][Spin]::Ms()
+Note "Processor: $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()); a fixed sum takes $([math]::Round([Spin]::Ms())) ms"
 Note "Setup: $(Split-Path -Leaf $Setup), $([math]::Round((Get-Item $Setup).Length / 1MB)) MB"
 
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\Brother Workly Office\Brother Pdfly'
