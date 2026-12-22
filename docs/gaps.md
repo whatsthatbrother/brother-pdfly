@@ -1,4 +1,4 @@
-# Where PdfCraft falls short of Acrobat Pro
+# Where Brother Pdfly falls short of Acrobat Pro
 
 > **Last reviewed:** 2026-11-27 | **Last updated:** 2026-11-27 | **Change:** minor (gap 3: #1756 a heading over smaller body lines is its own paragraph; estimates unchanged)
 > **Last reviewed:** 2026-11-11 | **Last updated:** 2026-11-11 | **Change:** minor (gap 8: known residual risk for the LibreOffice sidecar, sandbox tracked in #6953; estimates unchanged)
@@ -35,7 +35,7 @@ references elsewhere stay valid (gap 1, encrypted output Acrobat rejected, close
 no printing on the web, closed by printing through the browser's print dialog).
 
 Hours are Opus 5.5 agent wall-clock hours. "Doc" names the parity document the gap belongs to.
-When a gap closes, delete its entry, note it in the [ROADMAP.md](../ROADMAP.md) progress log and
+When a gap closes, delete its entry, note it in CHANGELOG.md and
 update the numbers.
 
 ## Summary
@@ -74,11 +74,11 @@ update the numbers.
 - **Evidence:** pages are drawn by vendored `hayro` 0.7 with 26 local patches to `hayro-interpret`,
   15 to `hayro`, 3 to `hayro-jbig2` and 17 to `hayro-syntax` (`vendor/README.md`); `lopdf` still
   backs document inspection. All 7 rendering P0 features are `partial`. User reports: TikZ pattern
-  fills drawn wrong ([#794](https://github.com/storytold/pdfcraft/issues/794)), blurry text at
-  1080p/1440p ([#730](https://github.com/storytold/pdfcraft/issues/730)), fixed zoom sizes differ
-  from Acrobat ([#739](https://github.com/storytold/pdfcraft/issues/739)). An outside author
+  fills drawn wrong (#794), blurry text at
+  1080p/1440p (#730), fixed zoom sizes differ
+  from Acrobat (#739). An outside author
   proposes his MIT/Apache renderer as the bridge
-  ([#841](https://github.com/storytold/pdfcraft/issues/841)).
+  (#841).
 - **Impact:** every page a user sees. Wrong glyphs, shadings or blend modes erode trust faster than
   any missing feature.
 - **Fix:** first a fidelity harness (gap 12), then the renderer: own devices (150–250 h in the old
@@ -117,18 +117,18 @@ update the numbers.
   (#1680, #2478) are still grouped by the same geometry. A row that a list item wraps onto stays
   with that item. Estimates are unchanged.
 
-- **Missing:** robust in-place editing of text PdfCraft didn't write: subset fonts without the
+- **Missing:** robust in-place editing of text Brother Pdfly didn't write: subset fonts without the
   needed glyphs, CJK and right-to-left text, rotated text, lists, superscript/subscript, keeping
   structure tags, find and replace beyond plain paragraphs (form fields, comments, matches across
   paragraphs); vector and object editing; arrange and align.
 - **Evidence:** `edit.text-edit` is partial (font reused or Helvetica substituted);
   `edit.rtl-cjk-editing`, `edit.rotated-text-editing`, `edit.keep-tags-on-edit`,
   `edit.vector-edit`, `edit.edit-object-tool` are planned. Users:
-  [#766](https://github.com/storytold/pdfcraft/issues/766) (editing Arabic text),
-  [#844](https://github.com/storytold/pdfcraft/issues/844) (several elements now move together on
+  #766 (editing Arabic text),
+  #844 (several elements now move together on
   one page, not across pages),
-  [#787](https://github.com/storytold/pdfcraft/issues/787) (move images between pages),
-  [#791](https://github.com/storytold/pdfcraft/issues/791).
+  #787 (move images between pages),
+  #791.
 - **Impact:** "Edit PDF" is one of Acrobat Pro's top reasons to buy. Substituting Helvetica changes
   how a document looks.
 - **Estimate:** 100–180 h (the longest feature pole, M7). **Doc:** [target-app-parity.md](target-app-parity.md).
@@ -136,11 +136,11 @@ update the numbers.
 ### 5. Chinese UI lacks a web glyph face
 
 - **Missing:** a Simplified Chinese (`Hans`) UI face in the web build and a working fallback. Native release builds embed LXGW WenKai Lite from the pinned craft-fonts native Simplified Chinese manifest.
-- **Evidence:** [#826](https://github.com/storytold/pdfcraft/issues/826),
-  [#688](https://github.com/storytold/pdfcraft/issues/688),
-  [#728](https://github.com/storytold/pdfcraft/issues/728),
-  [#758](https://github.com/storytold/pdfcraft/issues/758),
-  [#689](https://github.com/storytold/pdfcraft/issues/689) (Flatpak) predate the native face; the
+- **Evidence:** #826,
+  #688,
+  #728,
+  #758,
+  #689 (Flatpak) predate the native face; the
   web build still embeds only BIZ UDPGothic Regular plus the small Arabic, Hebrew, Thai and Devanagari faces.
   craft-fonts has Noto Sans CJK SC, but at 16.4 MB it is too large to embed whole; a web face needs
   a cut of it (storytold/craft-libs#213).
@@ -187,7 +187,7 @@ update the numbers.
   pluggable engines; OCR in the
   browser; scanner input.
 - **Evidence:** `ocr.ocr-languages` partial ("the models read only the Latin alphabet without
-  accents"); 19 of 26 OCR features planned; [#744](https://github.com/storytold/pdfcraft/issues/744)
+  accents"); 19 of 26 OCR features planned; #744
   (Dutch). Acrobat ships on-device recognition for dozens of languages.
 - **Impact:** scanned documents are a core Pro workflow outside English.
 - **Estimate:** 40–75 h, partly blocked on openly licensed models. **Doc:**
@@ -200,18 +200,18 @@ update the numbers.
   through an installed LibreOffice, but Insert pages, Combine files and Create ▸ Multiple files
   don't take them yet.
 - **Evidence:** `create.export-docx` partial; the synthetic invoice regression for
-  [#773](https://github.com/storytold/pdfcraft/issues/773) now covers absent inferred borders,
+  #773 now covers absent inferred borders,
   floating watermark text and per-page section sizes. Exact font matching, vector rules and
   broader layout fidelity remain incomplete;
   `create.from-office` partial (LibreOffice sidecar; Writer and Calc never update linked content,
   but Impress has no such setting and the process's network access isn't sandboxed);
   `create.export-xlsx`, `create.export-pptx`,
   `create.from-html` planned.
-- **Known residual risk:** conversion runs the user's installed LibreOffice. PdfCraft
+- **Known residual risk:** conversion runs the user's installed LibreOffice. Brother Pdfly
   opens no connection itself. Macros are disabled, untrusted referer links are blocked,
   and Writer and Calc never update links. Impress has no link-update setting, and the
   `soffice` process isn't network-sandboxed, so linked content in presentations could be
-  fetched. Sandboxing the converter is [#6953](https://github.com/storytold/pdfcraft/issues/6953).
+  fetched. Sandboxing the converter is #6953.
 - **Impact:** "Export PDF" and "Create PDF" are two of Acrobat's most used tools.
 - **Gate:** lossy or missing sub-cases of the convert-and-share workflow (partial, not blocking).
   First beta items: the rest of Create PDF from Office (Insert, Combine and Create ▸ Multiple files
@@ -238,9 +238,9 @@ update the numbers.
 - **Evidence:** `sign.pkcs11`, `sign.timestamp-servers`, `sign.field-mdp`, `sign.os-trust`,
   `sign.eutl` planned; `sign.pades-bt`, `sign.ltv`, `sign.ocsp-crl` partial (caller-supplied
   evidence). Users ask for Acrobat-like validation
-  ([#824](https://github.com/storytold/pdfcraft/issues/824),
-  [#775](https://github.com/storytold/pdfcraft/issues/775),
-  [#718](https://github.com/storytold/pdfcraft/issues/718)).
+  (#824,
+  #775,
+  #718).
 - **Impact:** government and legal users sign with tokens and need B-LT/B-LTA.
 - **Estimate:** 40–70 h; tokens need hardware to test. **Doc:** [pdf-spec-parity.md](pdf-spec-parity.md).
 
@@ -250,13 +250,13 @@ update the numbers.
   into structure trees with unusual layouts (only a direct Document root with a direct
   ParentTree Nums array is extended),
   visual Tags, Order and Content panels, Reading Order tool, table editor, Make Accessible action,
-  Read Out Loud; full keyboard operation of PdfCraft itself and a screen-reader audit.
+  Read Out Loud; full keyboard operation of Brother Pdfly itself and a screen-reader audit.
 - **Evidence:** all 32 checker rules, figure alt text, tag property and sibling order edits, and
   a bounded auto-tag preview exist. Apply writes valid structure and parent-tree links for
   text-only files, tagging headings by size and weight and marking running headers and footers
   as pagination artifacts; it refuses mixed content and existing tags;
   `a11y.keyboard-only` (P0) planned, `a11y.app-screen-reader` partial.
-- **Impact:** most untagged files still need another editor to build their structure; PdfCraft itself is
+- **Impact:** most untagged files still need another editor to build their structure; Brother Pdfly itself is
   not yet usable without a mouse.
 - **Estimate:** 40–70 h. **Doc:** [target-app-parity.md](target-app-parity.md).
 
@@ -456,7 +456,7 @@ update the numbers.
 | 2026-10-12 | minor | #1316: replacing a line or paragraph keeps a neighbouring line whose glyph box overlaps. Gap 3 remains. Estimates unchanged. |
 | 2026-10-12 | minor | Exclusive image crops resize with their pixels across nested states, intervening operators and content streams; shared clips remain fixed. Synthetic engine/tool regressions and private image save/reopen checks; estimates unchanged. |
 | 2026-10-12 | minor | Gap 13: measured large-file memory; edits no longer keep the previous working file while writing the next (peak 3 → 2 copies); file-backed input recorded as blocked on gap 2 |
-| 2026-10-11 | minor | Closed gap 4: the web build prints through the browser's print dialog (sheets drawn by PdfCraft at 150–300 dpi, one per printed page); number kept |
+| 2026-10-11 | minor | Closed gap 4: the web build prints through the browser's print dialog (sheets drawn by Brother Pdfly at 150–300 dpi, one per printed page); number kept |
 | 2026-10-11 | minor | Word invoice failure #773 has synthetic regression coverage; broader Office conversion remains gap 8. |
 | 2026-10-11 | minor | Contributor fork: mixed-style visual regions, source-font space reuse and a read-only textless background. Embedded sfnt source faces and Mac subset Unicode mappings keep edit baselines stable; live frames follow Apply/Save geometry as text grows or shrinks. Engine/tool/UI regressions and private all-page checks cover the changes; full matching font import, CFF, range styles, shaping and private Chinese typing checks added; legacy programs and general fidelity remain open; estimates unchanged |
 | 2026-10-11 | patch | Gap 2: 23 hayro-interpret and 10 hayro patches after axial and radial shadings became native gradients (backport of hayro 0.8) |

@@ -2,15 +2,14 @@ Brother Pdfly app icon (pdfcraft.svg, pdfcraft-small.svg and every file derived 
 directory: pdfcraft-1024.png, pdfcraft.icns, pdfcraft.ico, hicolor/). The file names are kept from
 PdfCraft so the build scripts need no change.
 
-Original artwork made for Brother Pdfly (no third-party material). It replaces PdfCraft's lion
-icon. Licensed like the rest of Brother Pdfly, under either of
+Artwork by Diar Fazliu for Brother Workly Office. Licensed like the rest of Brother Pdfly, under either of
 
   * Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
   * MIT license (https://opensource.org/licenses/MIT)
 
 at your option.
 
-The nightly icons (pdfcraft-nightly*) are PdfCraft's, from the upstream nightly channel, which
+The nightly icons (pdfcraft-nightly*) belong to a nightly channel that
 Brother Pdfly does not ship.
 
 Regenerate the derived files with packaging/icons.sh.

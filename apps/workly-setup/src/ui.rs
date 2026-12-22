@@ -412,9 +412,7 @@ impl Setup {
         }
         x += 34.0;
         let tile = egui::Rect::from_min_size(egui::pos2(x, cy - 19.0), vec2(38.0, 38.0));
-        let tile_fill = if ready { app.color } else { app.color.gamma_multiply(0.55) };
-        p.rect_filled(tile, CornerRadius::same(10), tile_fill);
-        p.text(tile.center(), egui::Align2::CENTER_CENTER, app.short, semibold(13.0), Color32::WHITE);
+        app_icon(p, tile, app, if ready { 1.0 } else { 0.55 });
         x += 52.0;
         let ink = if ready { INK } else { MUTED };
         let name = p.layout_no_wrap(app.name.to_owned(), semibold(14.5), ink);
@@ -529,7 +527,16 @@ impl Setup {
                     ui.painter().circle_filled(dot.center(), 3.5, GREEN);
                     ui.label(RichText::new(trust).font(semibold(12.0)).color(GREEN));
                 });
-                ui.label(RichText::new(format!("Native Rust · x64 · {}", install::VERSION)).font(medium(11.5)).color(FAINT));
+                ui.label(
+                    RichText::new(format!(
+                        "{} {} · x64 · {}",
+                        if self.lang == Lang::Sq { "Krijuar nga" } else { "Created by" },
+                        pdfcraft_brand::AUTHOR,
+                        install::VERSION
+                    ))
+                    .font(medium(11.5))
+                    .color(FAINT),
+                );
             },
         );
     }
@@ -651,8 +658,7 @@ impl Setup {
                             ui.set_width(180.0);
                             ui.horizontal(|ui| {
                                 let (tile, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-                                ui.painter().rect_filled(tile, CornerRadius::same(8), self.apps[app].color);
-                                ui.painter().text(tile.center(), egui::Align2::CENTER_CENTER, self.apps[app].short, semibold(11.0), Color32::WHITE);
+                                app_icon(ui.painter(), tile, &self.apps[app], 1.0);
                                 ui.label(RichText::new(self.apps[app].name).font(semibold(13.5)));
                             });
                             match exe {
@@ -746,12 +752,31 @@ fn check_row(ui: &mut egui::Ui, value: &mut bool, label: &str) {
     p.galley(egui::pos2(boxed.right() + 9.0, rect.center().y - text.size().y / 2.0), text, MUTED);
 }
 
+/// An app's icon in `rect`, at `fade` opacity. The picture is decoded once and kept with the context.
+fn app_icon(p: &egui::Painter, rect: egui::Rect, app: &App, fade: f32) {
+    let id = egui::Id::unique(("app-icon", app.id));
+    let kept = p.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id));
+    let texture = kept.or_else(|| {
+        let icon = image::load_from_memory(app.icon).ok()?.into_rgba8();
+        let size = [icon.width() as usize, icon.height() as usize];
+        let picture = egui::ColorImage::from_rgba_unmultiplied(size, icon.as_raw());
+        let options = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+        let texture = p.ctx().load_texture(app.id, picture, options);
+        p.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+        Some(texture)
+    });
+    if let Some(texture) = texture {
+        let whole = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+        p.image(texture.id(), rect, whole, Color32::WHITE.gamma_multiply(fade));
+    }
+}
+
 /// The suite mark: four tiles, one per app.
 fn logo(ui: &mut egui::Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let gap = size * 0.125;
     let tile = (size - gap) / 2.0;
-    let colors = [BLUE, Color32::from_rgb(0xea, 0x58, 0x0c), Color32::from_rgb(0x08, 0x91, 0xb2), Color32::from_rgb(0x05, 0x96, 0x69)];
+    let colors = [Color32::from_rgb(0x08, 0x91, 0xb2), Color32::from_rgb(0xea, 0x58, 0x0c), BLUE, Color32::from_rgb(0x05, 0x96, 0x69)];
     for (i, c) in colors.into_iter().enumerate() {
         let x = rect.left() + (i % 2) as f32 * (tile + gap);
         let y = rect.top() + (i / 2) as f32 * (tile + gap);
@@ -775,8 +800,7 @@ fn dock_item(ui: &mut egui::Ui, app: &App, state: &AppState) {
     p.rect(rect, CornerRadius::same(16), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
     let fade = if active || done { 1.0 } else { 0.45 };
     let tile = egui::Rect::from_center_size(rect.center() - vec2(0.0, 12.0), vec2(38.0, 38.0));
-    p.rect_filled(tile, CornerRadius::same(10), app.color.gamma_multiply(fade));
-    p.text(tile.center(), egui::Align2::CENTER_CENTER, app.short, semibold(13.0), Color32::WHITE.gamma_multiply(fade));
+    app_icon(p, tile, app, fade);
     p.text(
         rect.center() + vec2(0.0, 28.0),
         egui::Align2::CENTER_CENTER,

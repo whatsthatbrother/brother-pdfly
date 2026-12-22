@@ -11,6 +11,9 @@
 /// The product's name as people see it.
 pub const NAME: &str = "Brother Pdfly";
 
+/// Who made Brother Pdfly and Brother Workly Office (he asked to be credited by name).
+pub const AUTHOR: &str = "Diar Fazliu";
+
 /// The suite the product belongs to.
 pub const SUITE: &str = "Brother Workly Office";
 
@@ -18,7 +21,7 @@ pub const SUITE: &str = "Brother Workly Office";
 pub const TAGLINE: &str = "Read, organize, fill, sign and secure PDFs. Fast, offline and private.";
 
 /// Who publishes the builds (installer `Manufacturer`, package `vendor`, copyright line).
-pub const PUBLISHER: &str = "Workly";
+pub const PUBLISHER: &str = "Diar Fazliu";
 
 /// Lower-case, no spaces: the desktop executable and the short ID services know the app by.
 pub const SLUG: &str = "brother-pdfly";

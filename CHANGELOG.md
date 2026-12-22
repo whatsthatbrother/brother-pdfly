@@ -2,10 +2,9 @@
 
 ## Brother Pdfly 0.23.1 — first release (unreleased)
 
-The first version of **Brother Pdfly**, the PDF app of **Brother Workly Office**. It is built on
-PdfCraft 0.23.1 (`storytold/pdfcraft@95ca068`, MIT OR Apache-2.0). Everything PdfCraft does is
-here; this list is what Brother Pdfly changed. The full list of modifications is in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The first version of **Brother Pdfly**, the PDF app of **Brother Workly Office**, created by Diar
+Fazliu. It includes open-source code under MIT OR Apache-2.0, whose notices are kept in
+[NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### New
 
@@ -17,6 +16,8 @@ here; this list is what Brother Pdfly changed. The full list of modifications is
 - **Swiss paper layout:** the suite mark in the title bar; the menus with the command search in the
   middle and Save and Print at the end; the modes on their own row; a status bar with the page, the
   zoom and the text-recognition language; the All tools list in groups.
+- **New icons** for the whole suite by Diar Fazliu: Pdfly in teal, and Slidely, Docly, Sheetly and
+  Notely in Setup.
 - **Faster menus.** Moving through an open menu no longer rebuilds every menu on each pointer move.
 - **Albanian and Macedonian OCR.** Recognize text reads Albanian (ë, ç) and Macedonian through
   Tesseract when it and its language data (`sqi`, `mkd`) are installed.
@@ -40,20 +41,17 @@ here; this list is what Brother Pdfly changed. The full list of modifications is
   are `brother-pdfly` and `brother-pdfly-cli`. The app ID is
   `io.github.whatsthatbrother.BrotherPdfly`.
 - **Own folders.** Settings, recovery, logs and the dictionary are Brother Pdfly's
-  (`%APPDATA%\Brother Pdfly`, `~/.config/brother-pdfly`, portable `BrotherPdflyData`). An installed
-  PdfCraft is never read or changed. The override variable is `BROTHER_PDFLY_CONFIG_DIR`, and the
+  (`%APPDATA%\Brother Pdfly`, `~/.config/brother-pdfly`, portable `BrotherPdflyData`). The override variable is `BROTHER_PDFLY_CONFIG_DIR`, and the
   default AI-agents folder is `Documents/Brother Workly Office/Agents/Brother Pdfly`.
-- **Windows installer:** its own UpgradeCode (side by side with PdfCraft, never an upgrade of it).
-  It installs to `Program Files\Brother Workly Office\Brother Pdfly`, and the context menus say
+- **Windows installer:** its own UpgradeCode. It installs to `Program Files\Brother Workly Office\Brother Pdfly`, and the context menus say
   "Edit with Brother Pdfly".
-- **Translations:** all PdfCraft translations, Albanian included, keep working under the new name.
+- **Translations:** every interface language, Albanian included, works under the new name.
 
 ### Removed
 
 - The ArtCraft logos (trademarks), the community card, the Discord button and command.
-- **Automatic updates** are off: the inherited updater would have installed PdfCraft over Brother
-  pdfly. Help ▸ Check for updates opens the Releases page.
-- PdfCraft's nightly channel, release, signing and notification workflows.
+- **Automatic updates** are off for now. Help ▸ Check for updates opens the Releases page.
+- The nightly channel, release, signing and notification workflows this code came with.
 
 ### Fixed
 

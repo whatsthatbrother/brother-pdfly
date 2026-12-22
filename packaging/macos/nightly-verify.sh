@@ -5,7 +5,7 @@
 #   nightly-verify.sh --input /abs/pdfcraft-<version>-macos-aarch64-nightly.zip --expect signed [--team ID]
 #   nightly-verify.sh --input /abs/pdfcraft-<version>-macos-aarch64-nightly.zip --expect unsigned
 #
-# Both: the archive holds only the GUI-only Nightly bundle with the exact PdfCraftVersion, unpacked
+# Both: the archive holds only the GUI-only Nightly bundle with the exact BrotherPdflyVersion, unpacked
 # without extended attributes. `signed` (the feed artifact): Developer ID of the team (--team, else
 # NIGHTLY_APPLE_TEAM_ID), hardened runtime, secure timestamp, stapled ticket, Gatekeeper accepts it as
 # notarized. `unsigned` (nightly.sh's compile output, e.g. pull-request CI) checks no signature.

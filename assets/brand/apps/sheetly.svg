@@ -1,0 +1,29 @@
+<svg id="vc-sheetly" width="84" height="84" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="bd-vc-sheetly" x1="18" y1="34" x2="72" y2="94" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#6EE7B7"/><stop offset="0.35" stop-color="#059669"/><stop offset="1" stop-color="#065F46"/>
+              </linearGradient>
+              <filter id="sh-vc-sheetly" x="10" y="28" width="72" height="76" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                <feDropShadow dx="2" dy="6" stdDeviation="5" flood-color="#065F46" flood-opacity="0.32"/>
+              </filter>
+            </defs>
+            <rect x="6" y="6" width="116" height="116" rx="28" fill="#FFFFFF"/>
+            <rect x="7" y="7" width="114" height="114" rx="27" stroke="#E2E8F0" stroke-width="2"/>
+            <!-- Soft pastel document card -->
+            <rect x="46" y="22" width="60" height="84" rx="14" fill="#D1FAE5"/>
+            
+          <rect x="64" y="38" width="13" height="11" rx="3" fill="#059669" fill-opacity="0.88"/>
+          <rect x="81" y="38" width="13" height="11" rx="3" fill="#059669" fill-opacity="0.55"/>
+          <rect x="64" y="54" width="13" height="11" rx="3" fill="#059669" fill-opacity="0.55"/>
+          <rect x="81" y="54" width="13" height="11" rx="3" fill="#059669" fill-opacity="0.85"/>
+          <rect x="64" y="70" width="13" height="11" rx="3" fill="#059669" fill-opacity="0.45"/>
+          <rect x="81" y="70" width="13" height="11" rx="3" fill="#059669" fill-opacity="0.65"/>
+        
+            <!-- Vivid colored monogram badge -->
+            <g filter="url(#sh-vc-sheetly)">
+              <rect x="18" y="35" width="54" height="58" rx="15" fill="url(#bd-vc-sheetly)"/>
+            </g>
+            <rect x="34" y="51" width="23" height="26" rx="4" stroke="#FFFFFF" stroke-width="5.5"/>
+                <line x1="34" y1="64" x2="57" y2="64" stroke="#FFFFFF" stroke-width="4.8"/>
+                <line x1="45.5" y1="51" x2="45.5" y2="77" stroke="#FFFFFF" stroke-width="4.8"/>
+          </svg>

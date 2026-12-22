@@ -1,0 +1,25 @@
+<svg id="vc-slidely" width="84" height="84" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="bd-vc-slidely" x1="18" y1="34" x2="72" y2="94" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FDBA74"/><stop offset="0.35" stop-color="#EA580C"/><stop offset="1" stop-color="#9A3412"/>
+              </linearGradient>
+              <filter id="sh-vc-slidely" x="10" y="28" width="72" height="76" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                <feDropShadow dx="2" dy="6" stdDeviation="5" flood-color="#9A3412" flood-opacity="0.32"/>
+              </filter>
+            </defs>
+            <rect x="6" y="6" width="116" height="116" rx="28" fill="#FFFFFF"/>
+            <rect x="7" y="7" width="114" height="114" rx="27" stroke="#E2E8F0" stroke-width="2"/>
+            <!-- Soft pastel document card -->
+            <rect x="46" y="22" width="60" height="84" rx="14" fill="#FFEDD5"/>
+            
+          <circle cx="80" cy="52" r="13" fill="#EA580C" fill-opacity="0.35"/>
+          <path d="M80 52V39A13 13 0 0 1 93 52H80Z" fill="#EA580C" fill-opacity="0.95"/>
+          <rect x="65" y="74" width="28" height="5.5" rx="2.75" fill="#EA580C" fill-opacity="0.7"/>
+          <rect x="65" y="84" width="19" height="5.5" rx="2.75" fill="#EA580C" fill-opacity="0.45"/>
+        
+            <!-- Vivid colored monogram badge -->
+            <g filter="url(#sh-vc-slidely)">
+              <rect x="18" y="35" width="54" height="58" rx="15" fill="url(#bd-vc-slidely)"/>
+            </g>
+            <path d="M55 54C53 50.8 49 49.5 44.5 50.2C40 51 37 54 37.8 58C38.6 62 43.5 63 48.5 64.5C53.5 66 56.5 68.5 55.6 73C54.6 77.5 49.5 79.5 44 79C40 78.6 37 77 35.5 74.5" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/>
+          </svg>

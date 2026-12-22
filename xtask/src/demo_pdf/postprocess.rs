@@ -14,8 +14,8 @@ const TITLE: &str = "Brother Pdfly Showcase";
 const AUTHOR: &str = "Brother Pdfly";
 const SUBJECT: &str = "A specimen document exercising typography, world scripts, vector graphics, \
                        MathML, forms, annotations, layers and attachments.";
-const KEYWORDS: &[&str] = &["PDF", "typography", "OpenType", "AcroForm", "annotations", "optional content", "PdfCraft"];
-const CREATOR: &str = "pdfcraft xtask demo-pdf";
+const KEYWORDS: &[&str] = &["PDF", "typography", "OpenType", "AcroForm", "annotations", "optional content", "Brother Pdfly"];
+const CREATOR: &str = "Brother Pdfly xtask demo-pdf";
 
 /// Chrome-printed page indices (0-based) that the post-processor refers to.
 const PAGE_CONTENTS: usize = 1;
@@ -376,7 +376,7 @@ fn decode_text(bytes: &[u8]) -> String {
 fn tidy_title(title: &str) -> String {
     const ACRONYMS: &[&str] = &["PDF"];
     // Chrome drops the <br> between the two lines of the cover title.
-    if matches!(title, "BrotherpdflyShowcase" | "Brother PdflyShowcase" | "Brother Pdfly Showcase" | "PdfCraftShowcase") {
+    if matches!(title, "BrotherPdflyShowcase" | "Brother PdflyShowcase" | "Brother Pdfly Showcase") {
         return TITLE.to_string();
     }
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -477,7 +477,7 @@ fn producer(doc: &Document) -> String {
         .and_then(Object::as_str)
         .map(|s| String::from_utf8_lossy(s).into_owned())
         .unwrap_or_else(|_| "Chrome".into());
-    format!("{chrome}; lopdf 0.45 via pdfcraft xtask")
+    format!("{chrome}; lopdf 0.45 via Brother Pdfly xtask")
 }
 
 fn info_dict(producer: &str, now: &Stamp) -> Dictionary {

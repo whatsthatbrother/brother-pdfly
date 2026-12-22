@@ -95,12 +95,12 @@ mac_nightly_check_bundle() {
   [[ -f "$app/Contents/MacOS/PdfCraft" && -x "$app/Contents/MacOS/PdfCraft" ]] || mac_nightly_die 'missing executable GUI'
   [[ "$(lipo -archs "$app/Contents/MacOS/PdfCraft")" == "$cpu" ]] || mac_nightly_die "the GUI must be thin $cpu"
   plist="$app/Contents/Info.plist"
-  for key in CFBundleIdentifier CFBundleExecutable PdfCraftVersion; do
+  for key in CFBundleIdentifier CFBundleExecutable BrotherPdflyVersion; do
     value="$(plutil -extract "$key" raw -o - "$plist")" || mac_nightly_die "Info.plist has no $key"
     case "$key" in
       CFBundleIdentifier) [[ "$value" == "$MAC_NIGHTLY_ID" ]] ;;
       CFBundleExecutable) [[ "$value" == PdfCraft ]] ;;
-      PdfCraftVersion) [[ "$value" == "$version" ]] ;;
+      BrotherPdflyVersion) [[ "$value" == "$version" ]] ;;
     esac || mac_nightly_die "Info.plist $key is not the prepared Nightly identity"
   done
   for key in CFBundleDocumentTypes CFBundleURLTypes UTExportedTypeDeclarations UTImportedTypeDeclarations; do

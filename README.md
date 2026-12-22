@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/app-icon/hicolor/256x256/apps/io.github.whatsthatbrother.BrotherPdfly.png" width="128" height="128" alt="Brother Pdfly icon: a white page with a blue letter b on a blue tile">
+  <img src="assets/app-icon/hicolor/256x256/apps/io.github.whatsthatbrother.BrotherPdfly.png" width="128" height="128" alt="Brother Pdfly icon: a white tile with a teal badge, the letter P, over a pale page">
 </p>
 
 <h1 align="center">Brother Pdfly</h1>
@@ -69,11 +69,10 @@ Installers: `packaging/windows/package.ps1` (MSI and portable zip), `packaging/l
 - `crates/engine`, `crates/automation`: the commands shared by the app, the CLI and MCP.
 - The other `crates/*`: the PDF engine (object layer, rendering, forms, signatures, redaction, export...).
 
-## Credits and licence
+## Author and licence
 
-Brother Pdfly is built on **[PdfCraft](https://github.com/storytold/pdfcraft)** by the ArtCraft Team and
-the PdfCraft contributors. It is not made, endorsed or supported by them. What was changed is listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Brother Pdfly and Brother Workly Office are created by **Diar Fazliu**.
 
-Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option, like PdfCraft.
-Bundled fonts, icons and models keep their own licences: see [NOTICE](NOTICE) and [ATTRIBUTION.md](ATTRIBUTION.md).
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The open-source
+code, fonts, icons and models it includes keep their own copyright notices and licences, as those licences
+require: see [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [ATTRIBUTION.md](ATTRIBUTION.md).

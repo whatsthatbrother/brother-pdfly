@@ -40,8 +40,8 @@ def render(template: bytes, version: str, commit: str) -> bytes:
         CFBundleIconFile="pdfcraft-nightly",
         CFBundleShortVersionString=match[1],
         CFBundleVersion=match[1],
-        PdfCraftVersion=version,
-        PdfCraftBuildCommit=commit,
+        BrotherPdflyVersion=version,
+        BrotherPdflyBuildCommit=commit,
     )
     return plistlib.dumps(data, fmt=plistlib.FMT_XML, sort_keys=False)
 

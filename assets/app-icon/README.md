@@ -1,23 +1,15 @@
 # Brother Pdfly app icon
 
-<img src="pdfcraft-small.svg" alt="Brother Pdfly app icon: a white page with a blue letter b on a blue tile" width="128">
+<img src="pdfcraft-small.svg" alt="Brother Pdfly app icon: a white tile with a teal badge, the letter P, over a pale page" width="128">
 
-**Design:** a white page with a folded corner on a blue tile, a bold blue lower-case **b** (Brother) on the
-page, and an amber wing leaving the page (pdf*ly*). A placeholder mark until a final logo is drawn: replace
-`pdfcraft.svg` and run `packaging/icons.sh`.
+**Design:** a white rounded tile, a pale teal page with text lines and a signature stroke, and a teal
+badge with a white **P**. Artwork by Diar Fazliu; the suite's five icons are in
+[`assets/brand/apps/`](../brand/apps/), one SVG per app. To change it, replace `pdfcraft.svg` and
+`pdfcraft-small.svg` and run `packaging/icons.sh`.
 
-**Palette:**
-
-| Colour | Hex | Used for |
-|---|---|---|
-| Brother blue (app colour) | `#2A4BD7` | the letter, the theme accent |
-| Tile gradient | `#3B5BF0` → `#1E36B8` | the full-bleed field |
-| Paper | `#FFFFFF` / fold `#C9D3FB` | the page |
-| Amber | `#FFB020` | the wing |
-
-**Tile:** `viewBox="0 0 512 512"`, a rounded square with `rx=112` that clips everything. Windows and Linux
-icons use the full-bleed tile. macOS icons put it on Apple's grid (an 824 px body centred on a transparent
-1024 px canvas).
+**Tile:** the master is `assets/brand/apps/pdfly.svg` cropped to its tile (`viewBox="6 6 116 116"`). Windows
+and Linux icons use the full-bleed tile. macOS icons put it on Apple's grid (an 824 px body centred on a
+transparent 1024 px canvas).
 
 Licence: [LICENSE.txt](LICENSE.txt) (`MIT OR Apache-2.0`, like the repo).
 

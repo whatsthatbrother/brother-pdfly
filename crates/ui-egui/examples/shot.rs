@@ -1,8 +1,9 @@
-//! Headless screenshot of the real PdfCraft shell (egui_kittest + wgpu, no window needed).
+//! Headless screenshot of the real Brother Pdfly shell (egui_kittest + wgpu, no window needed).
 //!
 //! ```text
 //! cargo run -p pdfcraft-ui-egui --example shot -- out.png [file.pdf] [--size 1440x900] [--scale 2] [--page 3 --panel pages …]
 //! ```
+//! `--settle N` keeps the window running for at least N seconds (page thumbnails arrive one by one).
 //! `--width N` downscales the image to N pixels wide (README screenshots). Any other
 //! `--key value` pair is passed to `PdfCraftApp::set_option`
 //! (the same verbs as the desktop app's command-line flags and the future control channel).
@@ -66,6 +67,7 @@ fn main() -> Result<(), String> {
     let (mut size, mut scale) = (egui::vec2(1440.0, 900.0), 2.0f32);
     let mut width: Option<u32> = None;
     let mut ocr_verify = false;
+    let mut settle = Duration::ZERO;
     while let Some(a) = args.next() {
         match a.strip_prefix("--") {
             Some("size") => {
@@ -75,6 +77,7 @@ fn main() -> Result<(), String> {
             }
             Some("scale") => scale = args.next().and_then(|v| v.parse().ok()).ok_or("bad --scale")?,
             Some("width") => width = Some(args.next().and_then(|v| v.parse().ok()).ok_or("bad --width")?),
+            Some("settle") => settle = Duration::from_secs(args.next().and_then(|v| v.parse().ok()).ok_or("bad settle")?),
             Some("ocr-verify") => ocr_verify = args.next().is_some_and(|v| v == "on"),
             Some(k) => opts.push((k.to_string(), args.next().unwrap_or_default())),
             None => file = Some(a),
@@ -113,7 +116,7 @@ fn main() -> Result<(), String> {
     harness.run_steps(4);
     while start.elapsed() < Duration::from_secs(20) {
         harness.run_steps(2);
-        if !harness.state().render_pending() {
+        if start.elapsed() >= settle && !harness.state().render_pending() {
             harness.run_steps(3);
             if !harness.state().render_pending() {
                 break;

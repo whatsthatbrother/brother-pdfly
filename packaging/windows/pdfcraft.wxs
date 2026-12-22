@@ -3,8 +3,8 @@
   <?ifndef HasCraftFontLicences ?>
   <?define HasCraftFontLicences=0 ?>
   <?endif?>
-  <Package Name="Brother Pdfly" Manufacturer="Workly" Version="$(var.Version)" UpgradeCode="BF663C06-5950-41A3-9F45-DC4685575ED5" Scope="perUserOrMachine" Compressed="yes" Language="1033">
-    <SummaryInformation Description="Brother Pdfly PDF workbench" Manufacturer="Workly" />
+  <Package Name="Brother Pdfly" Manufacturer="Diar Fazliu" Version="$(var.Version)" UpgradeCode="BF663C06-5950-41A3-9F45-DC4685575ED5" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="Brother Pdfly PDF workbench" Manufacturer="Diar Fazliu" />
     <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
     <!-- HKLM registrations must never point into a per-user installation (#305). Allow removal
          of an existing installation even if an older MSI let it install per-user. -->

@@ -117,12 +117,12 @@ fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The title bar: Home, the document tabs and Open, then the community, shortcuts, theme and
+/// The title bar: the suite mark, Home, the document tabs and Open, then the shortcuts, theme and
 /// Preferences buttons. The window's caption buttons are the bar's own.
 fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let (theme_icon, theme_label) = match app.theme_preference {
-        ModeChoice::System => ("monitor", tl!("Use system setting")),
+        ModeChoice::System => ("contrast", tl!("Use system setting")),
         ModeChoice::Light => ("sun", tl!("Light gray")),
         ModeChoice::Dark => ("moon", tl!("Dark gray")),
     };

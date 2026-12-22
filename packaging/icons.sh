@@ -20,16 +20,17 @@ if command -v resvg >/dev/null; then RENDERER=resvg
 elif command -v rsvg-convert >/dev/null; then RENDERER=rsvg-convert
 else echo "error: neither resvg nor rsvg-convert found (brew install resvg)" >&2; exit 1; fi
 
-# The master is a full-bleed 512 tile (rx=112): right for Windows and Linux. macOS icons follow
+# The master is a full-bleed tile: right for Windows and Linux. macOS icons follow
 # Apple's grid instead: an 824 px body centred on a transparent 1024 canvas.
 MAC="$TMP/macos.svg"
 # The master nested inline (not linked through <image>), so every renderer draws it.
 python3 - "$SVG" "$MAC" <<'PY'
 import re, sys
 master = open(sys.argv[1]).read()
+box = re.search(r'viewBox="([^"]+)"', master).group(1)
 inner = re.sub(r"^.*?<svg[^>]*>", "", master, count=1, flags=re.S).rsplit("</svg>", 1)[0]
 open(sys.argv[2], "w").write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
-    '<svg x="100" y="100" width="824" height="824" viewBox="0 0 512 512">' + inner + "</svg></svg>")
+    '<svg x="100" y="100" width="824" height="824" viewBox="' + box + '">' + inner + "</svg></svg>")
 PY
 
 render() {
@@ -95,4 +96,9 @@ for kind, size in ((b"ic07", 128), (b"ic08", 256), (b"ic09", 512), (b"ic10", 102
 open(out, "wb").write(b"icns" + struct.pack(">I", 8 + len(body)) + body)
 PY
 fi
+
+# The suite's app tiles (Brother Workly Office Setup).
+for a in pdfly slidely docly sheetly notely; do
+  render "$ROOT/assets/brand/apps/$a.svg" 128 "$ROOT/assets/brand/apps/$a.png"
+done
 echo "icons written to $DIR"

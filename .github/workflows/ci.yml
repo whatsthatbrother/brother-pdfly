@@ -1,7 +1,7 @@
 name: CI
 
 # Brother Pdfly's quality gate: `cargo xtask ci` (fmt, clippy, tests, assets, layers, parity, wasm,
-# deny) on Linux, through the shared Craft gate workflow PdfCraft uses, pinned to one commit so a
+# deny) on Linux, through the shared Craft gate workflow, pinned to one commit so a
 # change there can't change our CI without a commit here. Windows packaging is windows.yml.
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
     uses: storytold/craft-common-actions/.github/workflows/gate.yml@54bbff3c23ce7cdc47b9c1673e822427f4a49853
     with:
       os: '["ubuntu-24.04"]'
-      # The craft-fonts commit PdfCraft 0.23.1 builds with.
+      # The craft-fonts commit Brother Pdfly 0.23.1 builds with.
       craft-fonts-ref: b076417b5880bd4154bd22f00695b1d28c6bea83
       # egui/winit/rfd, and the independent oracles (crates/oracle).
       packages: >-

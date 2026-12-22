@@ -8,11 +8,11 @@
   <name>Brother Pdfly</name>
   <summary>Read, organize, combine, split and secure PDFs</summary>
   <developer id="io.github.whatsthatbrother">
-    <name>Workly</name>
+    <name>Diar Fazliu</name>
   </developer>
   <description>
     <p>
-      Brother Pdfly, part of Brother Workly Office, is a PDF workbench built on the open-source PdfCraft. Read, comment on, fill in and sign PDFs;
+      Brother Pdfly, part of Brother Workly Office, is an open-source PDF workbench by Diar Fazliu. Read, comment on, fill in and sign PDFs;
       organize, combine and split pages; edit, redact, protect and export documents.
     </p>
   </description>
@@ -36,7 +36,7 @@
   <screenshots>
     <screenshot type="default">
       <caption>A PDF open with its threaded comments</caption>
-      <image>https://raw.githubusercontent.com/storytold/pdfcraft/main/docs/images/pdfcraft-viewer.png</image>
+      <image>https://raw.githubusercontent.com/whatsthatbrother/brother-pdfly/main/docs/images/pdfcraft-viewer.png</image>
     </screenshot>
   </screenshots>
   <branding>

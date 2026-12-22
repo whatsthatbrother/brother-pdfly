@@ -21,9 +21,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct App {
     pub id: &'static str,
     pub name: &'static str,
-    /// The two letters on its tile.
-    pub short: &'static str,
-    pub color: egui::Color32,
+    /// Its icon, a PNG (`packaging/icons.sh` renders it from the SVG beside it).
+    pub icon: &'static [u8],
     /// What it is for, in English and in Albanian.
     pub en: &'static str,
     pub sq: &'static str,
@@ -70,13 +69,11 @@ pub fn apps() -> Vec<App> {
         registry_key: "BrotherPdfly",
         exe: "brother-pdfly.exe",
     };
-    let rgb = egui::Color32::from_rgb;
     vec![
         App {
             id: "pdfly",
             name: "Brother Pdfly",
-            short: "PDF",
-            color: rgb(0x25, 0x63, 0xeb),
+            icon: include_bytes!("../../../assets/brand/apps/pdfly.png"),
             en: "Read, comment on and sign PDFs, with Albanian OCR",
             sq: "Lexo, komento, nënshkruaj PDF & OCR në shqip",
             package: Some(pdfly),
@@ -84,8 +81,7 @@ pub fn apps() -> Vec<App> {
         App {
             id: "slidely",
             name: "Brother Slidely",
-            short: "SL",
-            color: rgb(0xea, 0x58, 0x0c),
+            icon: include_bytes!("../../../assets/brand/apps/slidely.png"),
             en: "Clean slides and full-screen presentations",
             sq: "Prezantime të pastra në ekran të plotë",
             package: None,
@@ -93,8 +89,7 @@ pub fn apps() -> Vec<App> {
         App {
             id: "docly",
             name: "Brother Docly",
-            short: "DC",
-            color: rgb(0x08, 0x91, 0xb2),
+            icon: include_bytes!("../../../assets/brand/apps/docly.png"),
             en: "Documents, letters and focused reports",
             sq: "Dokumente, letra dhe raporte pa shpërqendrim",
             package: None,
@@ -102,8 +97,7 @@ pub fn apps() -> Vec<App> {
         App {
             id: "sheetly",
             name: "Brother Sheetly",
-            short: "SH",
-            color: rgb(0x05, 0x96, 0x69),
+            icon: include_bytes!("../../../assets/brand/apps/sheetly.png"),
             en: "Fast spreadsheets, formulas and charts",
             sq: "Tabela të shpejta, formula dhe grafikë",
             package: None,
@@ -111,8 +105,7 @@ pub fn apps() -> Vec<App> {
         App {
             id: "notely",
             name: "Brother Notely",
-            short: "NT",
-            color: rgb(0x7c, 0x3a, 0xed),
+            icon: include_bytes!("../../../assets/brand/apps/notely.png"),
             en: "Local Markdown notes and instant search",
             sq: "Shënime lokale Markdown & kërkim i çastit",
             package: None,
