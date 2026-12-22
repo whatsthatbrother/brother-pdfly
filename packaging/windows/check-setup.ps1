@@ -82,6 +82,12 @@ Start-Sleep 5
 Check 'Setup opens a window' ($null -ne $w)
 if (-not $w) { Shot 'setup-0-none'; Note "Setup exited: $($p.HasExited) $($p.ExitCode)"; Get-Content (Join-Path $Out 'setup-stderr.txt') | ForEach-Object { Note $_ }; exit 1 }
 $install = Find $w '^Install 1 app$' 30
+if (-not $install) {
+  # Tells a tree that never comes from one that waits for the window to draw again.
+  $r = $w.Current.BoundingRectangle; Note 'no controls yet: moving the pointer over the window'
+  foreach ($n in 0..20) { [void][Mouse]::SetCursorPos([int]($r.X + 300 + $n * 8), [int]($r.Y + 230 + $n * 8)); Start-Sleep -Milliseconds 50 }
+  $install = Find $w '^Install 1 app$' 10
+}
 Shot 'setup-1-choose'
 Check 'Setup offers to install Brother Pdfly' ($null -ne $install)
 if (-not $install) { Explain $p.Id $w 'setup-1-choose'; exit 1 }
