@@ -10,6 +10,32 @@ they run only by hand, inside `vendor/hayro`, with `cargo test --lib --config <f
 `[patch.crates-io]` entries in that file. When craft-libs moves to a new `rev`,
 copy its `vendor/hayro` here and put the patch back.
 
+## craft-update
+
+The updater (check, download, install, restart), from storytold/craft-libs
+`3d597d241e1480be136940bfa5b5ec39f19d73ee` (`crates/update`), under its MIT and Apache-2.0 licences. Changes of ours,
+marked `Brother Pdfly patch`, all behind `App::by_checksum`:
+
+- it asks `api.github.com` for our own releases and never the ArtCraft catalog;
+- our Windows programs carry no publisher signature yet, so an update is taken by its SHA-256: the download must match
+  the one GitHub gives over HTTPS for that file of our repository, and the helper that installs it after the app has
+  closed checks the file again. A copy that is signed still takes only updates of the same publisher. This trusts
+  GitHub and the owner's account there, as downloading by hand does; it does not protect against that account being
+  taken over, which a signature would;
+- a per-user installation stays per-user, in its folder;
+- without an Apple developer signature the macOS app opens the download page instead of replacing itself.
+
+The whole path is tested on Windows by `packaging/windows/check-update.ps1` (Actions ▸ Windows installer check).
+
+## egui-wgpu-0.37
+
+egui's drawing library as the app uses it, from storytold/egui `c4550042e06a4bb43b2c453464b21e247e295dff`
+(`crates/egui-wgpu`), under its MIT and Apache-2.0 licences. Changes of ours, marked `Brother Pdfly patch`, only where
+Windows draws in software (no graphics driver: virtual machines, some Remote Desktop sessions): textures are read
+texel by texel in the shader, because that renderer samples them very slowly on AMD processors, and large plain fills
+read none. A fill of a 920 by 640 window went from 68 ms to 2 ms there. A graphics card runs egui's own shader.
+`apps/workly-setup/examples/draw_cost.rs` measures it.
+
 ## edit-session
 
 Document Properties uses the dependency-free draft state machine from

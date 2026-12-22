@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Repackage a Brother Pdfly Linux tarball as a single-file Flatpak bundle:
 #
-#   $DIST/pdfcraft-<version>-linux-<arch>.flatpak
+#   $DIST/brother-pdfly-<version>-linux-<arch>.flatpak
 #
 # Usage: packaging/linux/flatpak-bundle.sh [--no-test] [TARBALL]
 #
-# TARBALL defaults to $DIST/pdfcraft-<version>-linux-<arch>.tar.gz from package.sh. The bundle
+# TARBALL defaults to $DIST/brother-pdfly-<version>-linux-<arch>.tar.gz from package.sh. The bundle
 # is built for the host architecture (x86_64 or aarch64), which must match the tarball's.
 # Needs flatpak, flatpak-builder and the SVG pixbuf loader (librsvg2-common) for the host's
 # `appstreamcli compose`; the freedesktop runtime and SDK named in the manifest are
 # installed per-user from Flathub. Unless --no-test, the bundle is then installed per-user and
-# `pdfcraft-cli --version` is run inside the sandbox as a smoke test.
+# `brother-pdfly-cli --version` is run inside the sandbox as a smoke test.
 # Manifest: packaging/linux/flatpak/io.github.whatsthatbrother.BrotherPdfly.bundle.yml.
 set -euo pipefail
 # shellcheck source=../env.sh
@@ -44,7 +44,7 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-BASENAME="pdfcraft-$VERSION-linux-$ARCH"
+BASENAME="brother-pdfly-$VERSION-linux-$ARCH"
 TARBALL="${TARBALL:-$DIST/$BASENAME.tar.gz}"
 [[ -f "$TARBALL" ]] || { echo "error: $TARBALL not found (run packaging/linux/package.sh --formats tar first)" >&2; exit 1; }
 for tool in flatpak flatpak-builder; do
@@ -120,7 +120,7 @@ fi
 if [[ "$TEST" = 1 ]]; then
   flatpak install --user -y --noninteractive --reinstall "$OUT"
   flatpak info --user "$FLATPAK_ID"
-  flatpak run --command=pdfcraft-cli "$FLATPAK_ID" --version
+  flatpak run --command=brother-pdfly-cli "$FLATPAK_ID" --version
   flatpak run --command=sh "$FLATPAK_ID" -c 'ls /app/share/applications /app/share/metainfo /app/share/mime/packages /app/share/icons/hicolor/*/apps /app/share/pdfcraft/models'
   # Informational: printing runs lp/lpstat, which the freedesktop runtime doesn't ship (see the
   # manifest's finish-args). Says so if a runtime update ever adds them.

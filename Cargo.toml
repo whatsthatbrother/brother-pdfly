@@ -213,7 +213,7 @@ epaint = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb
 epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
 egui = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
 egui-winit = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui-wgpu = { path = "vendor/egui-wgpu-0.37" }
 egui_glow = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
 egui_extras = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
 egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
@@ -225,5 +225,13 @@ winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a
 lopdf = { path = "vendor/lopdf" }
 vello_common = { path = "vendor/vello_common" }
 vello_cpu = { path = "vendor/vello_cpu" }
+
+# Our own releases, taken by checksum: vendor/README.md.
+[patch."https://github.com/storytold/craft-libs"]
+craft-update = { path = "vendor/craft-update" }
+
+# Faster where Windows draws in software: vendor/README.md.
+[patch."https://github.com/storytold/egui.git"]
+egui-wgpu = { path = "vendor/egui-wgpu-0.37" }
 
 # END port-kit framework patch

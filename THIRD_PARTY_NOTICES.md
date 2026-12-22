@@ -39,9 +39,7 @@ changes against the upstream commit above are:
   `branded_catalog`), so every existing translation, Albanian included, keeps working.
 - Removed: the ArtCraft community card, the Discord button and `help.discord` command, the ArtCraft
   logos and the screenshot that showed them. Added `help.report_problem`.
-- Self-update disabled (`pdfcraft_brand::UPDATES`): the inherited updater reads PdfCraft's release
-  feed and would replace Brother Pdfly with PdfCraft. "Check for updates" opens Brother Pdfly's
-  releases page.
+- Self-update reads Brother Pdfly's own releases on GitHub (`pdfcraft_ui_egui::UPDATE_APP`), never PdfCraft's.
 - New app icon (original artwork, MIT OR Apache-2.0) in `assets/app-icon/`; `packaging/icons.sh`
   also works with `rsvg-convert` and writes the `.icns` without macOS.
 - Packaging: Windows MSI (new UpgradeCode, manufacturer, registry keys, install folder
@@ -73,6 +71,8 @@ changes against the upstream commit above are:
 - OCR through Tesseract offers Albanian (`sq` → `sqi`) and Macedonian (`mk` → `mkd`).
 - The Swiss paper layout: paper colours in the light theme, the Brother Workly Office mark in the
   title bar, the menus and the modes on two rows, a status bar, the All tools list in groups.
+- `vendor/craft-update` takes updates from Brother Pdfly's own releases by their checksum, and `vendor/egui-wgpu-0.37`
+  draws faster on Windows' software renderer (vendor/README.md lists the changes in both).
 - On screen, small upright text is fitted to the rows of pixels (`vendor/hayro/src/screen_text.rs`).
 - The menus no longer rebuild their model on frames whose only input is pointer movement, and
   command lookups use an index (`pdfcraft_engine::commands::command`).

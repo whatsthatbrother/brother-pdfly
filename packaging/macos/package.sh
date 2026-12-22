@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build, sign and (optionally) notarize the macOS release artifacts:
 #
-#   $DIST/pdfcraft-<version>-macos-<arch>.dmg          Brother Pdfly.app on a drag-to-Applications DMG
-#   $DIST/pdfcraft-cli-<version>-macos-<arch>.zip      the headless CLI
+#   $DIST/brother-pdfly-<version>-macos-<arch>.dmg          Brother Pdfly.app on a drag-to-Applications DMG
+#   $DIST/brother-pdfly-cli-<version>-macos-<arch>.zip      the headless CLI
 #
 # Usage: packaging/macos/package.sh [--arch universal|aarch64|x86_64] [--skip-build]
 #
@@ -40,8 +40,8 @@ IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 SHORT_VERSION="${VERSION%%-*}"
 WORK="$CARGO_TARGET_DIR/macos-package"
 APP="$WORK/Brother Pdfly.app"
-DMG="$DIST/pdfcraft-$VERSION-macos-$ARCH.dmg"
-CLI_ZIP="$DIST/pdfcraft-cli-$VERSION-macos-$ARCH.zip"
+DMG="$DIST/brother-pdfly-$VERSION-macos-$ARCH.dmg"
+CLI_ZIP="$DIST/brother-pdfly-cli-$VERSION-macos-$ARCH.zip"
 
 NOTARIZE=0
 if [[ "$IDENTITY" = "-" ]]; then
@@ -131,8 +131,8 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/brother-pdfly" "$APP/Contents/MacOS/Brother Pdfly"
-# The CLI too, beside the app: the ArtCraft Launcher finds `pdfcraft-cli` next to the app's
-# executable and registers `pdfcraft-cli mcp` for agents.
+# The CLI too, beside the app, where agents that start `brother-pdfly-cli mcp`
+# look for it.
 cp "$WORK/bin/brother-pdfly-cli" "$APP/Contents/MacOS/brother-pdfly-cli"
 cp "$ROOT/assets/app-icon/pdfcraft.icns" "$APP/Contents/Resources/Brother Pdfly.icns"
 # Required embedded-font notices are independent of optional font inputs.
@@ -218,12 +218,12 @@ fi
 
 # ---- CLI ---------------------------------------------------------------------------------------
 echo "==> building $CLI_ZIP"
-CLI_DIR="$WORK/pdfcraft-cli-$VERSION-macos-$ARCH"
+CLI_DIR="$WORK/brother-pdfly-cli-$VERSION-macos-$ARCH"
 mkdir -p "$CLI_DIR"
 cp "$WORK/bin/brother-pdfly-cli" "$CLI_DIR/"
 copy_docs "$CLI_DIR"
-sign --options runtime "$CLI_DIR/pdfcraft-cli"
-codesign --verify --strict --verbose=2 "$CLI_DIR/pdfcraft-cli"
+sign --options runtime "$CLI_DIR/brother-pdfly-cli"
+codesign --verify --strict --verbose=2 "$CLI_DIR/brother-pdfly-cli"
 rm -f "$CLI_ZIP"
 ditto -c -k --keepParent "$CLI_DIR" "$CLI_ZIP"
 # A bare Mach-O can't carry a stapled ticket; Gatekeeper looks the notarization up online.
@@ -235,7 +235,7 @@ if [[ "$ARCH" = universal || ( "$ARCH" = aarch64 && "$HOST_ARCH" = arm64 ) || ( 
 elif [[ "$ARCH" = x86_64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
   arch -x86_64 "$WORK/bin/brother-pdfly-cli" --version
 else
-  warn "macOS: skipped pdfcraft-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
+  warn "macOS: skipped brother-pdfly-cli --version (cannot execute $ARCH binary on $HOST_ARCH host without Rosetta)"
 fi
 echo "==> done"
 ls -lh "$DMG" "$CLI_ZIP"

@@ -1,5 +1,20 @@
 # Changelog
 
+## Brother Pdfly 0.23.2 (unreleased)
+
+### New
+
+- **Automatic updates.** At start the app asks GitHub once whether a newer version is out, and with your yes it
+  downloads it, checks it, installs it and starts again. Help ▸ Check for updates asks at any time, and Preferences ▸
+  General turns the check at start off. The question carries nothing about you or your files. On a Mac the download
+  page opens instead.
+- **Linux and macOS.** AppImage, .deb, .rpm and .tar.gz for Linux (x86-64 and ARM64) and a disk image for macOS.
+
+### Changed
+
+- **Much faster on Windows without a graphics driver,** as in a virtual machine: menus and panels answer several times
+  sooner on AMD processors.
+
 ## Brother Pdfly 0.23.1 — first release (2026-12-22)
 
 The first version of **Brother Pdfly**, the PDF app of **Brother Workly Office**, created by Diar

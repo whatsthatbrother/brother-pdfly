@@ -336,9 +336,8 @@ update the numbers.
   waits on gap 2's renderer decision. Until then the budget is one copy of the file to view and two
   to edit.
 - **Windows without a graphics driver** (virtual machines, some Remote Desktop sessions): Windows draws the window
-  in software. On GitHub's runners a menu row lit up after 0.8–1.1 s in most runs and 0.1 s in one, and one pointer
-  movement cost about 2 s of processor time, in the small Setup window too, so the cost is in drawing, not in the
-  menus. Idle use is 0 %. Not measured yet on a computer with a graphics card.
+  in software. That was 0.8–1.1 s for a menu row on AMD processors, nearly all of it spent sampling textures, which
+  the app now avoids there (`vendor/egui-wgpu-0.37`). Many small shapes still cost more than on a graphics card.
 - **Estimate:** 25–45 h. **Doc:** this file.
 
 ### 14. Arabic RTL unqualified end to end; no Hindi, Indonesian, Korean

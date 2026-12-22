@@ -62,6 +62,8 @@ pub mod links {
     pub const WEBSITE: &str = "https://whatsthatbrother.github.io/workly/";
     /// This product's page on the website.
     pub const APP_PAGE: &str = "https://whatsthatbrother.github.io/workly/pdfly/";
+    /// The repository on GitHub, `owner/name`; updates come from its releases.
+    pub const REPO: &str = "whatsthatbrother/brother-pdfly";
     /// Source code.
     pub const SOURCE: &str = "https://github.com/whatsthatbrother/brother-pdfly";
     /// Where people report problems.
@@ -89,11 +91,12 @@ pub fn rebase_agents_folder(craft_default: Option<std::path::PathBuf>) -> Option
 pub enum UpdatePolicy {
     /// No automatic or manual update checks. "Check for updates" opens [`links::RELEASES`].
     ManualDownload,
+    /// The app asks GitHub for the newest release of [`links::REPO`], and installs it when the person says so.
+    OwnReleases,
 }
 
-/// Brother Pdfly has no update feed of its own yet. The inherited updater points at Brother Pdfly's
-/// releases and would replace this product with the upstream one, so it stays off.
-pub const UPDATES: UpdatePolicy = UpdatePolicy::ManualDownload;
+/// Updates come from our own releases on GitHub, and from nowhere else.
+pub const UPDATES: UpdatePolicy = UpdatePolicy::OwnReleases;
 
 /// Whether this build may ask an update feed for a new version.
 pub const fn updates_enabled() -> bool {

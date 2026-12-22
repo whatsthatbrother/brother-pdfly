@@ -1,0 +1,113 @@
+name: Linux and macOS packages
+
+# Builds the Linux packages (AppImage, .deb, .rpm, .tar.gz) with packaging/linux/package.sh and the macOS disk image
+# with packaging/macos/package.sh, installs or opens each once, and attaches them to the run.
+# Run it by hand (Actions ▸ Linux and macOS packages ▸ Run workflow). A release's tag `v*` builds the same and puts them
+# on that release. The macOS app is not signed by Apple's rules: that needs a paid developer account.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  CRAFT_I18N_REQUIRED: '1'
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04's glibc 2.35 is the oldest the programs then run on.
+          - { runner: ubuntu-22.04, arch: x86_64 }
+          - { runner: ubuntu-22.04-arm, arch: aarch64 }
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - &inputs
+        name: Translations and fonts
+        shell: bash
+        run: |
+          git clone --filter=blob:none https://github.com/storytold/craft-i18n.git ../craft-i18n
+          git -C ../craft-i18n checkout --quiet "$(tr -d '[:space:]' < craft-i18n.rev)"
+          git clone --filter=blob:none https://github.com/storytold/craft-fonts.git ../craft-fonts
+          git -C ../craft-fonts checkout --quiet b076417b5880bd4154bd22f00695b1d28c6bea83
+          echo "CRAFT_I18N_DIR=$PWD/../craft-i18n" >> "$GITHUB_ENV"
+          echo "CRAFT_FONTS_DIR=$PWD/../craft-fonts" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config zsync desktop-file-utils xvfb imagemagick x11-apps libxkbcommon-x11-0 mesa-vulkan-drivers libegl1
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-release-${{ matrix.arch }}
+      - run: packaging/linux/package.sh
+      - name: Install the .deb and open the app
+        run: |
+          sudo apt-get install -y ./dist/release/*.deb
+          brother-pdfly-cli --version
+          mkdir -p check
+          xvfb-run -a -s '-screen 0 1280x800x24' bash -c 'brother-pdfly & p=$!; sleep 25; import -window root check/linux.png; kill -0 $p'
+          chmod +x dist/release/*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/release/*.AppImage --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brother-pdfly-linux-${{ matrix.arch }}
+          path: dist/release/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check-linux-${{ matrix.arch }}
+          path: check
+      - &publish
+        name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The Windows build may make the release at the same moment; then the second one finds it.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "Brother Pdfly $GITHUB_REF_NAME" --notes-file CHANGELOG.md ||
+            gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" dist/release/* --clobber
+
+  macos:
+    name: macOS universal
+    runs-on: macos-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - *inputs
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-release
+      - run: packaging/macos/package.sh --arch universal
+      - name: Open the app from the disk image
+        run: |
+          mkdir -p check
+          hdiutil attach -nobrowse -mountpoint /tmp/pdfly dist/release/*.dmg
+          cp -R "/tmp/pdfly/Brother Pdfly.app" /tmp/
+          "/tmp/Brother Pdfly.app/Contents/MacOS/Brother Pdfly" & p=$!
+          sleep 25
+          screencapture -x check/macos.png || true
+          kill -0 $p
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brother-pdfly-macos-universal
+          path: dist/release/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check-macos
+          path: check
+      - *publish

@@ -242,7 +242,7 @@ In order. Each item names its entry in [gaps.md](gaps.md).
    qualification and the missing languages (gap 14), keyboard-only operation, a screen-reader audit.
 
 Decided against for now (owner, 2026-10-05): self-installing updates and an update check at start.
-Help ▸ Check for updates is manual only.
+The app asks at start and in Help ▸ Check for updates, and installs with the person's yes.
 
 ## Milestones
 
