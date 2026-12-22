@@ -335,6 +335,12 @@ update the numbers.
   take ranges, but the `hayro` renderer parses one contiguous buffer (`Pdf::new(PdfData)`), so it
   waits on gap 2's renderer decision. Until then the budget is one copy of the file to view and two
   to edit.
+- **Windows without a graphics driver** (virtual machines, some Remote Desktop sessions): Windows draws the window
+  in software. On GitHub's runners a menu row lit up after 0.8–1.1 s in most runs and 0.1 s in one, and one pointer
+  movement cost about 2 s of processor time, in the small Setup window too, so the cost is in drawing, not in the
+  menus. Idle use is 0 %. Not measured yet on a computer with a graphics card.
+- **Setup and screen readers:** on its first start on a clean Windows, Setup's window reported no controls to UI
+  Automation; the next start did. Cause unknown (`packaging/windows/check-setup.ps1` reports it).
 - **Estimate:** 25–45 h. **Doc:** this file.
 
 ### 14. Arabic RTL unqualified end to end; no Hindi, Indonesian, Korean

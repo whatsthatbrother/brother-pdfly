@@ -5,7 +5,9 @@
 The page rasterizer, from storytold/craft-libs `3d597d241e1480be136940bfa5b5ec39f19d73ee` (`vendor/hayro`, itself
 hayro 0.7.1 with that project's patches), under its MIT and Apache-2.0 licences. One change of ours, marked
 `Brother Pdfly patch`: `src/screen_text.rs` fits small upright text to the rows of pixels while a page is drawn for the
-screen (`hayro::with_screen_text`). `cargo test -p hayro screen_text` covers it. When craft-libs moves to a new `rev`,
+screen (`hayro::with_screen_text`). Its tests are in that file; the workspace leaves `vendor/` out, so
+they run only by hand, inside `vendor/hayro`, with `cargo test --lib --config <file>` and the workspace's other
+`[patch.crates-io]` entries in that file. When craft-libs moves to a new `rev`,
 copy its `vendor/hayro` here and put the patch back.
 
 ## edit-session
