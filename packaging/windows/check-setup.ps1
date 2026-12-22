@@ -67,6 +67,27 @@ function Explain([int] $id, $window, [string] $shot) {
 }
 function Press($element) { $r = $element.Current.BoundingRectangle; [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
 
+# What one small movement of the pointer costs a window: processor time, and until the last of its pixels settles.
+function Cost([string] $what, [int] $id, [int] $x, [int] $y) {
+  [void][Mouse]::SetCursorPos($x, $y); Start-Sleep 2
+  $before = (Get-Process -Id $id).TotalProcessorTime
+  foreach ($n in 1..10) { [void][Mouse]::SetCursorPos($x + $n % 2, $y); Start-Sleep -Milliseconds 700 }
+  Note ("{0}: one movement costs {1:n0} ms of processor time" -f $what, (((Get-Process -Id $id).TotalProcessorTime - $before).TotalMilliseconds / 10))
+}
+# When a spot on screen changes after the pointer jumps to `$x`, `$y` and settles there with one more pixel.
+function Jump([string] $what, [int] $x0, [int] $y0, [int] $x, [int] $y, [int] $sx, [int] $sy) {
+  $dot = [System.Drawing.Bitmap]::new(1, 1); $g = [System.Drawing.Graphics]::FromImage($dot)
+  $look = { $g.CopyFromScreen([System.Drawing.Point]::new($sx, $sy), [System.Drawing.Point]::Empty, $dot.Size); $dot.GetPixel(0, 0).ToArgb() }
+  $times = foreach ($n in 1..8) {
+    [void][Mouse]::SetCursorPos($x0, $y0); Start-Sleep -Milliseconds 40; [void][Mouse]::SetCursorPos($x0 + 1, $y0); Start-Sleep 2
+    $a = & $look; $t = [Diagnostics.Stopwatch]::StartNew()
+    [void][Mouse]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 5; [void][Mouse]::SetCursorPos($x + 1, $y)
+    while ((& $look) -eq $a -and $t.ElapsedMilliseconds -lt 3000) { }
+    if ($t.ElapsedMilliseconds -lt 3000) { [int]$t.ElapsedMilliseconds } else { -1 }
+  }
+  Note "${what}: lights up after (ms) $($times -join ' ')"
+}
+
 $os = Get-CimInstance Win32_OperatingSystem
 Note "Windows: $($os.Caption) $($os.Version); display: $((Get-CimInstance Win32_VideoController | ForEach-Object Name) -join ', ')"
 # How fast this computer is, since the timings below are made on whichever one the run was given.
@@ -97,6 +118,9 @@ if (-not $w) { Shot 'setup-0-none'; Note "Setup exited: $($p.HasExited) $($p.Exi
 Shot 'setup-1-choose'
 Check 'Setup offers to install Brother Pdfly' ($null -ne $install)
 if (-not $install) { Explain $p.Id $w 'setup-1-choose'; exit 1 }
+$b = $install.Current.BoundingRectangle; $mid = [int]($b.Y + $b.Height / 2)
+Cost 'Setup' $p.Id ([int]$b.X - 60) $mid
+Jump "Setup's button" ([int]$b.X - 60) $mid ([int]($b.X + $b.Width / 2)) $mid ([int]$b.X + 14) $mid
 $clock = [Diagnostics.Stopwatch]::StartNew()
 Press $install
 Start-Sleep 2; Shot 'setup-2-installing'
@@ -138,6 +162,8 @@ Note "memory with nothing open: $([math]::Round((Get-Process -Id $app.Id).Workin
 # picture is drawn by the processor, so a real computer is faster than this.
 $cpu0 = (Get-Process -Id $app.Id).TotalProcessorTime; Start-Sleep 3
 Note ("nothing open: the app uses {0:n2} processors" -f (((Get-Process -Id $app.Id).TotalProcessorTime - $cpu0).TotalSeconds / 3))
+$ar = $aw.Current.BoundingRectangle
+Cost 'the app, nothing open' $app.Id ([int]($ar.X + $ar.Width / 2)) ([int]($ar.Y + 200))
 $file = if ($aw) { Find $aw '^File$' 30 }
 if ($file) {
   Press $file; Start-Sleep 1; Shot 'app-2-menu'
@@ -172,6 +198,9 @@ if ($file) {
   $t = [Diagnostics.Stopwatch]::StartNew(); foreach ($n in 1..20) { [void](Row 200 200) }
   Note ("one look at the screen takes {0:n0} ms; {1} processors" -f ($t.Elapsed.TotalMilliseconds / 20), $env:NUMBER_OF_PROCESSORS)
   Busy 'menu open, pointer still'
+  Cost 'the app, menu open' $app.Id ([int]$r.X + 60) ([int]$r.Bottom + 25)
+  $one = (Find $aw '^Open(\.\.\.|…)$' 3).Current.BoundingRectangle; $two = (Find $aw '^Pin folder' 3).Current.BoundingRectangle
+  Jump 'a menu row' ([int]$one.X + 60) ([int]($one.Y + $one.Height / 2)) ([int]$two.X + 60) ([int]($two.Y + $two.Height / 2)) ([int]$two.X + 3) ([int]($two.Y + $two.Height / 2))
   Times 'plain rows' '^Open(\.\.\.|…)$' '^Pin folder'
   Shot 'app-4-plain'
   Times 'row with a submenu' '^Pin folder' '^Create$'
