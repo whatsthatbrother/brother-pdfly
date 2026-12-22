@@ -1,5 +1,5 @@
 //! Plain `brother-pdfly-cli mcp`: it looks for the open window the person lets agents into (with the
-//! suite's AI-MCP flag the ArtCraft Launcher's switch, without it PdfCraft's own consent), and
+//! suite's AI-MCP flag the ArtCraft Launcher's switch, without it Brother Pdfly's own consent), and
 //! works without one when there is none.
 #![cfg(feature = "mcp")]
 
@@ -20,7 +20,7 @@ fn temp(tag: &str) -> PathBuf {
 }
 
 /// `mcp <flags>` with AI-MCP on, its settings in `base/settings` and a launcher that lists no app
-/// (the switch off for PdfCraft); sends `requests` and returns the replies.
+/// (the switch off for Brother Pdfly); sends `requests` and returns the replies.
 fn session(base: &Path, flags: &[&str], requests: &[Value]) -> Vec<Value> {
     session_with(base, "AI-MCP", flags, requests)
 }
@@ -85,7 +85,7 @@ fn when_closed_needs_a_value() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--when-closed"), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
-// Without the AI-MCP flag, PdfCraft's own consent (Let AI agents use this window in Preferences › AI
+// Without the AI-MCP flag, Brother Pdfly's own consent (Let AI agents use this window in Preferences › AI
 // Integrations) lets plain `mcp` look for the open window, as the launcher's switch does with the
 // flag; without that consent `mcp` stays a session without a window.
 #[test]

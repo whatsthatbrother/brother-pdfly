@@ -450,7 +450,7 @@ fn document_info_edits_round_trip_with_unicode() {
 /// Page transitions (§12.4.4): written as `/Trans` and `/Dur` with only the entries the style
 /// reads and that differ from the defaults, removed again, checked before any page changes, and
 /// kept through a save.
-/// PdfCraft #7686: Fly, Push, Cover, Uncover and Fade came in PDF 1.5 (ISO 32000-1 table 162). A
+/// Brother Pdfly #7686: Fly, Push, Cover, Uncover and Fade came in PDF 1.5 (ISO 32000-1 table 162). A
 /// page given one raises a file that declares an earlier version: the catalog says `/Version /1.5`
 /// after an in-place save that keeps the header. An older style, a later version, a removal, or no
 /// page leave the version alone.

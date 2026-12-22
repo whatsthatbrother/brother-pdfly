@@ -1,6 +1,6 @@
 //! Brother Pdfly's product identity, in one place.
 //!
-//! Brother Pdfly is a modified version of PdfCraft (<https://github.com/storytold/pdfcraft>, MIT OR
+//! Brother Pdfly is a modified version of Brother Pdfly (<https://github.com/storytold/pdfcraft>, MIT OR
 //! Apache-2.0). Internal crate names (`pdfcraft-*`) are kept on purpose so upstream fixes merge
 //! cleanly; everything a person sees — the product name, window titles, IDs, folders, links,
 //! installers — comes from here.
@@ -41,7 +41,7 @@ pub const APP_ID: &str = "io.github.whatsthatbrother.BrotherPdfly";
 /// made for them) stay valid.
 pub const UPSTREAM_NAME: &str = "PdfCraft";
 
-/// Folder names for settings, logs and recovery files: a fresh profile, never PdfCraft's.
+/// Folder names for settings, logs and recovery files: a fresh profile, never Brother Pdfly's.
 pub mod folders {
     /// Linux / FreeBSD (`$XDG_CONFIG_HOME/<this>`, `$XDG_DATA_HOME/<this>`).
     pub const UNIX: &str = "brother-pdfly";
@@ -91,7 +91,7 @@ pub enum UpdatePolicy {
     ManualDownload,
 }
 
-/// Brother Pdfly has no update feed of its own yet. The inherited updater points at PdfCraft's
+/// Brother Pdfly has no update feed of its own yet. The inherited updater points at Brother Pdfly's
 /// releases and would replace this product with the upstream one, so it stays off.
 pub const UPDATES: UpdatePolicy = UpdatePolicy::ManualDownload;
 

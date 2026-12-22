@@ -1,6 +1,6 @@
 [package]
 name = "pdfcraft-render"
-description = "Page rendering (bootstrap: hayro) and document inspection for PdfCraft"
+description = "Page rendering (bootstrap: hayro) and document inspection for Brother Pdfly"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+# The page rasterizer craft-pdf draws with; named here only for its screen-text setting.
+hayro = { workspace = true }
 pdfcraft-cos = { workspace = true }
 pdfcraft-fonts = { workspace = true }
 # The usable-quad rule `/QuadPoints` readers share.
@@ -37,7 +39,6 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 # Existing backend-level regressions use the same pinned sources as the shared facade.
-hayro = { workspace = true }
 hayro-syntax = { workspace = true }
 # The content crate's parser, compared operator by operator against hayro's in
 # `tests/content_differential.rs` (L3 may depend on L2).

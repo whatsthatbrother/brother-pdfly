@@ -1,7 +1,7 @@
 //! Signing identities in the Windows Current User Personal ("My") certificate store.
 //! Private keys remain in CNG; Windows may ask permission to use a key.
 //!
-//! Certificates that can't sign through PdfCraft (no usable private key, a key type it doesn't
+//! Certificates that can't sign through Brother Pdfly (no usable private key, a key type it doesn't
 //! sign with, a key usage or extended key usage that doesn't allow signing documents) are reported in [`Listing::unusable`] with the reason rather than left out
 //! silently, so a missing identity can be explained (issue #179).
 
@@ -42,7 +42,7 @@ impl ExternalKey for WindowsKey {
     }
 }
 
-/// A Personal store certificate PdfCraft can't sign with, and why.
+/// A Personal store certificate Brother Pdfly can't sign with, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unusable {
     /// The subject's common name (else organization, else the DN), or a placeholder when

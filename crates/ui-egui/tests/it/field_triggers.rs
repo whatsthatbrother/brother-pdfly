@@ -44,6 +44,8 @@ fn harness() -> Harness<'static, PdfCraftApp> {
             app.set_option(&egui::Context::default(), "language", "en").unwrap();
             app.set_option(&egui::Context::default(), "left", "closed").unwrap();
             app.open_bytes(&egui::Context::default(), "triggers.pdf", None, form()).unwrap();
+            // Every field stays inside the window.
+            app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
             app
         }
     });

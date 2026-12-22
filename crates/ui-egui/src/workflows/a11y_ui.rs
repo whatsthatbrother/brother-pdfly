@@ -724,7 +724,7 @@ pub struct AltTextAnswer {
 pub struct AltTextDialog {
     id: DialogId,
     figures: Vec<Figure>,
-    /// The structure tree has more tags than PdfCraft reads, so figures past them are left out.
+    /// The structure tree has more tags than Brother Pdfly reads, so figures past them are left out.
     truncated: bool,
     shots: Vec<Option<FigureShot>>,
     /// The document's bytes and password, which draw the previews.

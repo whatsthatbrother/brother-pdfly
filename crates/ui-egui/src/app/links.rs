@@ -185,7 +185,7 @@ impl PdfCraftApp {
     }
 
     /// Open a web link in the system browser (a new `noopener` tab on the web). Only for
-    /// PdfCraft's own links; an address that came from a document goes through
+    /// Brother Pdfly's own links; an address that came from a document goes through
     /// [`Self::request_document_url`]. This runs outside a pass, so the URL waits on
     /// `pending_urls` and the frame opens it through the runtime.
     pub fn open_url(&mut self, url: &str) {

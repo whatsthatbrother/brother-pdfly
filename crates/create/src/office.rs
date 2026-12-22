@@ -1,6 +1,6 @@
 //! Office documents (Word, Excel, PowerPoint, OpenDocument, RTF) to PDF through an installed
 //! LibreOffice, run as a separate process: the "LibreOffice sidecar" of
-//! `docs/file-format-parity.md`. PdfCraft never parses these formats itself.
+//! `docs/file-format-parity.md`. Brother Pdfly never parses these formats itself.
 //!
 //! Detection ([`is_office`]) is pure and works everywhere. Conversion ([`office_to_pdf`]) runs
 //! only on desktop builds: each run gets its own temporary folder and a fresh LibreOffice
@@ -102,7 +102,7 @@ mod native {
     /// path, a Windows path from the root folder without its drive (`\Program Files\…`), and a
     /// value with quotes around it, which the environment keeps as part of the path. (A relative
     /// `PATH` entry is still skipped silently: it is common and not something the user set for
-    /// PdfCraft.)
+    /// Brother Pdfly.)
     pub(super) fn check_override(name: &str, override_path: Option<&std::ffi::OsStr>) -> Result<(), CreateError> {
         match override_path {
             Some(p) if !p.is_empty() && !Path::new(p).is_absolute() => Err(CreateError::Office(format!(

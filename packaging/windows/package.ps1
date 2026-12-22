@@ -30,7 +30,7 @@ param(
   [switch] $BuildOnly
 )
 $ErrorActionPreference = 'Stop'
-if ($BuildOnly -and -not $Nightly) { throw '-BuildOnly is only for secret-free nightly compilation' }
+if ($Nightly -or $BuildOnly) { throw 'Brother Pdfly has no nightly channel' }
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 if ($BuiltWithoutCraftFonts -and -not $SkipBuild) {
@@ -72,11 +72,6 @@ if (-not $env:PDFCRAFT_BUILD_DATE) { $env:PDFCRAFT_BUILD_DATE = (Get-Date).ToUni
 
 Write-Output "Brother Pdfly $Version for Windows $Arch ($Target)"
 
-# A nightly build is a separate channel: it delegates to nightly.ps1 before any stable packaging.
-if ($Nightly) {
-  & (Join-Path $PSScriptRoot 'nightly.ps1') -Arch $Arch -Version $Version -Target $Target -TargetDir $TargetDir -Dist $Dist -SkipBuild:$SkipBuild -BuildOnly:$BuildOnly
-  return
-}
 
 if (-not $SkipBuild) {
   $env:PDFCRAFT_BUILD_CHANNEL = 'stable'

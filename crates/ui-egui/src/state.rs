@@ -167,7 +167,7 @@ pub struct PageClip {
     /// Create ▸ Clipboard treats a page-copy marker on the system clipboard as the page copy
     /// rather than newer text.
     pub(crate) clipboard_marker: String,
-    /// Newer text or image copied inside PdfCraft since these pages were copied.
+    /// Newer text or image copied inside Brother Pdfly since these pages were copied.
     pub(crate) superseded_by_clip: Option<crate::create_ui::Clip>,
 }
 

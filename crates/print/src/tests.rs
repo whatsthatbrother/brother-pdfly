@@ -736,7 +736,7 @@ fn printer_options_come_from_the_ppd() {
 }
 
 /// A driver option's current choice is read from `lpoptions`, and a job passes `lp` only the
-/// driver options that are well-formed PPD keywords, never the ones PdfCraft sets itself.
+/// driver options that are well-formed PPD keywords, never the ones Brother Pdfly sets itself.
 #[test]
 fn printer_option_defaults_and_job_arguments() {
     let current =

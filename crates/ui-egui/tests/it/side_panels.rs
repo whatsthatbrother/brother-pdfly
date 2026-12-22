@@ -1,4 +1,4 @@
-//! Side panels: the Tools panel, the rail and the open side panel.
+//! Side panels: the Tools panel and the open side panel.
 
 use crate::support::AppHarness as _;
 use egui::accesskit::Role;
@@ -35,11 +35,6 @@ fn harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, P
     harness_sized(egui::vec2(WIDTH, 900.0), setup)
 }
 
-/// The rail's Bookmarks button.
-fn rail(h: &Harness<'static, PdfCraftApp>) -> egui::Rect {
-    h.get_by_role_and_label(Role::Button, "Bookmarks").rect()
-}
-
 fn side(h: &Harness<'static, PdfCraftApp>) -> egui::Rect {
     h.get_by_label(NO_BOOKMARKS).rect()
 }
@@ -65,14 +60,12 @@ fn read_mode_shows_the_side_panel_without_tools() {
     h.set_option("mode", "read").unwrap();
     h.run_steps(4);
     assert!(h.query_by_label("Expand all tools").is_none());
-    assert!(side(&h).right() < rail(&h).left() && side(&h).left() > WIDTH / 2.0);
-    // The rail closes and opens it there too.
-    h.get_by_role_and_label(Role::Button, "Bookmarks").click();
-    h.run_steps(4);
+    assert!(side(&h).left() > WIDTH / 2.0);
+    // The status bar's switch closes and opens it there too.
+    crate::support::click_side_switch(&mut h);
     assert!(h.query_by_label(NO_BOOKMARKS).is_none());
-    h.get_by_role_and_label(Role::Button, "Bookmarks").click();
-    h.run_steps(4);
-    assert!(side(&h).right() < rail(&h).left());
+    crate::support::click_side_switch(&mut h);
+    assert!(side(&h).left() > WIDTH / 2.0);
 }
 
 #[test]
@@ -284,4 +277,51 @@ fn a_planned_tool_groups_banner_names_the_coming_soon_chip() {
     let banner = h.get_by_label_contains("Items marked Coming soon are not available yet.");
     let label = banner.accesskit_node().label().unwrap_or_default();
     assert_eq!(label, "Items marked Coming soon are not available yet.", "no Ready marker and no milestone wording");
+}
+
+/// More opens a panel without a tab, and the tabs take it away again.
+#[test]
+fn the_side_panel_has_three_tabs_and_a_menu_of_the_others() {
+    let mut h = harness(|_| {});
+    let open = |h: &Harness<'static, PdfCraftApp>| pdfcraft_ui_egui::side_panels::state(h.state())["side_panel"].clone();
+    for name in ["Pages", "Layers", "Attachments", "Comments", "Properties", "Pages"] {
+        crate::support::open_side_panel(&mut h, name);
+        assert_eq!(open(&h), name);
+    }
+}
+
+/// Each saved document comes back to the width its side panel had.
+#[test]
+fn the_side_panel_keeps_its_width_per_document() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let paths = ["a.pdf", "b.pdf"].map(|name| folder.path().join(name));
+    let mut h = harness(|_| {});
+    h.run_steps(2);
+    let blank = h.state_mut().session.create_blank(200.0, 300.0, 1).expect("a blank page");
+    for path in &paths {
+        std::fs::write(path, blank.as_ref()).expect("written");
+        let name = path.file_name().and_then(|n| n.to_str()).expect("a name").to_owned();
+        let path = path.to_string_lossy().into_owned();
+        h.state_mut().open_bytes(&egui::Context::default(), &name, Some(path), blank.as_ref().clone()).expect("opens");
+    }
+    let last = h.state().views.len() - 1;
+    let at = |h: &mut Harness<'static, PdfCraftApp>, tab: usize, width: Option<f32>| {
+        h.state_mut().active = Some(tab);
+        h.run_steps(3);
+        if h.query_by_label("More panels").is_none() {
+            h.state_mut().run_command(&egui::Context::default(), "view.side_panel");
+            h.run_steps(3);
+        }
+        if let Some(width) = width {
+            let action = serde_json::json!({ "action": { "ResizeColumn": { "panel": "comments", "width": width } } });
+            let done = pdfcraft_ui_egui::side_panels::dock_method(h.state_mut(), "ui.dock.apply", &action);
+            assert!(matches!(done, Some(Ok(_))), "{done:?}");
+            h.run_steps(3);
+        }
+        WIDTH - crate::support::side_tab(h, "Comments").rect().left()
+    };
+    let (first, second) = (at(&mut h, last - 1, Some(420.0)), at(&mut h, last, Some(320.0)));
+    assert!(first > second + 50.0, "{first} and {second}");
+    assert!((at(&mut h, last - 1, None) - first).abs() < 2.0, "the first document's panel is as wide as it was left");
+    assert!((at(&mut h, last, None) - second).abs() < 2.0);
 }

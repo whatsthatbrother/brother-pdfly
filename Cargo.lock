@@ -4305,7 +4305,6 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.7.1"
-source = "git+https://github.com/storytold/craft-libs?rev=3d597d241e1480be136940bfa5b5ec39f19d73ee#3d597d241e1480be136940bfa5b5ec39f19d73ee"
 dependencies = [
  "bytemuck",
  "hayro-interpret",
@@ -10865,7 +10864,6 @@ dependencies = [
  "pdfcraft-brand",
  "rfd",
  "sha2 0.11.1",
- "sys-locale",
 ]
 
 [[package]]

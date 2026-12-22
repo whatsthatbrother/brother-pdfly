@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, channel};
 use egui::{Align, Color32, CornerRadius, FontFamily, FontId, Layout, Margin, RichText, Sense, Stroke, StrokeKind, Vec2, vec2};
 
 use crate::install::{self, App, Event, Plan, Scope};
-use crate::text::{Lang, Words};
+use crate::text::{WORDS, Words};
 
 const PAPER: Color32 = Color32::from_rgb(0xfa, 0xf9, 0xf6);
 const SURFACE: Color32 = Color32::WHITE;
@@ -46,7 +46,6 @@ enum AppState {
 }
 
 pub struct Setup {
-    lang: Lang,
     step: Step,
     apps: Vec<App>,
     chosen: Vec<bool>,
@@ -72,7 +71,6 @@ impl Setup {
         let apps = install::apps();
         let chosen = apps.iter().map(|a| a.package.is_some()).collect();
         Self {
-            lang: Lang::of_system(),
             step: Step::Choose,
             apps,
             chosen,
@@ -92,7 +90,7 @@ impl Setup {
     }
 
     fn words(&self) -> &'static Words {
-        Words::of(self.lang)
+        &WORDS
     }
 
     fn chosen_apps(&self) -> Vec<usize> {
@@ -278,24 +276,15 @@ impl Setup {
         bar.add_space(4.0);
         bar.label(RichText::new(w.window).font(semibold(13.5)));
         bar.with_layout(Layout::right_to_left(Align::Center), |bar| {
-            let close_label = if self.lang == Lang::Sq { "Mbyll" } else { "Close" };
+            let close_label = "Close";
             if glyph_button(bar, Glyph::Close, close_label).clicked() && self.step != Step::Installing {
                 bar.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            let min_label = if self.lang == Lang::Sq { "Minimizo" } else { "Minimize" };
+            let min_label = "Minimize";
             if glyph_button(bar, Glyph::Minimize, min_label).clicked() {
                 bar.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
             bar.add_space(6.0);
-            // The language: EN, SQ.
-            for (lang, code) in [(Lang::Sq, "SQ"), (Lang::En, "EN")] {
-                let on = self.lang == lang;
-                let b = egui::Button::selectable(on, RichText::new(code).font(semibold(11.0)).color(if on { INK } else { MUTED }));
-                if bar.add(b).clicked() {
-                    self.lang = lang;
-                }
-            }
-            bar.add_space(10.0);
             if self.preview {
                 bar.label(RichText::new(w.preview).font(medium(12.0)).color(ORANGE_DEEP));
             } else {
@@ -380,7 +369,7 @@ impl Setup {
         let checked = ready && self.chosen[i];
         let sense = if ready { Sense::click() } else { Sense::hover() };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), sense);
-        let label = format!("{} — {}", app.name, if self.lang == Lang::Sq { app.sq } else { app.en });
+        let label = format!("{} — {}", app.name, app.blurb);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ready, checked, &label));
         if response.clicked() {
             self.chosen[i] = !self.chosen[i];
@@ -431,7 +420,7 @@ impl Setup {
             p.rect_filled(r, CornerRadius::same(255), tag_fill);
             p.galley(r.min + vec2(7.0, 2.0), g, tag_ink);
         }
-        let blurb = if self.lang == Lang::Sq { app.sq } else { app.en };
+        let blurb = app.blurb;
         p.text(egui::pos2(x, cy + 3.0), egui::Align2::LEFT_TOP, blurb, regular(12.5), MUTED);
         if let Some(bytes) = app.package.as_ref().and_then(install::Package::bytes) {
             p.text(egui::pos2(rect.right() - 16.0, cy), egui::Align2::RIGHT_CENTER, megabytes(bytes), medium(12.0), FAINT);
@@ -528,14 +517,9 @@ impl Setup {
                     ui.label(RichText::new(trust).font(semibold(12.0)).color(GREEN));
                 });
                 ui.label(
-                    RichText::new(format!(
-                        "{} {} · x64 · {}",
-                        if self.lang == Lang::Sq { "Krijuar nga" } else { "Created by" },
-                        pdfcraft_brand::AUTHOR,
-                        install::VERSION
-                    ))
-                    .font(medium(11.5))
-                    .color(FAINT),
+                    RichText::new(format!("{} {} · x64 · {}", "Created by", pdfcraft_brand::AUTHOR, install::VERSION))
+                        .font(medium(11.5))
+                        .color(FAINT),
                 );
             },
         );
@@ -833,17 +817,13 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-    fn setup(lang: Lang) -> Harness<'static, Setup> {
-        Harness::builder().with_size(vec2(920.0, 640.0)).build_eframe(move |cc| {
-            let mut s = Setup::new(&cc.egui_ctx, true);
-            s.lang = lang;
-            s
-        })
+    fn setup() -> Harness<'static, Setup> {
+        Harness::builder().with_size(vec2(920.0, 640.0)).build_eframe(|cc| Setup::new(&cc.egui_ctx, true))
     }
 
     #[test]
     fn apps_that_are_not_out_cannot_be_chosen() {
-        let mut h = setup(Lang::En);
+        let mut h = setup();
         h.run();
         let soon = h.get_by_label_contains("Brother Slidely");
         assert!(soon.accesskit_node().is_disabled(), "an app without a package is listed but cannot be ticked");
@@ -854,43 +834,27 @@ mod tests {
         assert!(h.get_by_label("Install 0 apps").accesskit_node().is_disabled(), "with nothing chosen there is nothing to install");
     }
 
-    #[test]
-    fn every_word_on_the_first_screen_follows_the_language() {
-        let mut h = setup(Lang::Sq);
-        h.run();
-        h.get_by_label("Zgjidh zyrën");
-        h.get_by_label("Instalo 1 aplikacion");
-        h.get_by_label("EN").click();
-        h.run();
-        h.get_by_label("Choose your");
-        h.get_by_label("Install 1 app");
-        assert!(h.query_by_label("Zgjidh zyrën").is_none());
-    }
-
     /// Writes the three screens to `WORKLY_SETUP_SHOTS` (a folder): `cargo test -p workly-setup -- --ignored shots`.
     #[test]
     #[ignore = "writes screenshots for the docs"]
     fn shots() {
         let dir = std::path::PathBuf::from(std::env::var_os("WORKLY_SETUP_SHOTS").expect("WORKLY_SETUP_SHOTS"));
-        for lang in [Lang::En, Lang::Sq] {
-            let mut h = setup(lang);
-            h.run();
-            let tag = if lang == Lang::Sq { "sq" } else { "en" };
-            let save = |h: &mut Harness<'static, Setup>, name: &str| {
-                let image = h.render().expect("render");
-                image.save(dir.join(format!("setup-{name}-{tag}.png"))).expect("save");
-            };
-            save(&mut h, "1-choose");
-            let ctx = h.ctx.clone();
-            h.state_mut().start(&ctx);
-            for _ in 0..3 {
-                h.step();
-            }
-            save(&mut h, "2-installing");
-            h.state_mut().step = Step::Done;
-            h.state_mut().run.iter_mut().for_each(|(_, s)| *s = AppState::Installed(None));
-            h.run();
-            save(&mut h, "3-done");
+        let mut h = setup();
+        h.run();
+        let save = |h: &mut Harness<'static, Setup>, name: &str| {
+            let image = h.render().expect("render");
+            image.save(dir.join(format!("setup-{name}.png"))).expect("save");
+        };
+        save(&mut h, "1-choose");
+        let ctx = h.ctx.clone();
+        h.state_mut().start(&ctx);
+        for _ in 0..3 {
+            h.step();
         }
+        save(&mut h, "2-installing");
+        h.state_mut().step = Step::Done;
+        h.state_mut().run.iter_mut().for_each(|(_, s)| *s = AppState::Installed(None));
+        h.run();
+        save(&mut h, "3-done");
     }
 }

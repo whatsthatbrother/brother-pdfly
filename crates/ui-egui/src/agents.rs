@@ -1,14 +1,14 @@
-//! Agents in the open window: while the person lets agents use PdfCraft, the window serves its
-//! control channel to agents on loopback. Without the suite's `AI-MCP` flag that is PdfCraft's own
+//! Agents in the open window: while the person lets agents use Brother Pdfly, the window serves its
+//! control channel to agents on loopback. Without the suite's `AI-MCP` flag that is Brother Pdfly's own
 //! consent in Preferences › AI Integrations ([`AgentPrefs::connect_agents`]); with the flag, the
 //! ArtCraft Launcher's *Settings › AI agents* switch.
 //!
 //! The switch, the control server, its token and the connection file `brother-pdfly-cli mcp` finds the
 //! window by are the framework's (`craft::automation::agents::AgentSwitch` and `AgentLink`).
-//! PdfCraft supplies its agent settings (`agents.json`, [`crate::agent_settings`]), answers the
+//! Brother Pdfly supplies its agent settings (`agents.json`, [`crate::agent_settings`]), answers the
 //! requests with its own control methods ([`crate::control`]) and holds every file they open or
 //! save to the agent folders ([`crate::agent_scope`]): those set in Preferences › AI Integrations,
-//! or `Documents/ArtCraft/Agents/PdfCraft` for an empty one. Without a folder of a kind, that kind
+//! or `Documents/ArtCraft/Agents/Brother Pdfly` for an empty one. Without a folder of a kind, that kind
 //! of access is refused.
 
 use std::path::{Path, PathBuf};
@@ -24,9 +24,9 @@ use crate::agent_scope::{self, Guard};
 
 pub use crate::agent_settings::{AgentPrefs, CONNECT_AGENTS, SETTINGS_FILE, read_prefs, read_settings};
 
-/// The id the ArtCraft Launcher's app list names PdfCraft by (its catalog id).
+/// The id the ArtCraft Launcher's app list names Brother Pdfly by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = pdfcraft_brand::SLUG;
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/PdfCraft`).
+/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/Brother Pdfly`).
 pub const APP_NAME: &str = pdfcraft_brand::NAME;
 /// The id of the Preferences page of the agent settings, and the key they sit under in its draft.
 pub const PAGE: &str = "integrations";
@@ -68,7 +68,7 @@ pub struct Agents {
     launch: AgentLinkStatus,
     switch: AgentSwitch,
     settings: AgentSettings,
-    /// PdfCraft's own consent, which decides without the `AI-MCP` flag ([`AgentPrefs::connect_agents`]).
+    /// Brother Pdfly's own consent, which decides without the `AI-MCP` flag ([`AgentPrefs::connect_agents`]).
     connect_agents: bool,
     save: SaveFn,
     guard_for: GuardFn,
@@ -125,19 +125,19 @@ impl Agents {
     }
 
     /// Whether agents may use the open window now: with the suite's `AI-MCP` flag the launcher's
-    /// switch, without it PdfCraft's own consent ([`AgentPrefs::connect_agents`]).
+    /// switch, without it Brother Pdfly's own consent ([`AgentPrefs::connect_agents`]).
     pub fn allowed(&self) -> bool {
         self.switch.allows(self.connect_agents)
     }
 
-    /// The saved agent settings with PdfCraft's own consent.
+    /// The saved agent settings with Brother Pdfly's own consent.
     pub fn prefs(&self) -> AgentPrefs {
         AgentPrefs { settings: self.settings.clone(), connect_agents: self.connect_agents }
     }
 }
 
 impl PdfCraftApp {
-    /// Lets agents into this window while the person lets them use PdfCraft ([`crate::agents`]):
+    /// Lets agents into this window while the person lets them use Brother Pdfly ([`crate::agents`]):
     /// their requests, the input they queue and the files the window opens
     /// and saves for them stay inside the agent folders.
     pub fn with_agents(&mut self, agents: Agents) {
@@ -267,7 +267,7 @@ mod tests {
 
     use super::*;
 
-    /// An app whose agent settings live in `dir`, PdfCraft's own consent off, without the flag.
+    /// An app whose agent settings live in `dir`, Brother Pdfly's own consent off, without the flag.
     fn app(dir: &Path) -> PdfCraftApp {
         let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "test" }).build();
         let services = crate::AppServices::new(

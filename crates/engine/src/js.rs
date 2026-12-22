@@ -1209,7 +1209,7 @@ impl Session {
         let doc = self.get(id).ok_or(EditError::NoDocument)?;
         let cos = doc.editor.as_ref().map(|e| e.cos.clone()).ok_or_else(|| EditError::ReadOnly(doc.read_only_reason.clone().unwrap_or_default()))?;
         validate_script_target(target, target_id, &doc.form)?;
-        // A button PdfCraft generated from an XFA template runs its XFA click script, its
+        // A button Brother Pdfly generated from an XFA template runs its XFA click script, its
         // message boxes taking `answers` (then their buttons' safe default: nobody is asked).
         if event_name.is_none_or(|n| n == "Mouse Up")
             && let Some(som) = xfa_click_som(doc, &cos, target, target_id)
@@ -1761,7 +1761,7 @@ mod caption_tests {
     }
 }
 
-/// The SOM path of the XFA click script button `target` runs, when it is a push button PdfCraft
+/// The SOM path of the XFA click script button `target` runs, when it is a push button Brother Pdfly
 /// generated from a laid-out XFA form's template.
 fn xfa_click_som(doc: &crate::Document, cos: &pdfcraft_cos::Document, target: Option<&str>, target_id: Option<u64>) -> Option<String> {
     let t = target?;

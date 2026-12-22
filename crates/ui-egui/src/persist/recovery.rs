@@ -26,8 +26,8 @@ use crate::PdfCraftApp;
 pub const AUTOSAVE_SECS: f64 = 60.0;
 
 /// The folder an earlier Brother Pdfly kept its recovery entries in (the portable data folder's
-/// `Recovery`, else `~/Library/Application Support/PdfCraft/Recovery` on macOS,
-/// `%LOCALAPPDATA%\PdfCraft\Recovery` on Windows, `$XDG_DATA_HOME/pdfcraft/recovery` elsewhere).
+/// `Recovery`, else `~/Library/Application Support/Brother Pdfly/Recovery` on macOS,
+/// `%LOCALAPPDATA%\Brother Pdfly\Recovery` on Windows, `$XDG_DATA_HOME/pdfcraft/recovery` elsewhere).
 /// What a crash left there is adopted into the current folder.
 pub fn default_dir() -> Option<PathBuf> {
     if let Some(root) = crate::settings::nightly_profile_root() {
@@ -64,7 +64,7 @@ pub(crate) fn prepare_platform_recovery_dir() -> Option<PathBuf> {
 
 /// The OCR Verify screen's per-language user dictionary folder, next to the recovery store:
 /// the portable data folder's `Dictionary` in portable mode, otherwise
-/// `…/PdfCraft/Dictionary` in the platform's per-user data folder. `None` where files are not
+/// `…/Brother Pdfly/Dictionary` in the platform's per-user data folder. `None` where files are not
 /// kept (the web build).
 pub fn default_dictionary_dir() -> Option<PathBuf> {
     if let Some(root) = crate::settings::nightly_profile_root() {

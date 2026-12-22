@@ -67,7 +67,7 @@ fn an_argument_that_is_not_utf8_is_skipped_not_a_crash() {
 
 /// A `--control` name that isn't UTF-8 stops the launch with an error, as a control channel that
 /// can't be published does: starting without it would leave a script waiting for a file that never
-/// comes, and the PDF could be handed to a PdfCraft that is already running.
+/// comes, and the PDF could be handed to a Brother Pdfly that is already running.
 #[test]
 fn a_control_file_name_that_is_not_utf8_stops_the_launch() {
     use std::ffi::{OsStr, OsString};

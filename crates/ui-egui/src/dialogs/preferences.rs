@@ -69,7 +69,7 @@ impl AgentsPart {
         self.draft.set(crate::agents::PAGE, &crate::agents::prefs_json(&self.saved));
     }
 
-    /// The draft key of PdfCraft's own consent.
+    /// The draft key of Brother Pdfly's own consent.
     fn connect_key() -> String {
         format!("{}.{}", crate::agents::PAGE, crate::agents::CONNECT_AGENTS)
     }
@@ -95,7 +95,7 @@ impl AgentsPart {
 
     /// The page: the framework's Agents page over the draft. With the suite's `AI-MCP` flag the
     /// ArtCraft Launcher's switch decides and the page has none of its own; without it, *Let AI
-    /// agents use this window* is PdfCraft's own consent
+    /// agents use this window* is Brother Pdfly's own consent
     /// ([`crate::agents::AgentPrefs::connect_agents`], off by default, as in PhotoCraft) above
     /// Allow Agent Control and Control Port, then the agent folders and the closed-app choice
     /// ([`Self::folder_rows`]). A tick an agent's input or a `--control` run sends is
@@ -128,7 +128,7 @@ impl AgentsPart {
     }
 
     /// The agent folders and the closed-app choice, which the framework's page shows only with the
-    /// suite's `AI-MCP` flag: without it PdfCraft's own consent lets agents into the window, and
+    /// suite's `AI-MCP` flag: without it Brother Pdfly's own consent lets agents into the window, and
     /// they use the same folders. Returns whether the draft changed.
     fn folder_rows(&mut self, ui: &mut Ui) -> bool {
         use craft::control::agents::WhenAppClosed;
@@ -559,7 +559,7 @@ fn side_table<'a>() -> Table<'a, bool> {
 /// Where the view controls (page number, page stepping, zoom, page display) sit: in the rail, or in a bar above the
 /// document.
 fn controls_table<'a>() -> Table<'a, bool> {
-    vec![(false, "rail", tl!("In the rail")), (true, "top", tl!("In a bar at the top"))]
+    vec![(false, "rail", tl!("In the status bar")), (true, "top", tl!("In a bar at the top"))]
 }
 
 fn animation_table<'a>() -> Table<'a, MotionChoice> {
@@ -785,7 +785,7 @@ impl PreferencesModel for Prefs<'_> {
             return false;
         }
         let before = self.selection.clone();
-        // PdfCraft keeps its own appearance and no favourite themes (L-224).
+        // Brother Pdfly keeps its own appearance and no favourite themes (L-224).
         let suite = self.app.suite_view();
         let system_dark = craft::ui::runtime::env::system_appearance(self.ctx).appearance.mode == Some(craft::theme::Mode::Dark);
         AppearancePage::new(&suite, Bind::bound(&mut *self.selection))

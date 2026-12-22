@@ -32,7 +32,7 @@ pub(super) fn save(window: &winit::window::Window, storage: &mut dyn eframe::Sto
 
 pub(super) fn restore(window: &winit::window::Window, storage: Option<&dyn eframe::Storage>, zoom: f32) {
     // Presentation belongs to the document session. An OS fullscreen flag restored
-    // by eframe while PdfCraft is showing Home otherwise leaves Home without captions.
+    // by eframe while Brother Pdfly is showing Home otherwise leaves Home without captions.
     if window.fullscreen().is_some() {
         window.set_fullscreen(None);
     }

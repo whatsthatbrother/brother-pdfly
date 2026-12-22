@@ -214,6 +214,14 @@ impl PdfCraftApp {
         }
     }
 
+    /// Opens the side panel the first time this version runs: its tabs replaced a column of icons, so somebody who
+    /// had it collapsed sees where the panels went. Whoever closes it keeps it closed.
+    pub fn show_side_tabs_once(&mut self) {
+        if !std::mem::replace(&mut self.side_tabs_shown, true) {
+            self.choose_right_panel(Some(self.last_right));
+        }
+    }
+
     /// F4: closes the side panel, or reopens the one open last.
     pub(crate) fn toggle_side_panel(&mut self) {
         self.choose_right_panel(if self.right().is_some() { None } else { Some(self.last_right) });

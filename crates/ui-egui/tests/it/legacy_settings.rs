@@ -16,7 +16,7 @@ fn an_app_ron_from_the_last_release_imports_every_family_once() {
     for dir in [&first, &second, &config] {
         std::fs::create_dir_all(dir).unwrap();
     }
-    // The nearer folder holds only a PrintCraft entry; the stale one a PdfCraft entry that must not win.
+    // The nearer folder holds only a PrintCraft entry; the stale one a Brother Pdfly entry that must not win.
     let printcraft = serde_json::json!({
         "author": "Printer",
         "side_panels": {"version": 1, "tools_side":"right", "rail_side":"left", "tools_open":true},

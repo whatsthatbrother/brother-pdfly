@@ -861,7 +861,7 @@ fn form_text_the_standard_fonts_cannot_draw_is_reported() {
     assert!(!render_into(&mut doc).unwrap().warnings.iter().any(|w| w.contains("standard fonts")));
 }
 
-/// Thai in a dynamic form's own text is drawn from the Thai face, as PdfCraft's other text is:
+/// Thai in a dynamic form's own text is drawn from the Thai face, as Brother Pdfly's other text is:
 /// Type 3 glyphs with a ToUnicode map beside the standard font, with no `?` and no warning. A
 /// Thai sentence longer than its box breaks between letters, never before a vowel or tone mark.
 /// A build without a Thai face reports the text, as any text the standard fonts can't draw.
@@ -1158,7 +1158,7 @@ fn screen_only_and_print_only_objects_are_written_with_flags_and_layers() {
     let (tpl, _) = parse(&xdp).unwrap();
     rerender(&mut doc, &tpl).unwrap();
     check(&doc);
-    // Stripping the XFA keeps the layers the pages use, without PdfCraft's key.
+    // Stripping the XFA keeps the layers the pages use, without Brother Pdfly's key.
     strip(&mut doc).unwrap();
     let catalog = doc.get(doc.root().unwrap());
     let props = doc.resolve(catalog.as_dict().unwrap().get(b"OCProperties").unwrap()).as_dict().unwrap().clone();

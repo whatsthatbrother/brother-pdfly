@@ -1,4 +1,4 @@
-//! The interface fonts: PdfCraft's own faces and the craft-fonts input, handed to the framework's
+//! The interface fonts: Brother Pdfly's own faces and the craft-fonts input, handed to the framework's
 //! font stack, which orders the scripts, installs the faces and loads installed system fonts on
 //! demand.
 

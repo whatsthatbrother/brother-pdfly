@@ -1,4 +1,4 @@
-//! Window composition: the shell's title bar, mode bar, view rail, dock and page area.
+//! Window composition: the shell's title bar, menus, modes, dock, page area and status bar.
 
 use craft::behavior::{Cursor, CursorIcon, CursorPriority, IconId};
 use craft::keymap::CommandRef;
@@ -25,7 +25,7 @@ pub(crate) mod view_rail;
 
 pub(crate) const HOME_ICON: &str = "home";
 
-/// Compose the window: title bar, mode bar, view rail and the dock, whose document panel holds the
+/// Compose the window: title bar, menus, modes, status bar and the dock, whose document panel holds the
 /// pages.
 ///
 /// The shell carries out every screen-mode change; the mode it ends the pass with goes back to the
@@ -36,7 +36,6 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let hidden = app.hidden_interface();
     let modes_visible = !hidden.mode_bar(app.native_menu.is_some());
     let window_ui = !hidden.window_ui;
-    let fallback_rail = window_ui && !app.rail_controls_top && side_panels::rail_anchor(app).is_none();
     // The view controls in a bar above the document (#5240): the bar is its own row, so it never covers the page.
     let controls_bar = window_ui && app.rail_controls_top && app.active_ids().is_some() && !app.full_screen_document();
     let out = AppShell::new(WindowKey::main())
@@ -59,16 +58,6 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     ui.horizontal(|ui| view_rail::show_top(app, ui));
                 });
             },
-        )
-        .start(
-            Slot::new("view-rail-start").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::Start),
-            |_| None,
-            |ui, _, app: &mut PdfCraftApp| view_rail::show(app, ui),
-        )
-        .end(
-            Slot::new("view-rail").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::End),
-            |_| None,
-            |ui, _, app: &mut PdfCraftApp| view_rail::show(app, ui),
         )
         .status(window_ui, |_| None, |ui, _, app: &mut PdfCraftApp| status_bar(app, ui))
         .body(|ui, _, app: &mut PdfCraftApp| window_body(app, ui))
@@ -163,32 +152,26 @@ fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The status bar: the app's name at the start; the page, the zoom and the text-recognition language at the end.
+/// The status bar: the app's name and the text-recognition language at the start; the view controls (page, zoom,
+/// display) and the side panel's switch at the end.
 fn status_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
-    let readout = app.active_ids().and_then(|(index, id)| {
-        let pages = app.session.get(id)?.info.pages.len();
-        let view = app.views.get(index)?;
-        let shown = if view.current() < pages { view.current() + 1 } else { pages };
-        Some((shown, pages, (view.zoom() * 100.0).round()))
-    });
     let ocr = format!("{}: {}", tl!("Text recognition"), app.ocr_draft.language.to_uppercase());
+    let start = |ui: &mut egui::Ui| {
+        Text::new(format!("{} · {}", pdfcraft_brand::NAME, pdfcraft_brand::SUITE)).role(TypeRole::Caption).show(ui);
+        Text::new("·").role(TypeRole::Caption).show(ui);
+        Text::new(ocr.clone()).role(TypeRole::Caption).show(ui);
+    };
+    let document = app.active_ids().is_some();
     Bar::new(tl!("Status"), BarKind::Status)
-        .compact()
         .trailing(|ui, _| {
-            if let Some((shown, pages, zoom)) = readout {
-                Text::new(format!("{} {shown} / {pages}", tl!("Page"))).role(TypeRole::Caption).show(ui);
-                Text::new("·").role(TypeRole::Caption).show(ui);
-                Text::new(format!("{}: {zoom}%", tl!("Zoom"))).role(TypeRole::Caption).show(ui);
-                Text::new("·").role(TypeRole::Caption).show(ui);
+            if document {
+                view_rail::show(app, ui);
             }
-            Text::new(ocr.clone()).role(TypeRole::Caption).show(ui);
         })
-        .show(ui, |ui, _| {
-            Text::new(format!("{} · {}", pdfcraft_brand::NAME, pdfcraft_brand::SUITE)).role(TypeRole::Caption).show(ui);
-        });
+        .show(ui, |ui, _| start(ui));
 }
 
-/// What the rail shows under the page box: the page count, or, when the current page's label is
+/// What shows after the page box: the page count, or, when the current page's label is
 /// not its physical number (front matter numbered i, ii, …), its position as "3/180" (#2834).
 fn page_position(current: usize, count: usize, label: &str) -> String {
     let number = current.saturating_add(1).to_string();

@@ -19,6 +19,7 @@ use craft::window::system::NoWindows;
 use egui::FontId;
 use egui::epaint::text::{Fonts, TextOptions};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
 use pdfcraft_ui_egui::{AppServices, PdfCraftApp, RightPanel, i18n};
 use std::path::PathBuf;
 
@@ -421,4 +422,47 @@ impl AppHarness for Harness<'_, PdfCraftApp> {
         let ctx = self.ctx.clone();
         self.state_mut().start_signing(&ctx, page, rect, field, certify);
     }
+}
+
+/// Opens the side panel titled `name` with the pointer: the status bar's switch when no side panel is open, then the
+/// panel's tab, or its row in More for a panel without one.
+pub fn open_side_panel(h: &mut Harness<'static, PdfCraftApp>, name: &str) {
+    use egui::accesskit::Role;
+    if h.query_by_role_and_label(Role::Button, "More panels").is_none() {
+        click_side_switch(h);
+    }
+    if matches!(name, "Comments" | "Pages" | "Layers") {
+        side_tab(h, name).click();
+        h.run_steps(4);
+        return;
+    }
+    h.get_by_role_and_label(Role::Button, "More panels").click();
+    h.run_steps(3);
+    h.query_all_by(|n| matches!(n.role(), Role::MenuItem | Role::MenuItemRadio | Role::MenuItemCheckBox) && n.label().as_deref() == Some(name))
+        .last()
+        .unwrap_or_else(|| panic!("{name} in More"))
+        .click();
+    h.run_steps(4);
+}
+
+/// The side panel's tab `name`: the mode strip has a Comments tab too, further to the start of the window.
+pub fn side_tab<'a>(h: &'a Harness<'static, PdfCraftApp>, name: &'a str) -> egui_kittest::Node<'a> {
+    let more = h.get_by_label("More panels").rect();
+    h.query_all_by_role_and_label(egui::accesskit::Role::Tab, name)
+        .find(|n| (n.rect().center().y - more.center().y).abs() < 12.0)
+        .unwrap_or_else(|| panic!("the side panel's {name} tab"))
+}
+
+/// Clicks the status bar's switch, which opens the side panel and closes it.
+pub fn click_side_switch(h: &mut Harness<'static, PdfCraftApp>) {
+    h.get_by_label("Show or hide the side panel").click();
+    h.run_steps(4);
+}
+
+/// Picks `row` in the status bar's Page display menu.
+pub fn pick_page_display(h: &mut Harness<'static, PdfCraftApp>, row: &str) {
+    h.get_by_label("Page display").click();
+    h.run_steps(3);
+    h.get_by_label(row).click();
+    h.run_steps(4);
 }

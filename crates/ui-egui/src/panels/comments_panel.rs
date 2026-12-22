@@ -435,8 +435,8 @@ pub(crate) fn header(
 ) -> Option<&'static str> {
     let (list, _) = threads(doc, prefs);
     let env = Env::of(ui);
-    // The dock supplies the small Close button immediately after these three actions.
-    let action_width = 4.0 * env.tokens.size.control.sm + 3.0 * env.tokens.space.gap.item;
+    // The three actions stand at the end of the line.
+    let action_width = 3.0 * env.tokens.size.control.sm + 2.0 * env.tokens.space.gap.item;
     let room = ui.available_width();
     if room.is_finite() && !ui.is_sizing_pass() && room > action_width {
         ui.add_space(room - action_width);

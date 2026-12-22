@@ -1,6 +1,6 @@
 //! The interface fonts with and without the optional craft-fonts build input (`CRAFT_FONTS_DIR`).
 //! Installed-face search and its order are the framework's `OnDemandFonts`; these tests guard
-//! PdfCraft's own catalogs against its `UiFonts` input.
+//! Brother Pdfly's own catalogs against its `UiFonts` input.
 
 use egui::epaint::text::{FontDefinitions, Fonts, TextOptions};
 use egui::{Color32, FontFamily, FontId};
@@ -13,7 +13,7 @@ const ARABIC: &str = "واحد اثنين";
 const TELUGU: &str = "తెలుగు ఫైల్";
 const DEVANAGARI: &str = "हिंदी पाठ सम्पादन";
 
-/// The embedded craft-i18n catalogs `code` reads (the shared one and PdfCraft's), one text; empty
+/// The embedded craft-i18n catalogs `code` reads (the shared one and Brother Pdfly's), one text; empty
 /// in a build without them.
 fn catalog(code: &str) -> String {
     Lang::from_code(code).map(|l| l.catalog_texts().collect::<Vec<_>>().join("\n")).unwrap_or_default()

@@ -55,7 +55,7 @@ impl PdfCraftApp {
         options.wheel_line = self.scroll_speed.wheel_line();
         options.key_line = self.scroll_speed.key_line();
         options.invert_middle = self.invert_middle_drag;
-        // PdfCraft's Hand stops at release; it does not coast after a drag.
+        // Brother Pdfly's Hand stops at release; it does not coast after a drag.
         options.flick_panning = false;
         // Linux latches a middle-click auto-scroll; the other platforms drag the view.
         if cfg!(target_os = "linux") {
@@ -259,8 +259,13 @@ impl PdfCraftApp {
             javascript: Some(self.session.javascript()),
         };
         // PLAN: assumed app fields `dock`, `rail_side`, `recent_view`, `recent_sort` (chrome-w13, chrome-w16)
-        let dock =
-            settings::Dock { dock: json_text(&*self.dock), rail_side: name_of(&self.rail_side), rail_controls_top: Some(self.rail_controls_top) };
+        let dock = settings::Dock {
+            dock: json_text(&*self.dock),
+            rail_side: name_of(&self.rail_side),
+            rail_controls_top: Some(self.rail_controls_top),
+            side_tabs_shown: Some(self.side_tabs_shown),
+            side_widths: json_text(&self.side_widths),
+        };
         let recent = settings::Recent {
             recent: json_text(&self.recent.iter().take(self.recent_limit).collect::<Vec<_>>()),
             recent_limit: u32::try_from(self.recent_limit).ok(),
@@ -311,6 +316,12 @@ impl PdfCraftApp {
         }
         if let Some(top) = s.rail_controls_top {
             self.rail_controls_top = top;
+        }
+        if let Some(shown) = s.side_tabs_shown {
+            self.side_tabs_shown = shown;
+        }
+        if let Some(widths) = parsed(&s.side_widths).and_then(|v| serde_json::from_value(v).ok()) {
+            self.side_widths = widths;
         }
     }
 

@@ -1,5 +1,5 @@
-//! The view rail: the end slot's column of view controls (dock side, page display, rotation, fit, zoom, page
-//! stepping, history and the page box) for the active document.
+//! The view controls (page box, page stepping, history, zoom, fit, rotation, page display) of the active document, in
+//! the status bar or in a bar above the document.
 
 use craft::behavior::kurbo::Size;
 use craft::behavior::{DockSide, IconId};
@@ -15,12 +15,17 @@ use egui::Ui;
 
 use crate::PdfCraftApp;
 
-/// Shows the rail's view cluster in its column; nothing without an active document or a current page to view, and
-/// nothing while the controls sit in the bar above the document (#5240).
+/// The widest the page box grows for a long page label.
+const MAX_PAGE_BOX: f32 = 112.0;
+
+/// Shows the controls in the status bar, unless they sit in the bar above the document (#5240), and the side panel's
+/// switch after them.
 pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut Ui) {
     if !app.rail_controls_top {
-        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| controls(app, ui, false));
+        controls(app, ui, false);
     }
+    let icon = if app.rail_side == DockSide::End { "panel_right" } else { "panel_left" };
+    ToggleButton::command("view.side_panel").icon(IconId::new(icon)).icon_only().show(ui);
 }
 
 /// Shows the same controls in a row, for the bar above the document.
@@ -46,29 +51,24 @@ fn controls(app: &mut PdfCraftApp, ui: &mut Ui, top: bool) {
         IconButton::command(IconId::new(icon), "view.rail.in_rail").show(ui);
     }
 
-    let (field_size, caption_size) = {
+    let field_size = {
         let env = Env::of(ui);
-        // The page box takes the rail's whole width, as the zoom field does, so a four-digit page number fits.
-        let width = if top { env.tokens.size.rail.button } else { ui.available_width() };
-        (egui::vec2(width, env.tokens.size.control.md), env.tokens.typography.caption.size)
+        // The box fits the document's longest page label ("Cover", "xviii"), so every label shows whole and the row
+        // stays still from page to page; four digits always fit.
+        let longest = labels.iter().max_by_key(|label| label.len()).cloned().unwrap_or_default();
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let label = ui.fonts_mut(|fonts| fonts.layout_no_wrap(longest, body, egui::Color32::PLACEHOLDER).size().x);
+        let least = env.tokens.size.rail.button;
+        let height = if top { env.tokens.size.control.md } else { env.tokens.size.control.sm };
+        egui::vec2((label + 20.0).clamp(least, MAX_PAGE_BOX.max(least)), height)
     };
     // Taken once, in the pass that shows the field, also while the field is not focused.
     let reselect = std::mem::take(&mut view.page_input_reselect);
     let input_id = view.page_input_id();
     let (field_rect, _) = ui.allocate_exact_size(field_size, egui::Sense::hover());
     let focus_page = ui.ctx().data_mut(|data| data.remove_temp::<bool>(input_id.with("rail-placement-focus"))).unwrap_or_default();
-    // A page label wider than the box at body size ("Cover", "xviii") is set at caption size, so
-    // it shows whole instead of being cut off; numbers keep the body size.
-    let body = egui::TextStyle::Body.resolve(ui.style());
-    let label_width = ui.fonts_mut(|fonts| fonts.layout_no_wrap(view.page_input.clone(), body, egui::Color32::PLACEHOLDER).size().x);
-    let role = if label_width > field_size.x - 16.0 { TypeRole::Caption } else { TypeRole::Body };
-    let page_field = TextField::new("Current page", Bind::bound(&mut view.page_input))
-        .id(input_id)
-        .role(role)
-        .centred()
-        .select_on_focus()
-        .select_all(reselect)
-        .submits();
+    let page_field =
+        TextField::new("Current page", Bind::bound(&mut view.page_input)).id(input_id).centred().select_on_focus().select_all(reselect).submits();
     let page_field = if focus_page { page_field.request_focus(focus::FocusRequest::Take) } else { page_field };
     let edit = page_field.show_at(ui, field_rect);
     if !edit.events.is_empty() {
@@ -96,25 +96,15 @@ fn controls(app: &mut PdfCraftApp, ui: &mut Ui, top: bool) {
     let shown = if current < page_count { current + 1 } else { page_count };
     let of = crate::i18n::fmt(crate::i18n::t("Page {p} of {n}"), &[("p", &shown.to_string()), ("n", &page_count.to_string())]);
     let position = super::page_position(current, page_count, label);
-    // "1488/1500" has no space to wrap at and is wider than the rail: it breaks after the slash instead.
-    let one_line =
-        ui.fonts_mut(|fonts| fonts.layout_no_wrap(position.clone(), egui::FontId::proportional(caption_size), egui::Color32::PLACEHOLDER).size().x);
-    if top {
-        Text::new(position).role(TypeRole::Caption).tooltip(of).show(ui);
-    } else {
-        let position = if one_line > ui.available_width() { position.replacen('/', "/\n", 1) } else { position };
-        ui.vertical_centered(|ui| Text::new(position).role(TypeRole::Caption).tooltip(of).show(ui));
-    }
+    Text::new(position).role(TypeRole::Caption).tooltip(of).show(ui);
 
     IconButton::command(IconId::new("chevron_left"), "view.previous_view").show(ui);
     IconButton::command(IconId::new("chevron_right"), "view.next_view").show(ui);
     IconButton::command(IconId::new("chevron_up"), "view.previous_page").show(ui);
     IconButton::command(IconId::new("chevron_down"), "view.next_page").show(ui);
 
-    // The percent suffix and three digits need the rail's full width, not an icon button's width.
-    // In a row the field takes a fixed width, not what is left.
-    let zoom_width = if top { field_size.x * 1.75 } else { ui.available_width() };
-    let zoom_size = egui::vec2(zoom_width, field_size.y);
+    // The percent suffix and three digits need more than an icon button's width.
+    let zoom_size = egui::vec2(Env::of(ui).tokens.size.rail.button * 1.75, field_size.y);
     let (zoom_rect, _) = ui.allocate_exact_size(zoom_size, egui::Sense::hover());
     let field = ZoomField::new("Zoom", view.canvas_view(), page_size).scale(ZoomScale::Points).show_at(ui, zoom_rect);
     if let Some(edited) = field.view.committed() {
@@ -147,16 +137,10 @@ fn controls(app: &mut PdfCraftApp, ui: &mut Ui, top: bool) {
         ] {
             MenuItem::command(command).show(ui);
         }
+        let side = if rail_on_right { "view.rail.left" } else { "view.rail.right" };
+        MenuItem::command(side).show(ui);
+        if !top {
+            MenuItem::command("view.rail.top").show(ui);
+        }
     });
-
-    if !top {
-        // Share one footer row so the additional action does not crowd the scrollable rail buttons.
-        let (icon, side_command) = if rail_on_right { ("panel_left", "view.rail.left") } else { ("panel_right", "view.rail.right") };
-        let row_height = Env::of(ui).tokens.size.control.md;
-        let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_height), egui::Sense::hover());
-        let left = egui::Rect::from_min_max(row.min, egui::pos2(row.center().x, row.bottom()));
-        let right = egui::Rect::from_min_max(egui::pos2(row.center().x, row.top()), row.max);
-        IconButton::command(IconId::new(icon), side_command).show_at(ui, left);
-        IconButton::command(IconId::new("rows-3"), "view.rail.top").show_at(ui, right);
-    }
 }

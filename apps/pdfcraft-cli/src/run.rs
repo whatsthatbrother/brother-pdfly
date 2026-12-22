@@ -183,7 +183,7 @@ pub(crate) fn mcp(args: &[String]) -> Result<(), CliError> {
     };
     let mut auto = automation(args)?;
     // Plain `mcp` follows the open window while the suite's AI-MCP flag is on, or without it while
-    // PdfCraft's own consent is saved (Let AI agents use this window in Preferences › AI Integrations),
+    // Brother Pdfly's own consent is saved (Let AI agents use this window in Preferences › AI Integrations),
     // unless `--headless` says otherwise or there is no settings folder to find the window by.
     let live_dir = if args.iter().any(|a| a == "--headless") {
         None
@@ -214,7 +214,7 @@ pub(crate) fn mcp(args: &[String]) -> Result<(), CliError> {
 }
 
 /// Plain `mcp` while agents may be let in: the open window while the person lets agents use
-/// PdfCraft, otherwise a session without a window ([`super::agents`]).
+/// Brother Pdfly, otherwise a session without a window ([`super::agents`]).
 #[cfg(feature = "mcp")]
 fn mcp_live(
     dir: std::path::PathBuf,

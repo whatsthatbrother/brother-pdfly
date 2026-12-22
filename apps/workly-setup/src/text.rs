@@ -1,24 +1,6 @@
-//! Setup's words in English and Albanian. Setup starts in Albanian when Windows does, otherwise in English.
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Lang {
-    En,
-    Sq,
-}
-
-impl Lang {
-    /// The system's language: Albanian for any `sq` locale, English for the rest.
-    pub fn of_system() -> Self {
-        match sys_locale::get_locale() {
-            Some(l) if l.to_ascii_lowercase().starts_with("sq") => Lang::Sq,
-            _ => Lang::En,
-        }
-    }
-}
+//! Setup's words.
 
 pub struct Words {
-    /// The Albanian set.
-    pub sq: bool,
     pub window: &'static str,
     pub strip_meta: &'static str,
     pub step_choose: &'static str,
@@ -66,78 +48,51 @@ pub struct Words {
 }
 
 impl Words {
-    pub fn of(lang: Lang) -> &'static Words {
-        match lang {
-            Lang::En => &EN,
-            Lang::Sq => &SQ,
-        }
-    }
-
     pub fn install_n(&self, n: usize) -> String {
-        match (self.sq, n) {
-            (false, 1) => "Install 1 app".to_owned(),
-            (false, n) => format!("Install {n} apps"),
-            (true, 1) => "Instalo 1 aplikacion".to_owned(),
-            (true, n) => format!("Instalo {n} aplikacione"),
+        match n {
+            1 => "Install 1 app".to_owned(),
+            n => format!("Install {n} apps"),
         }
     }
 
     pub fn count_n(&self, n: usize) -> String {
-        match (self.sq, n) {
-            (false, 1) => "1 app".to_owned(),
-            (false, n) => format!("{n} apps"),
-            (true, 1) => "1 aplikacion".to_owned(),
-            (true, n) => format!("{n} aplikacione"),
+        match n {
+            1 => "1 app".to_owned(),
+            n => format!("{n} apps"),
         }
     }
 
     pub fn downloading(&self, name: &str) -> String {
-        if self.sq { format!("Duke shkarkuar {name}…") } else { format!("Downloading {name}…") }
+        format!("Downloading {name}…")
     }
 
     pub fn checking(&self, name: &str) -> String {
-        if self.sq { format!("Duke kontrolluar {name}…") } else { format!("Checking {name}…") }
+        format!("Checking {name}…")
     }
 
     pub fn installing(&self, name: &str) -> String {
-        if self.sq { format!("Duke instaluar {name}…") } else { format!("Installing {name}…") }
+        format!("Installing {name}…")
     }
 
     /// Why the install of `name` stopped.
     pub fn reason(&self, name: &str, reason: &crate::install::Reason) -> String {
         use crate::install::Reason::*;
-        let sq = self.sq;
-        match (reason, sq) {
-            (NotWindows, false) => "This setup installs on Windows only.".to_owned(),
-            (NotWindows, true) => "Ky installer punon vetëm në Windows.".to_owned(),
-            (NoChecksum, false) => {
+        match reason {
+            NotWindows => "This setup installs on Windows only.".to_owned(),
+            NoChecksum => {
                 format!("This online setup has no checksum for {name}, so it will not run a download it cannot check. Use the offline setup.")
             }
-            (NoChecksum, true) => format!(
-                "Ky installer online nuk ka checksum për {name}, prandaj nuk ekzekuton shkarkim që s'mund ta kontrollojë. Përdor installerin offline."
-            ),
-            (Download(e), false) => format!("{name} could not be downloaded: {e}"),
-            (Download(e), true) => format!("{name} nuk u shkarkua: {e}"),
-            (ChecksumMismatch, false) => format!("The downloaded {name} is not the file this setup expects, so it was deleted and not run."),
-            (ChecksumMismatch, true) => format!("{name} i shkarkuar nuk është skedari që pret ky installer, prandaj u fshi dhe nuk u ekzekutua."),
-            (PermissionRefused, false) => {
-                "Windows did not get permission to install for everyone. Try again, or install for yourself only.".to_owned()
-            }
-            (PermissionRefused, true) => {
-                "Windows nuk mori leje për të instaluar për të gjithë. Provo përsëri, ose instalo vetëm për veten.".to_owned()
-            }
-            (Cancelled, false) => format!("The installation of {name} was cancelled."),
-            (Cancelled, true) => format!("Instalimi i {name} u anulua."),
-            (Installer(code), false) => format!("Windows Installer stopped with error {code} while installing {name}."),
-            (Installer(code), true) => format!("Windows Installer ndaloi me gabimin {code} gjatë instalimit të {name}."),
-            (Io(e), false) => format!("Setup could not prepare {name}: {e}"),
-            (Io(e), true) => format!("Installeri nuk e përgatiti dot {name}: {e}"),
+            Download(e) => format!("{name} could not be downloaded: {e}"),
+            ChecksumMismatch => format!("The downloaded {name} is not the file this setup expects, so it was deleted and not run."),
+            PermissionRefused => "Windows did not get permission to install for everyone. Try again, or install for yourself only.".to_owned(),
+            Cancelled => format!("The installation of {name} was cancelled."),
+            Installer(code) => format!("Windows Installer stopped with error {code} while installing {name}."),
+            Io(e) => format!("Setup could not prepare {name}: {e}"),
         }
     }
 }
 
-static EN: Words = Words {
-    sq: false,
+pub static WORDS: Words = Words {
     window: "Brother Workly Office Setup",
     strip_meta: "Ctrl+K command palette · works offline",
     step_choose: "Choose apps",
@@ -182,52 +137,4 @@ static EN: Words = Words {
     open_log: "Open the installer's log",
     not_windows: "This setup installs on Windows only.",
     preview: "Preview: nothing is installed",
-};
-
-static SQ: Words = Words {
-    sq: true,
-    window: "Brother Workly Office Setup",
-    strip_meta: "Paleta e komandave Ctrl+K · punon pa internet",
-    step_choose: "Zgjidh aplikacionet",
-    step_install: "Instalimi",
-    step_ready: "Gati për punë",
-    choose_a: "Zgjidh zyrën",
-    choose_b: "tënde.",
-    select_all: "Zgjidh të gjitha",
-    clear_all: "Hiqi të gjitha",
-    core: "Kryesor",
-    soon: "Së shpejti",
-    summary: "PËRMBLEDHJA E INSTALIMIT",
-    offline_setup: "Installer pa internet",
-    offline_note: "Të gjitha aplikacionet janë brenda këtij skedari. Nuk lidhet në internet.",
-    online_setup: "Installer me internet",
-    online_note: "Shkarkon vetëm aplikacionet që zgjedh nga GitHub Releases dhe e kontrollon secilin para se ta ekzekutojë.",
-    install_for: "Instalo për",
-    for_me: "Vetëm për mua",
-    for_everyone: "Për të gjithë",
-    everyone_note: "Windows kërkon leje.",
-    folder: "Dosja e instalimit",
-    change: "Ndrysho",
-    desktop: "Krijo shkurtore në Desktop",
-    default_pdf: "Ofro Pdfly si lexues kryesor PDF",
-    trust_offline: "0 KB të dërguara në internet",
-    trust_online: "Shkarkon vetëm aplikacionet, asgjë tjetër",
-    installing_title: "Duke instaluar Brother Workly Office…",
-    installing_offline: "Gjithçka instalohet nga ky skedar, pa internet.",
-    installing_online: "Po shkarkohen dhe instalohen aplikacionet e zgjedhura.",
-    preparing: "Duke përgatitur…",
-    ready_title: "Gjithçka është gati!",
-    ready_text: "Brother Workly Office u instalua. Mund të hapësh cilindo aplikacion direkt nga këtu.",
-    restart: "Windows kërkon rinisje për ta përfunduar instalimin.",
-    default_note: "Windows nuk e lejon installerin ta zgjedhë vetë lexuesin PDF. Zgjidh Brother Pdfly te Settings › Default apps.",
-    open_default_apps: "Hap Default apps",
-    launch: "Hap aplikacionin",
-    launched: "U hap",
-    not_found: "Gjeje te menyja Start",
-    finish: "Mbyll Setup-in",
-    failed_title: "Instalimi u ndal",
-    back: "Kthehu",
-    open_log: "Hap log-un e installerit",
-    not_windows: "Ky installer punon vetëm në Windows.",
-    preview: "Parapamje: asgjë nuk instalohet",
 };

@@ -634,7 +634,7 @@ fn long_labelled_pdf(pages: usize) -> Vec<u8> {
 }
 
 #[test]
-fn the_rail_page_box_and_position_fit_a_long_document() {
+fn the_page_box_and_position_fit_a_long_document() {
     use egui::accesskit::Role;
     let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
@@ -648,10 +648,11 @@ fn the_rail_page_box_and_position_fit_a_long_document() {
     h.run_steps(8);
     let page_box = h.get_by_role_and_label(Role::TextInput, "Current page");
     assert_eq!(page_box.value().as_deref(), Some("1488"));
-    // The box has the room of the zoom field under it, which holds "233" and its percent sign, so four digits fit.
-    let zoom = h.get_by_role_and_label(Role::SpinButton, "Zoom").rect();
-    assert!(page_box.rect().width() >= zoom.width() - 0.5, "page box {:?} narrower than zoom {zoom:?}", page_box.rect());
-    // The position under it ("1500/1500") stays inside the window rather than running past the rail.
+    // The digits fit the box with room to spare.
+    let font = egui::TextStyle::Body.resolve(&h.ctx.global_style());
+    let digits = h.ctx.fonts_mut(|fonts| fonts.layout_no_wrap("1488".into(), font, egui::Color32::BLACK).size().x);
+    assert!(page_box.rect().width() >= digits + 12.0, "page box {:?} for {digits} points of digits", page_box.rect());
+    // The position after it ("1500/1500") stays inside the window.
     let window = h.ctx.content_rect();
     let position = h.get_by_label_contains("1500/").rect();
     assert!(window.contains_rect(position), "{position:?} outside {window:?}");
@@ -1196,17 +1197,17 @@ fn form_harness() -> Harness<'static, PdfCraftApp> {
 }
 
 #[test]
-fn form_fields_rail_marker_follows_the_active_document() {
-    let mut h = harness(&[]);
+fn the_mark_on_more_follows_the_active_document() {
+    let mut h = harness(&[("panel", "pages")]);
     let marked = |h: &Harness<'static, PdfCraftApp>| {
-        let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "Form fields").rect();
+        let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "More panels").rect();
         h.output().shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.fill.a() > 0 && button.contains(c.center)))
     };
     assert!(!marked(&h), "no form fields on the first tab");
     let ctx = h.ctx.clone();
     h.state_mut().open_bytes(&ctx, "form.pdf", None, FORM.to_vec()).unwrap();
     h.run_steps(4);
-    assert!(marked(&h), "the form tab marks the closed Fields panel");
+    assert!(marked(&h), "the form tab marks More, which opens the Fields panel");
     h.set_option("panel", "fields").unwrap();
     h.run_steps(4);
     assert!(!marked(&h), "the open panel already shows its content");

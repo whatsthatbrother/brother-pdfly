@@ -16,11 +16,11 @@ pub const SETTINGS_FILE: &str = "agents.json";
 /// The largest settings file read; the settings are a few short strings.
 const MAX_SETTINGS_FILE: u64 = 64 * 1024;
 
-/// The key of PdfCraft's own consent in [`SETTINGS_FILE`] ([`AgentPrefs::connect_agents`]), the
+/// The key of Brother Pdfly's own consent in [`SETTINGS_FILE`] ([`AgentPrefs::connect_agents`]), the
 /// name PhotoCraft saves its own under.
 pub const CONNECT_AGENTS: &str = "connectAgents";
 
-/// The agent settings as saved: the framework's, and PdfCraft's own consent.
+/// The agent settings as saved: the framework's, and Brother Pdfly's own consent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgentPrefs {
     pub settings: AgentSettings,
@@ -102,7 +102,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // PdfCraft's own consent is off unless `connectAgents: true` is saved: a saved Control Port is
+    // Brother Pdfly's own consent is off unless `connectAgents: true` is saved: a saved Control Port is
     // no consent.
     #[test]
     fn connect_agents_is_on_only_when_saved_on() {

@@ -1,4 +1,4 @@
-//! PdfCraft desktop app.
+//! Brother Pdfly desktop app.
 //!
 //! Usage: `pdfcraft [options] [files…]` (`-h` / `--help` prints a short version of this, [`USAGE`]).
 //! `--two-paged` opens each command-line PDF in noncontinuous two-page view, without changing defaults.
@@ -13,10 +13,10 @@
 //!  --page-gaps on|off  --default-page-gaps on|off  --recent-files 0..50
 //!  --combine-view grid|list  --combine-zoom 60..200`
 //! `--combine files…` adds the files to the Combine files tab (File Explorer's "Combine files in
-//! PdfCraft", #585), of the PdfCraft already running when there is one.
+//! Brother Pdfly", #585), of the Brother Pdfly already running when there is one.
 //!
 //! `--new-window` opens a window of its own. Without it, on Windows, a launch that only names files
-//! hands them to the PdfCraft already running, where they open as tabs (`single_instance`).
+//! hands them to the Brother Pdfly already running, where they open as tabs (`single_instance`).
 //!
 //! `--control <PORT>` enables the UI control channel (off by default): the app listens on
 //! 127.0.0.1:<PORT> (`0` picks a free one) and asks for the token `--control-token <TOKEN>` or
@@ -196,7 +196,7 @@ fn settings_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Agents in the open window (`pdfcraft_ui_egui::agents`): while the person lets agents use
-/// PdfCraft (its own *Let AI agents use this window* setting, or the ArtCraft Launcher's switch with the suite's
+/// Brother Pdfly (its own *Let AI agents use this window* setting, or the ArtCraft Launcher's switch with the suite's
 /// `AI-MCP` flag), the window serves agents on loopback and publishes the connection in its
 /// settings folder `dir`, where `brother-pdfly-cli mcp` finds it. A connection file a crashed run left
 /// is removed first. With `--control` (`launched`: the port it listens on) that channel serves the
@@ -284,7 +284,7 @@ fn rejoin_split_paths(args: Vec<String>, exists: impl Fn(&str) -> bool) -> Vec<S
 
 fn main() -> eframe::Result {
     // Before anything uses aws-lc: an `OPENSSL_ia32cap` naming a CPU feature this processor lacks
-    // would stop it, so PdfCraft runs again without it (#2916, `crypto_env`).
+    // would stop it, so Brother Pdfly runs again without it (#2916, `crypto_env`).
     if let Some(code) = pdfcraft_platform::crypto_env::run_without_cpu_override() {
         std::process::exit(code);
     }
@@ -330,7 +330,7 @@ fn main() -> eframe::Result {
     }
     // Like a control channel that can't be published (`open_control_channel`): `--control` was
     // asked for, so starting without it would leave a script waiting for a file that never comes,
-    // and the launch could even be handed to a running PdfCraft. After the version and help
+    // and the launch could even be handed to a running Brother Pdfly. After the version and help
     // answers, so those still work.
     if let Some((flag, name)) = startup.control_unusable.take() {
         let message = format!("{flag} {name}: the value is not UTF-8, so Brother Pdfly can't use it");
@@ -351,7 +351,7 @@ fn main() -> eframe::Result {
             Err(message) => usage_error(&message),
         }
     };
-    // No migration from PdfCraft's former name (PrintCraft): those folders belong to another app.
+    // No migration from Brother Pdfly's former name (PrintCraft): those folders belong to another app.
     // The log file stays in the data folder; opened after the arguments (so `--version` leaves
     // no file behind) and after the PrintCraft migration (which a fresh folder would block).
     // Records logged until now are written to it first.
@@ -370,7 +370,7 @@ fn main() -> eframe::Result {
         }
     }
     // Windows, Linux and the BSDs: a launch that only names files (an Outlook attachment, an
-    // Explorer double-click, a file manager or `xdg-open`) hands them to the PdfCraft already
+    // Explorer double-click, a file manager or `xdg-open`) hands them to the Brother Pdfly already
     // running and exits (#282, #317, #1726). Any option means the caller wants this launch's own
     // window.
     // Absolute for this instance too: links relative to a document resolve against its folder,
@@ -582,7 +582,7 @@ fn native_options(integrated: bool, renderer: eframe::Renderer) -> eframe::Nativ
     let persistence_path = settings_dir().map(|d| d.join("app.ron"));
     // Set explicitly, so the renderer never depends on which one eframe defaults to.
     let mut native = eframe::NativeOptions { viewport, persistence_path, renderer, ..Default::default() };
-    // PdfCraft installs its own last-resort system face (`PDFCRAFT_SYSTEM_FONTS`); eframe's
+    // Brother Pdfly installs its own last-resort system face (`PDFCRAFT_SYSTEM_FONTS`); eframe's
     // provider would read every installed face, including proprietary ones, into every UI pass.
     native.system_font_fallback = false;
     if renderer == eframe::Renderer::Wgpu {
@@ -753,6 +753,7 @@ fn app_creator<'a>(
         startup_stage(startup_time, "applying preferences");
         let settings = pdfcraft_ui_egui::settings::open();
         app.apply_settings(settings.get());
+        app.show_side_tabs_once();
         app.attach_settings(settings);
         #[cfg(target_os = "windows")]
         if let Some(window) = cc.winit_window() {
@@ -928,7 +929,7 @@ fn notify_failed_update(app: &mut PdfCraftApp, paths: &craft_update::Paths) {
 ///   on the discrete one.
 /// - On Windows, use Direct3D 12, falling back to OpenGL, and never load Vulkan drivers unless
 ///   `WGPU_BACKEND` asks for them. Creating a Vulkan instance loads every installed Vulkan driver
-///   into the process, and a faulty one (an Intel driver in issue #37) crashed PdfCraft before
+///   into the process, and a faulty one (an Intel driver in issue #37) crashed Brother Pdfly before
 ///   its window appeared. D3D12 is the native, best-supported backend there.
 /// - On Windows, Direct3D 12 presents through a DirectComposition visual rather than a swap chain
 ///   on the window itself, unless `WGPU_DX12_PRESENTATION_SYSTEM` says otherwise. While the window

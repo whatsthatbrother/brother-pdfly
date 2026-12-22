@@ -1597,7 +1597,7 @@ fn rtf_headings_have_heading_styles() {
     assert_eq!(style, Some(Some(0)), "Annual Report is a level 1 heading: {r}");
 }
 
-/// The document's title goes into the RTF's information group, and PdfCraft is named as the
+/// The document's title goes into the RTF's information group, and Brother Pdfly is named as the
 /// application that wrote it.
 #[test]
 fn rtf_names_the_title_and_pdfcraft() {
@@ -1655,7 +1655,7 @@ fn rtf_keeps_hard_line_breaks_in_paragraphs_and_cells() {
     assert!(cells.contains(&"Meter\nnumber".to_string()) && cells.contains(&"kWh\nunit".to_string()), "{cells:?}");
 }
 
-/// The Word export names PdfCraft as its application, its body font (Arial) in a font table that
+/// The Word export names Brother Pdfly as its application, its body font (Arial) in a font table that
 /// says it is a sans-serif, so a reader without it draws a like face.
 #[test]
 fn word_names_pdfcraft_and_its_fonts() {

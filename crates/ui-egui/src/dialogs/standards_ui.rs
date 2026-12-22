@@ -95,7 +95,7 @@ impl PdfCraftApp {
         crate::dialogs::host::open(self, dialog);
     }
 
-    /// What PdfCraft's checks find in the active document at the chosen level; `Err` when the
+    /// What Brother Pdfly's checks find in the active document at the chosen level; `Err` when the
     /// document's objects could not be read, so it was not checked.
     fn pdfa_verify(&self) -> Option<Result<Vec<Issue>, String>> {
         let (_, id) = self.active_ids()?;
@@ -236,7 +236,7 @@ fn finding(id: u64, i: &Issue) -> Finding {
 
 #[cfg(test)]
 mod wording_tests {
-    /// The Standards panel reports what PdfCraft's own checks found; only a run of an external
+    /// The Standards panel reports what Brother Pdfly's own checks found; only a run of an external
     /// validator can state the stronger thing, and none is recorded here.
     #[test]
     fn no_standards_panel_wording_claims_conformance() {

@@ -2,9 +2,9 @@
 //! UI control channel (`craft::automation::ControlChannel`), opt-in with `?control`.
 //!
 //! The crate owns the JavaScript side (`request`, `execute`, `commands`, `docInspect`, `uiInspect`,
-//! `screenshot`, as promises with a timeout). This module is PdfCraft's part: a [`Request`] that
+//! `screenshot`, as promises with a timeout). This module is Brother Pdfly's part: a [`Request`] that
 //! sends each call to the app as a `ControlRequest` and waits for its `ControlResponse`, and the table that
-//! names PdfCraft's methods: its control channel drives the UI, so `commands` is `ui.commands`,
+//! names Brother Pdfly's methods: its control channel drives the UI, so `commands` is `ui.commands`,
 //! `execute` runs a registry command with `ui.command`, `docInspect` is `ui.state` and `uiInspect`
 //! is `ui.inspect`.
 //!
@@ -56,7 +56,7 @@ mod web {
     /// How often a waiting call looks for the app's reply, in milliseconds (about a frame).
     const POLL_MS: i32 = 16;
 
-    /// PdfCraft's control methods behind each function.
+    /// Brother Pdfly's control methods behind each function.
     fn methods() -> Methods {
         Methods {
             commands: Some("ui.commands"),

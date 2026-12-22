@@ -94,6 +94,9 @@ pub struct RenderConfig {
     /// viewer and preview rasters: exports, printing and OCR render without it, so nothing drawn with an
     /// installed font is saved or printed (licences.md; docs/development.md "Fonts and attribution").
     pub system_fonts: bool,
+    /// Small upright text is fitted to the rows of pixels, so it reads sharp on a 96 to 144 dpi screen
+    /// (`hayro::with_screen_text`). Off by default and on only for on-screen rasters, as `system_fonts` is.
+    pub screen_text: bool,
     /// The render is output for printing (print as image): the configuration's auto state for
     /// the View event (ISO 32000-2 §8.11.4.4) is not applied, since printing is not viewing.
     pub for_print: bool,
@@ -114,7 +117,7 @@ impl RenderConfig {
     /// (licences.md; docs/development.md "Fonts and attribution").
     #[must_use]
     pub fn on_screen(self) -> Self {
-        Self { system_fonts: true, ..self }
+        Self { system_fonts: true, screen_text: true, ..self }
     }
 
     /// Build interpreter settings with layer and comment preferences and a font resolver that
@@ -143,7 +146,7 @@ impl RenderConfig {
 /// A Japanese face from craft-fonts for a CID font of the Adobe-Japan1 collection that the PDF
 /// doesn't embed (`HeiseiMin-W3`, `KozGoPro-Medium`, …). hayro's own substitutes for fonts that
 /// aren't embedded are the Latin standard 14, so such text drew nothing. `None` for every other
-/// font, and when PdfCraft was built without craft-fonts. Only Japanese: no other CJK face is
+/// font, and when Brother Pdfly was built without craft-fonts. Only Japanese: no other CJK face is
 /// embedded whole.
 fn japanese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
     let FontQuery::Fallback(f) = query else { return None };
@@ -506,7 +509,10 @@ fn render_page<'a>(
         preview_settings.preview = req.preview;
         // A print preview shows what prints, and printing is not the View event.
         preview_settings.view_auto_state &= req.tag & PRINT_TAG == 0;
-        shared_raster::render_into(page, cache, &preview_settings, &options, pixels.bytes_mut()).map_err(|error| match error {
+        let mut render = || shared_raster::render_into(page, cache, &preview_settings, &options, pixels.bytes_mut());
+        // What prints keeps its exact outlines, in the preview too.
+        let done = if config.screen_text && !print { hayro::with_screen_text(render) } else { render() };
+        done.map_err(|error| match error {
             shared_raster::Error::BackendPanic => (format!("renderer crashed on page {}", req.page.saturating_add(1)), true),
             other => (other.to_string(), false),
         })?;

@@ -170,7 +170,7 @@ pub struct HeaderFooterMark {
 
 /// The entry of a header and footer's content streams that keeps its settings, so Update can tell
 /// several apart and fill the dialog with the one chosen (#5785). Drawn text alone can't say
-/// which tokens made it. Private to PdfCraft (like `/PCMark`); other readers ignore it.
+/// which tokens made it. Private to Brother Pdfly (like `/PCMark`); other readers ignore it.
 pub(crate) const SETTINGS_KEY: &[u8] = b"PCHeaderFooter";
 
 /// The most bytes one recorded text box may take. A dialog box never needs more, and it bounds

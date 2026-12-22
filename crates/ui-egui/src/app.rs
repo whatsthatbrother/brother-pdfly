@@ -62,7 +62,7 @@ pub struct AppServices {
     #[cfg(not(target_arch = "wasm32"))]
     updater: craft::update::updater::Updater,
     /// Whether update checks run: only with a feed of Brother Pdfly's own. The inherited default
-    /// feed is PdfCraft's ([`pdfcraft_brand::UPDATES`]); a source passed in (tests) counts as one.
+    /// feed is Brother Pdfly's ([`pdfcraft_brand::UPDATES`]); a source passed in (tests) counts as one.
     #[cfg(not(target_arch = "wasm32"))]
     updates_on: bool,
     intake: FileIntake,
@@ -305,6 +305,9 @@ impl PdfCraftApp {
             command_states: Default::default(),
             rail_side: craft::behavior::DockSide::End,
             rail_controls_top: false,
+            side_tabs_shown: false,
+            side_widths: Vec::new(),
+            side_width_of: None,
             session: Session::new(),
             status_captions_lang: None,
             views: Vec::new(),
@@ -624,7 +627,7 @@ impl PdfCraftApp {
         static SIZES: std::sync::OnceLock<Arc<craft::theme::AppSizes>> = std::sync::OnceLock::new();
         let sizes = SIZES.get_or_init(|| {
             let mut sizes = craft::theme::AppSizes::default();
-            // PdfCraft's shapes and sizes from before the framework port (v0.22.0's `theme.rs`), over the
+            // Brother Pdfly's shapes and sizes from before the framework port (v0.22.0's `theme.rs`), over the
             // framework's Comfortable set: buttons with 6-point corners rather than pills, windows with 10-point
             // corners, 13-point button labels, 11-point small text and 8 points between neighbouring controls.
             // They go in the Comfortable section only, so Compact keeps the framework's own tighter set.
@@ -668,7 +671,7 @@ impl PdfCraftApp {
         // not the accent fill: on the accent, a row's muted parts (a path, a shortcut) fell below the
         // 4.5:1 text contrast.
         root.values.set(craft::ui::list::CommandHighlight::Hover);
-        // PdfCraft's looks, opt-in over the framework's defaults: the filled dropdown triangle, shrinking document
+        // Brother Pdfly's looks, opt-in over the framework's defaults: the filled dropdown triangle, shrinking document
         // tabs with the modified dot, quiet (ghost) Cancel and Don't Save, the theme's page insets and the note
         // pop-up's flat Reply button.
         root.values

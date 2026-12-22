@@ -914,7 +914,7 @@ fn validate_x509_rsa_sha1(context: SignatureValidation<'_>, sig_doc: &Document, 
             info.certificate = Some(cert);
             return fail(info, Detail::plain("The document has been altered or corrupted since the signature was applied."));
         }
-        // Only what PdfCraft doesn't support yet is "can't check"; a key or value that is
+        // Only what Brother Pdfly doesn't support yet is "can't check"; a key or value that is
         // malformed is a signature that doesn't verify (as on the CMS path).
         Err(SignError::Unsupported(e)) => {
             info.certificate = Some(cert);

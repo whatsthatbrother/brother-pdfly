@@ -803,7 +803,7 @@ impl Drop for TempPdfs {
     }
 }
 
-/// The app with Preferences ▸ Reopen the files that were open when PdfCraft last closed on.
+/// The app with Preferences ▸ Reopen the files that were open when Brother Pdfly last closed on.
 fn session_harness(setup: impl FnOnce(&mut PdfCraftApp) + 'static) -> Harness<'static, PdfCraftApp> {
     let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
@@ -929,7 +929,7 @@ fn quitting_with_unsaved_changes_still_remembers_every_file() {
     h.state_mut().active = Some(1);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Q);
     h.run_steps(3);
-    // Each unsaved tab closes as it is answered, before PdfCraft quits.
+    // Each unsaved tab closes as it is answered, before Brother Pdfly quits.
     for _ in 0..2 {
         h.get_by_label(dont_save()).click();
         h.run_steps(3);
@@ -3622,7 +3622,7 @@ fn copying_cutting_and_pasting_pages() {
     assert_eq!(page_texts(h.state()).len(), 5);
 }
 
-/// #5406: copied pages are on PdfCraft's own clipboard, so ⌘V and Edit ▸ Paste must paste them
+/// #5406: copied pages are on Brother Pdfly's own clipboard, so ⌘V and Edit ▸ Paste must paste them
 /// whatever the system clipboard holds. egui-winit turns ⌘V into Paste only over text, into
 /// PasteImage over a picture alone, and into nothing over neither.
 #[test]
@@ -3733,7 +3733,8 @@ fn clicking_existing_text_selects_its_source_font_style() {
 #[test]
 fn deleting_a_draft_does_not_show_the_original_text_underneath() {
     let _gpu = gpu();
-    let mut h = harness(1, |_| {});
+    // A zoom that keeps the sampled text clear of the notice at the bottom.
+    let mut h = harness(1, |app| app.set_option(&egui::Context::default(), "zoom", "250").unwrap());
     assert!(h.execute("edit.edit_text"));
     h.run_steps(2);
     let r = h.state().views[0].page_screen_rect(0).unwrap();
@@ -8925,7 +8926,7 @@ fn preserve_current_page_when_deletion_fails() {
 /// went to crop mode's whole-page hit, which unselected every picture.
 #[test]
 fn in_crop_mode_a_right_click_on_another_picture_selects_it() {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 1500.0)).build_eframe(|cc| {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 1700.0)).build_eframe(|cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
@@ -9575,7 +9576,7 @@ fn win_v_does_not_paste_on_open() {
     assert_eq!(h.state().session.get(id).unwrap().page_images(0).len(), initial_count + 1);
 
     // Simulate pressing Win+V (opening clipboard history flyout):
-    // The OS intercepts V press, so PdfCraft only sees V release without COMMAND (Modifiers::NONE).
+    // The OS intercepts V press, so Brother Pdfly only sees V release without COMMAND (Modifiers::NONE).
     h.event(egui::Event::Key { key: egui::Key::V, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
     h.run_steps(2);
 

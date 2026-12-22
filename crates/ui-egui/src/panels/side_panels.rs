@@ -1,9 +1,11 @@
-//! The dock around the page: the Tools panel, the toolbar rail and the eleven side panels
-//! ([`crate::RightPanel`]) as panels of one [`Workspace`], shown by a [`DockArea`].
+//! The dock around the page: the Tools panel, the quick toolbar and the twelve side panels
+//! ([`crate::RightPanel`]) as panels of one [`Workspace`], shown by a [`DockArea`]. The side panels
+//! share one column: Comments, Pages and Layers are its tabs, and More opens the others.
 //!
 //! The workspace is the one record of which panels are open and where they sit. Settings written
 //! by earlier versions (`side_panels`, `docking`) are read once by [`migrate`].
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -13,15 +15,22 @@ use craft::behavior::dock::{
     Action, Column, DockEdge, DockError, DockPlacement, Floating, Group, Layout, Node, PanelPlace, PanelState, Permissions, SplitSize, Target,
     Workspace, node_at,
 };
-use craft::behavior::{Axis, DockSide, IconId};
+use craft::behavior::{Axis, DisplayOrder, DockSide, IconId, ItemSource, SelectionChange};
 use craft::keymap::CommandRef;
-use craft::ui::buttons::IconButton;
-use craft::ui::contract::{Bind, BodyCx, PlainData, Props as _, Show as _, SizeLimits};
-use craft::ui::docking::{DockConfig, DockGrid, DockPanels, DockSizes, GroupAt, HidePanels, IconicMode, PanelKey, PanelSpec, PanelSpecs};
-use craft::ui::menu::PanelRow;
+use craft::theme::{ControlSize, TypeRole, Variant};
+use craft::ui::buttons::{Button, IconButton};
+use craft::ui::contract::{
+    Bind, BodyCx, CollectionEvent, PlainData, PopupKind, Props as _, Show as _, ShowCollection as _, ShowContainer as _, SizeLimits, Trigger,
+};
+use craft::ui::display::Text;
+use craft::ui::docking::{
+    DockConfig, DockGrid, DockPanels, DockSizes, GroupAt, HidePanels, IconicMode, PanelKey, PanelSpec, PanelSpecs, request_actions,
+};
+use craft::ui::menu::{Menu, MenuItem, PanelMenu, PanelRow};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::Env;
+use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -67,7 +76,7 @@ pub enum PanelId {
     Properties,
 }
 
-/// The side panels, in the order the rail lists them.
+/// The side panels, in the order the workspace keeps them.
 const SIDE: [PanelId; 12] = [
     PanelId::Comments,
     PanelId::Bookmarks,
@@ -82,6 +91,9 @@ const SIDE: [PanelId; 12] = [
     PanelId::Compare,
     PanelId::Properties,
 ];
+
+/// The side panels whose tabs always show; the More menu opens the others, whose tab shows while they are open.
+const TABS: [PanelId; 3] = [PanelId::Comments, PanelId::Pages, PanelId::Layers];
 
 impl PanelId {
     /// The name `ui.panel` and the panel's toggle command use.
@@ -180,6 +192,8 @@ const PAGE_SHARE: f32 = 0.8;
 /// The Tools pane's default width: production's 272 points at every window width (the framework's Format text row keeps the
 /// size field readable in it).
 pub(crate) const TOOLS_WIDTH: f32 = 272.0;
+/// The side panels' default width, on either side: room for their three tabs and More.
+const SIDE_WIDTH: f32 = 340.0;
 /// How far past the Tools pane the floating toolbar starts. Production's quick bar stood 14 points into a narrow margin
 /// and was 46 points wide, so its page-side edge was 60 points into the page area (which starts 3 points past the pane,
 /// after the splitter); the rail is 52 points wide, so it starts 10 points past the pane to end just inside that edge
@@ -193,7 +207,7 @@ pub fn default_workspace(rail_side: DockSide) -> Workspace<PanelId> {
     // The rail is one tool column wide: its column keeps the toolbar's grid, never the theme's column width.
     // The Tools pane opens at production's width (272 points, the old `TOOLS_WIDTH`), not the theme's column width.
     let (tools, toolbar) = (single(PanelId::Tools).with_width(TOOLS_WIDTH), single(PanelId::Toolbar).with_steps(1));
-    let side = Column::new(vec![Group::new(SIDE.to_vec(), 0)]).with_iconic(true);
+    let side = Column::new(vec![Group::new(SIDE.to_vec(), 0)]).with_width(SIDE_WIDTH).with_iconic(true);
     let (start, end) = if rail_edge(rail_side) == DockEdge::Start { (vec![side, tools], Vec::new()) } else { (vec![tools], vec![side]) };
     let page = Node::split(Axis::X, SplitSize::Ratio(PAGE_SHARE), Node::tabs(vec![PanelId::Document], 0), Node::dock(DockEdge::End, end));
     let root = Node::split(Axis::X, SplitSize::Ratio(START_SHARE), Node::dock(DockEdge::Start, start), page);
@@ -465,12 +479,12 @@ fn open_side(workspace: &Workspace<PanelId>) -> Option<PanelId> {
     SIDE.into_iter().find(|panel| workspace.layout().panel_state(panel) == PanelState::Front)
 }
 
-/// The label of a side panel, which its icon in the collapsed column and its tab share: production's rail button name.
+/// The title of a side panel's tab.
 fn side_label(panel: RightPanel) -> String {
     let title = match panel {
         RightPanel::Comments => "Comments",
         RightPanel::Bookmarks => "Bookmarks",
-        RightPanel::Pages => "Page thumbnails",
+        RightPanel::Pages => "Pages",
         RightPanel::Fields => "Form fields",
         RightPanel::Layers => "Layers",
         RightPanel::Attachments => "Attachments",
@@ -484,7 +498,7 @@ fn side_label(panel: RightPanel) -> String {
     crate::i18n::t(title).to_owned()
 }
 
-/// The icon of a side panel's cell in its collapsed column, production's rail icon.
+/// The icon of a side panel, for a floating window collapsed to icons.
 fn side_icon(panel: RightPanel) -> &'static str {
     match panel {
         RightPanel::Comments => "message-square-text",
@@ -599,7 +613,9 @@ impl PanelSpecs<PanelId> for DockSpecs {
     }
 
     fn permissions(&self, panel: &PanelId) -> Permissions {
-        permissions(panel)
+        // Told that the side panels do not collapse, the dock shows no icon column for them. The app closes them by
+        // collapsing their column itself, under `permissions`, and hides it while it is collapsed (`tab_shown`).
+        permissions(panel).collapses(false)
     }
 }
 
@@ -635,16 +651,13 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
     }
 
-    fn rail_footer(&mut self, _: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
-        crate::chrome::view_rail::show(self.app, ui);
-    }
-
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, cx: &mut BodyCx<'_>) {
         match panel {
             PanelId::Tools => crate::panels::left_panel(self.app, ui),
             // The rail and the page area are their groups' `group_view`.
             PanelId::Toolbar | PanelId::Document => {}
             side => {
+                self.side_actions(ui, *side);
                 if let Some(side) = side.side() {
                     super::right::panel_body(self.app, ui, cx, side);
                 }
@@ -652,7 +665,7 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
     }
 
-    fn group_view(&mut self, panels: &[PanelId], _active: usize, ui: &mut Ui, at: GroupAt, _cx: &mut BodyCx<'_>) -> Option<f32> {
+    fn group_view(&mut self, panels: &[PanelId], active: usize, ui: &mut Ui, at: GroupAt, cx: &mut BodyCx<'_>) -> Option<f32> {
         match at {
             GroupAt::Measure(width) if panels.contains(&PanelId::Toolbar) => Some(crate::hotbar::measure_rail(self.app, ui, width)),
             GroupAt::Show(rect) if panels.contains(&PanelId::Toolbar) => {
@@ -661,6 +674,11 @@ impl DockPanels<PanelId> for Panels<'_> {
                     ui.ctx().request_repaint();
                 }
                 crate::hotbar::show_rail(self.app, ui);
+                Some(rect.height())
+            }
+            GroupAt::Show(rect) if panels.contains(&PanelId::Comments) => {
+                let active = panels.get(active).copied().filter(|panel| SIDE.contains(panel))?;
+                self.side_group(ui, rect, active, cx);
                 Some(rect.height())
             }
             GroupAt::Show(rect) if panels.contains(&PanelId::Document) => {
@@ -673,32 +691,27 @@ impl DockPanels<PanelId> for Panels<'_> {
 
     fn group_header(&mut self, panels: &[PanelId], active: usize, ui: &mut Ui, _cx: &mut BodyCx<'_>) {
         let Some(panel) = panels.get(active) else { return };
-        match panel {
-            // PLAN: assumed `calc_order_ui::header(ui)` (pdf-forms-w12).
-            PanelId::Tools => {
-                if self.app.left == LeftPanel::CalculationOrder {
-                    crate::calc_order_ui::header(ui);
-                } else if crate::organize_panel::showing(self.app) {
-                    IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all"))
-                        .label(crate::commands::control_label("tools.all"))
-                        .show(ui);
-                } else if (self.app.left == LeftPanel::Tool("edit") && self.app.mode != Mode::Edit)
-                    || (self.app.mode == Mode::AllTools && matches!(self.app.left, LeftPanel::Tool(_)))
-                {
-                    // A tool opened from All tools returns to its list; workspace tabs keep their own panels.
-                    IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all")).show(ui);
-                } else if self.app.left == LeftPanel::AllTools {
-                    IconButton::command(IconSpec::svg(IconId::new("maximize_2")), CommandRef::new("tools.expand"))
-                        .label(crate::commands::control_label("tools.expand"))
-                        .show(ui);
-                }
-                if self.app.left == LeftPanel::Tool("edit") && !crate::organize_panel::showing(self.app) {
-                    IconButton::command(IconId::new("settings"), "app.preferences").show(ui);
-                }
+        // PLAN: assumed `calc_order_ui::header(ui)` (pdf-forms-w12).
+        if *panel == PanelId::Tools {
+            if self.app.left == LeftPanel::CalculationOrder {
+                crate::calc_order_ui::header(ui);
+            } else if crate::organize_panel::showing(self.app) {
+                IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all"))
+                    .label(crate::commands::control_label("tools.all"))
+                    .show(ui);
+            } else if (self.app.left == LeftPanel::Tool("edit") && self.app.mode != Mode::Edit)
+                || (self.app.mode == Mode::AllTools && matches!(self.app.left, LeftPanel::Tool(_)))
+            {
+                // A tool opened from All tools returns to its list; workspace tabs keep their own panels.
+                IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all")).show(ui);
+            } else if self.app.left == LeftPanel::AllTools {
+                IconButton::command(IconSpec::svg(IconId::new("maximize_2")), CommandRef::new("tools.expand"))
+                    .label(crate::commands::control_label("tools.expand"))
+                    .show(ui);
             }
-            PanelId::Bookmarks => super::bookmarks::header(self.app, ui),
-            PanelId::Comments => self.comments_header(ui),
-            _ => {}
+            if self.app.left == LeftPanel::Tool("edit") && !crate::organize_panel::showing(self.app) {
+                IconButton::command(IconId::new("settings"), "app.preferences").show(ui);
+            }
         }
     }
 
@@ -713,6 +726,93 @@ impl DockPanels<PanelId> for Panels<'_> {
 }
 
 impl Panels<'_> {
+    /// Whether the active document has something in a panel only More opens.
+    fn unseen_panels(&self) -> bool {
+        SIDE.into_iter()
+            .filter(|panel| !TABS.contains(panel))
+            .filter_map(PanelId::side)
+            .any(|panel| crate::commands::catalog::content_hint(self.app, panel).is_some())
+    }
+
+    /// The active document's comments, as the Comments panel counts them.
+    fn comment_count(&self) -> Option<usize> {
+        let (_, id) = self.app.active_ids()?;
+        self.app.session.get(id).map(|doc| crate::comments_panel::count(&doc.info))
+    }
+
+    /// The first line of a side panel: its title when no tab names it, then its own buttons and the menu of its rows.
+    /// Nothing for a tab without either.
+    fn side_actions(&mut self, ui: &mut Ui, active: PanelId) {
+        let rows = self.panel_rows(&active);
+        let title = active.side().filter(|_| !TABS.contains(&active)).map(side_label);
+        if title.is_none() && rows.is_empty() && active != PanelId::Comments {
+            return;
+        }
+        if active == PanelId::Pages && ui.available_width() >= PAGES_MENU_ROOM {
+            // The thumbnails' size controls leave the end of their line free: the menu stands there.
+            let line = egui::Rect::from_min_size(ui.max_rect().min, egui::vec2(ui.available_width(), ui.spacing().interact_size.y));
+            let end = egui::UiBuilder::new().id_salt("pages-menu").max_rect(line).layout(egui::Layout::right_to_left(egui::Align::Center));
+            rows_menu(&mut ui.new_child(end), &rows);
+            return;
+        }
+        ui.horizontal(|ui| {
+            if let Some(title) = title {
+                Text::new(title).role(TypeRole::Title).show(ui);
+            }
+            if active == PanelId::Comments {
+                if let Some(count) = self.comment_count().filter(|count| *count > 0) {
+                    let words =
+                        if count == 1 { tl!("1 comment").to_string() } else { crate::i18n::fmt(tl!("{n} comments"), &[("n", &count.to_string())]) };
+                    Text::new(words).role(TypeRole::Caption).show(ui);
+                }
+                self.comments_header(ui);
+                return;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                rows_menu(ui, &rows);
+                if active == PanelId::Bookmarks {
+                    super::bookmarks::header(self.app, ui);
+                }
+            });
+        });
+    }
+
+    /// The side panels' group in `rect`: the tabs and More over the open panel.
+    fn side_group(&mut self, ui: &mut Ui, rect: egui::Rect, active: PanelId, cx: &mut BodyCx<'_>) {
+        let (fill, line, header, inset) = {
+            let env = Env::of(ui);
+            let tokens = &env.tokens;
+            let color = |c: craft::theme::Rgba| egui::Color32::from_rgba_unmultiplied(c.0[0], c.0[1], c.0[2], c.0[3]);
+            (
+                color(tokens.color.surface.panel),
+                color(tokens.color.line.border),
+                tokens.size.panel_header + tokens.space.gap.stack,
+                tokens.space.pad.regular,
+            )
+        };
+        ui.painter().rect_filled(rect, 0.0, fill);
+        let (head, body) = rect.split_top_bottom_at_y(rect.top() + header);
+        ui.painter().hline(rect.x_range(), head.bottom(), egui::Stroke::new(1.0, line));
+        ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, line));
+        let marked = TABS.contains(&active) && self.unseen_panels();
+        let row = egui::UiBuilder::new().id_salt("side-tabs").max_rect(head.shrink2(egui::vec2(inset * 0.5, 0.0)));
+        let picked = ui.scope_builder(row.layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| side_header(ui, active, marked)).inner;
+        if let Some(panel) = picked.filter(|panel| *panel != active) {
+            // The dock shows the tab from the next pass on, as it does for its own tabs.
+            drop(request_actions(ui.ctx(), vec![Action::activate(panel)]));
+        }
+        let inner = egui::UiBuilder::new().id_salt(("side-body", active.name())).max_rect(body.shrink(inset));
+        let shown = ui.scope_builder(inner.layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(body));
+            self.body(&active, ui, cx);
+        });
+        let title = active.side().map(side_label).unwrap_or_default();
+        ui.ctx().accesskit_node_builder(shown.response.id, |node| {
+            node.set_role(egui::accesskit::Role::TabPanel);
+            node.set_label(title);
+        });
+    }
+
     fn comments_header(&mut self, ui: &mut Ui) {
         let Some((index, id)) = self.app.active_ids() else { return };
         let enabled: Vec<&str> = ["comment.hide_all", "comment.summarize", "comment.export", "comment.import", "comment.flatten"]
@@ -751,22 +851,149 @@ fn document_view(app: &mut PdfCraftApp, ui: &mut Ui, rect: egui::Rect) {
     }
 }
 
-/// A visible panel in the navigation rail anchors the fixed view controls. If all panels have
-/// moved away or are hidden, the shell keeps the controls available on its own rail.
-pub(crate) fn rail_anchor(app: &PdfCraftApp) -> Option<PanelId> {
-    if app.active.is_none() || app.full_screen_document() || app.hidden_interface().window_ui || (app.mode == Mode::AllTools && app.all_tools_full) {
+/// The panel width from which the Pages panel's menu shares a line with the thumbnails' size controls.
+const PAGES_MENU_ROOM: f32 = 280.0;
+
+/// The menu of a panel's own `rows`; nothing without any.
+fn rows_menu(ui: &mut Ui, rows: &[PanelRow]) {
+    if rows.is_empty() {
+        return;
+    }
+    let options = IconButton::new(IconId::new("more")).size(ControlSize::Sm).label(tl!("Panel Menu")).popup(PopupKind::Menu).show(ui);
+    Menu::new(tl!("Panel Menu")).opened_by(&options.response, Trigger::Press).show(ui, |ui, _| {
+        PanelMenu::new(rows.to_vec(), Vec::new()).show(ui);
+    });
+}
+
+/// The names of [`TABS`], keyed by position.
+struct SideTabs;
+
+impl DisplayOrder<usize> for SideTabs {
+    fn len(&self) -> usize {
+        TABS.len()
+    }
+
+    fn key(&self, at: usize) -> usize {
+        at
+    }
+
+    fn index_of(&self, key: &usize) -> Option<usize> {
+        (*key < TABS.len()).then_some(*key)
+    }
+
+    fn text(&self, at: usize) -> Option<Cow<'_, str>> {
+        TABS.get(at).and_then(|panel| panel.side()).map(|panel| Cow::Owned(side_label(panel)))
+    }
+}
+
+impl ItemSource<usize> for SideTabs {}
+
+/// The side panels' header: the [`TABS`], then More, the menu of the other panels, marked while one of them is open.
+/// `marked` puts a dot on More: the document has something only a panel in it shows. Returns the tab picked.
+fn side_header(ui: &mut Ui, active: PanelId, marked: bool) -> Option<PanelId> {
+    let shown = TABS.iter().position(|panel| *panel == active);
+    // From the end, so the tabs take the room More leaves.
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let more = Button::new(tl!("More panels"))
+            .painted(tl!("More"))
+            .variant(Variant::GHOST)
+            .size(ControlSize::Sm)
+            .trailing_icon(IconId::new("chevron_down"))
+            .selected(shown.is_none())
+            .popup(PopupKind::Menu)
+            .show(ui);
+        if marked {
+            let dot = craft::theme::Rgba::clone(&Env::of(ui).tokens.color.accent.solid).0;
+            let at = more.response.rect.right_top() + egui::vec2(-5.0, 5.0);
+            ui.painter().circle_filled(at, 3.0, egui::Color32::from_rgb(dot[0], dot[1], dot[2]));
+        }
+        Menu::new(tl!("More panels")).opened_by(&more.response, Trigger::Press).show(ui, |ui, _| {
+            for panel in SIDE.into_iter().filter(|panel| !TABS.contains(panel)) {
+                MenuItem::command(crate::menus::panel_command(panel.name())).show(ui);
+            }
+        });
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| side_tabs(ui, shown)).inner
+    })
+    .inner
+}
+
+/// The [`TABS`] with tab `shown` in front. Returns the tab picked.
+fn side_tabs(ui: &mut Ui, shown: Option<usize>) -> Option<PanelId> {
+    let strip = TabStrip::new(tl!("Side panel")).kind(TabKind::Filled).natural_height(true);
+    let strip = match shown {
+        Some(at) => strip.shown(at),
+        None => strip,
+    };
+    let out = strip.show_items(ui, &SideTabs, &mut |key, _| {
+        let title = TABS.get(*key).and_then(|panel| panel.side()).map(side_label).unwrap_or_default();
+        Tab::new(title).text_role(TypeRole::Label)
+    });
+    let mut picked = None;
+    for event in out.response.events {
+        if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event {
+            picked = keys.last().and_then(|at| TABS.get(*at)).copied();
+        }
+    }
+    picked
+}
+
+/// Whether `panel`'s tab shows: always for [`TABS`] and for a panel the user moved out of their group, else while it is
+/// the open one. A collapsed column shows nothing: the status bar and F4 open it again.
+fn tab_shown(layout: &Layout<PanelId>, panel: PanelId) -> bool {
+    let Some(place) = layout.place(&panel) else { return false };
+    let floating = matches!(place, PanelPlace::Floating { .. });
+    if !floating && layout.column(&place).is_some_and(|column| column.iconic) {
+        return false;
+    }
+    let Some(group) = layout.group(&place) else { return true };
+    TABS.contains(&panel) || !group.panels.contains(&PanelId::Comments) || group.active_panel() == Some(&panel)
+}
+
+/// How many documents' side panel widths are kept.
+const MAX_SIDE_WIDTHS: usize = 50;
+
+/// The path of the document in front, which its side panel width is kept by; `None` for one never saved.
+fn front_path(app: &PdfCraftApp) -> Option<(crate::DocId, String)> {
+    let (_, id) = app.active_ids()?;
+    Some((id, app.session.get(id)?.path.clone()?))
+}
+
+/// The width the user gave the open side panel's docked column.
+fn side_width(workspace: &Workspace<PanelId>) -> Option<(PanelId, f32)> {
+    let panel = open_side(workspace)?;
+    let place = workspace.layout().place(&panel)?;
+    if matches!(place, PanelPlace::Floating { .. }) {
         return None;
     }
-    let open = open_side(&app.dock);
-    let checked = app.active_ids().is_some_and(|(_, id)| app.a11y.report.as_ref().is_some_and(|(d, _)| *d == id));
-    dock_columns(&app.dock, rail_edge(app.rail_side)).iter().flat_map(|column| column.panels()).copied().find(|panel| {
-        SIDE.contains(panel)
-            && match panel {
-                PanelId::Accessibility => checked || open == Some(*panel),
-                PanelId::Search | PanelId::Compare => open == Some(*panel),
-                _ => true,
-            }
-    })
+    Some((panel, workspace.layout().column(&place)?.width?))
+}
+
+/// Gives the side panel the width the document that came to the front had it at; a document without one takes the
+/// width as it is.
+fn follow_side_width(app: &mut PdfCraftApp) {
+    let Some((id, path)) = front_path(app) else { return };
+    if app.side_width_of == Some(id) {
+        return;
+    }
+    let Some(panel) = open_side(&app.dock) else { return };
+    app.side_width_of = Some(id);
+    let kept = app.side_widths.iter().find(|(of, _)| *of == path).map(|(_, width)| *width);
+    if let Some(width) = kept.filter(|width| side_width(&app.dock).is_none_or(|(_, now)| (now - width).abs() >= 0.5)) {
+        // A refused width (a locked layout, a saved value out of bounds) leaves the panel as it is.
+        drop(Arc::make_mut(&mut app.dock).apply(Action::resize_column(panel, width), false, permissions));
+    }
+}
+
+/// Keeps the side panel's width for the document in front.
+fn remember_side_width(app: &mut PdfCraftApp) {
+    let Some((_, path)) = front_path(app).filter(|(id, _)| app.side_width_of == Some(*id)) else { return };
+    let Some((_, width)) = side_width(&app.dock) else { return };
+    if app.side_widths.first().is_some_and(|(of, now)| *of == path && (now - width).abs() < 0.5) {
+        return;
+    }
+    app.side_widths.retain(|(of, _)| *of != path);
+    app.side_widths.insert(0, (path, width));
+    app.side_widths.truncate(MAX_SIDE_WIDTHS);
 }
 
 /// Draws the dock. Call after the top bars and before the central panel.
@@ -783,24 +1010,15 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     let bare = app.full_screen_document() || app.hidden_interface().window_ui;
     let organizing = app.active_ids().and_then(|(index, _)| app.views.get(index)).is_some_and(|view| view.organize);
     let toolbar = active && !app.hotbar_hidden() && !organizing && !expanded;
-    let anchor = rail_anchor(app);
     forget_a_placed_toolbar(app);
     keep_toolbar_in_the_margin(app);
     fit_tools_to_window(app, ui);
+    follow_side_width(app);
     if toolbar {
         restore_toolbar_steps(app, ui);
     }
     refresh_specs(app, ui);
     let workspace = Arc::clone(&app.dock);
-    // The rail lists the Accessibility Checker once the document has a report, and Search and Compare only while
-    // they show; their commands open them.
-    let open = open_side(&workspace);
-    let checked = app.active_ids().is_some_and(|(_, id)| app.a11y.report.as_ref().is_some_and(|(d, _)| *d == id));
-    let listed = |panel: &PanelId| match panel {
-        PanelId::Accessibility => checked || open == Some(*panel),
-        PanelId::Search | PanelId::Compare => open == Some(*panel),
-        _ => true,
-    };
     let inset = app.notice_inset;
     // The specs leave the app while its panels borrow it, and come back with their revision.
     // Home and Combine have no side panel and no toolbar, and Read mode hides the tools and the quick toolbar, not the
@@ -811,7 +1029,7 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
         PanelId::Toolbar => toolbar,
         _ if bare => false,
         PanelId::Tools => !read && !expanded,
-        _ => active && !expanded && listed(panel),
+        _ => active && !expanded && tab_shown(workspace.layout(), *panel),
     };
     // A reset places the toolbar by the page's edge on a pass that shows the toolbar and the Tools pane: a document that
     // hides the window controls hides the pane and the rail, and the toolbar would be placed over the pane once F8
@@ -826,8 +1044,6 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     let shown = std::mem::take(&mut app.dock_shown);
     let specs = std::mem::take(&mut app.dock_specs);
     let mut panels = Panels { app: &mut *app };
-    // The side panels' icons are production's rail: they stay beside the expanded column, a click on one opens its
-    // panel docked, and a click on the open panel's icon closes it.
     let config = DockConfig::default()
         .native_windows(false)
         .iconic_mode(IconicMode::Rail)
@@ -836,10 +1052,7 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
         .floating_grip(true)
         .floating_rounded_body(true);
     let area = DockArea::new("Dock", Bind::given(workspace), &specs, &mut panels, config).hide(HidePanels::Except(&shown)).top_inset(inset);
-    let output = match anchor {
-        Some(panel) => area.rail_footer(panel).show(ui),
-        None => area.show(ui),
-    };
+    let output = area.show(ui);
     app.dock_specs = specs;
     app.dock_shown = shown;
     // The rail shows only beside a document, so a reset waits for a pass that shows the toolbar.
@@ -868,6 +1081,7 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
         }
     }
     keep_a_placed_toolbar(app, toolbar_before);
+    remember_side_width(app);
     let after = right_of(&app.dock);
     if after != before {
         app.right_panel_chosen(before, after);

@@ -1,4 +1,4 @@
-//! brother-pdfly-cli — headless PdfCraft.
+//! brother-pdfly-cli — headless Brother Pdfly.
 //!
 //! Usage: `brother-pdfly-cli --help`, which prints `USAGE` below.
 //!

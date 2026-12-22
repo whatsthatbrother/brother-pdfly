@@ -27,11 +27,11 @@ pub(crate) const CATALOG_ONLY: &[(&str, &str, &str)] = &[
     ("tools.collapse", "Collapse all tools", "minimize-2"),
     ("tools.all", "Back to all tools", "layout_grid"),
     // The rail's button names the side it moves the rail to.
-    ("view.rail.left", "Dock navigation rail on Left", "panel-left"),
-    ("view.rail.right", "Dock navigation rail on Right", "panel-right"),
+    ("view.rail.left", "Dock side panels on the Left", "panel-left"),
+    ("view.rail.right", "Dock side panels on the Right", "panel-right"),
     // The view controls (page number, page stepping, zoom, page display) in a bar above the document, or back in the rail.
     ("view.rail.top", "Show navigation controls at the Top", "rows-3"),
-    ("view.rail.in_rail", "Show navigation controls in the Rail", "panel-right"),
+    ("view.rail.in_rail", "Show navigation controls in the Status bar", "panel-right"),
     ("view.fit_toggle", "Toggle fit", "scan"),
     ("bookmark.paste", "Paste bookmarks", "clipboard-paste"),
     ("bookmark.expand_all", "Expand all bookmarks", "chevrons-down"),
@@ -200,7 +200,7 @@ fn state_of(app: &PdfCraftApp, ctx: &egui::Context, command: &CommandRef, gated:
 }
 
 /// The meaning of the content dot on a closed panel in the active document.
-fn content_hint(app: &PdfCraftApp, panel: crate::RightPanel) -> Option<&'static str> {
+pub(crate) fn content_hint(app: &PdfCraftApp, panel: crate::RightPanel) -> Option<&'static str> {
     use crate::RightPanel;
     let (_, id) = app.active_ids()?;
     let doc = app.session.get(id)?;

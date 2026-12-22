@@ -15,11 +15,12 @@ path = "src/main.rs"
 
 [dependencies]
 pdfcraft-brand = { workspace = true }
-eframe = { workspace = true, features = ["default_fonts", "glow", "accesskit", "wayland", "x11"] }
+# wgpu draws through Direct3D 12, which Windows has on every computer (its own software renderer where there is no
+# graphics driver: virtual machines, Remote Desktop); OpenGL is the second try, for a GPU without Direct3D 12.
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "wayland", "x11"] }
 egui = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 sha2 = "0.11"
-sys-locale = "0.3"
 rfd = { workspace = true }
 
 [dev-dependencies]

@@ -23,9 +23,8 @@ pub struct App {
     pub name: &'static str,
     /// Its icon, a PNG (`packaging/icons.sh` renders it from the SVG beside it).
     pub icon: &'static [u8],
-    /// What it is for, in English and in Albanian.
-    pub en: &'static str,
-    pub sq: &'static str,
+    /// What it is for.
+    pub blurb: &'static str,
     /// Its package, when it has one; `None` for an app that is not out yet.
     pub package: Option<Package>,
 }
@@ -74,40 +73,35 @@ pub fn apps() -> Vec<App> {
             id: "pdfly",
             name: "Brother Pdfly",
             icon: include_bytes!("../../../assets/brand/apps/pdfly.png"),
-            en: "Read, comment on and sign PDFs, with Albanian OCR",
-            sq: "Lexo, komento, nënshkruaj PDF & OCR në shqip",
+            blurb: "Read, comment on and sign PDFs, with Albanian OCR",
             package: Some(pdfly),
         },
         App {
             id: "slidely",
             name: "Brother Slidely",
             icon: include_bytes!("../../../assets/brand/apps/slidely.png"),
-            en: "Clean slides and full-screen presentations",
-            sq: "Prezantime të pastra në ekran të plotë",
+            blurb: "Clean slides and full-screen presentations",
             package: None,
         },
         App {
             id: "docly",
             name: "Brother Docly",
             icon: include_bytes!("../../../assets/brand/apps/docly.png"),
-            en: "Documents, letters and focused reports",
-            sq: "Dokumente, letra dhe raporte pa shpërqendrim",
+            blurb: "Documents, letters and focused reports",
             package: None,
         },
         App {
             id: "sheetly",
             name: "Brother Sheetly",
             icon: include_bytes!("../../../assets/brand/apps/sheetly.png"),
-            en: "Fast spreadsheets, formulas and charts",
-            sq: "Tabela të shpejta, formula dhe grafikë",
+            blurb: "Fast spreadsheets, formulas and charts",
             package: None,
         },
         App {
             id: "notely",
             name: "Brother Notely",
             icon: include_bytes!("../../../assets/brand/apps/notely.png"),
-            en: "Local Markdown notes and instant search",
-            sq: "Shënime lokale Markdown & kërkim i çastit",
+            blurb: "Local Markdown notes and instant search",
             package: None,
         },
     ]

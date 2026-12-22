@@ -27,7 +27,7 @@ fn rows(text: &str) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// The embedded PdfCraft catalog of `code` (not the shared one), `""` without one.
+/// The embedded Brother Pdfly catalog of `code` (not the shared one), `""` without one.
 fn app_catalog(code: &str) -> &'static str {
     CRAFT_I18N.iter().find(|(c, ..)| *c == code).map_or("", |(_, _, app)| *app)
 }
@@ -132,7 +132,7 @@ fn candidates_walk_from_specific_to_general() {
 }
 
 /// The locale variables, the first detection step: `LC_ALL` over `LC_MESSAGES` over `LANG`, an
-/// unsupported value passed over, and PdfCraft's own mappings (`no`/`nn` → Bokmål, Portuguese →
+/// unsupported value passed over, and Brother Pdfly's own mappings (`no`/`nn` → Bokmål, Portuguese →
 /// Brazilian, Chinese by region), which the crate's matching doesn't all make.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -242,7 +242,7 @@ fn preferences_resolve_with_fallback() {
     assert_eq!(normalize_pref("JA"), Some("ja"));
 }
 
-/// PdfCraft offers exactly the languages in `LANGUAGES` when craft-i18n is embedded, and English
+/// Brother Pdfly offers exactly the languages in `LANGUAGES` when craft-i18n is embedded, and English
 /// alone when it isn't: a missing catalog never fails, it shows English.
 #[test]
 fn the_languages_offered_are_the_embedded_ones_of_the_list() {
@@ -258,7 +258,7 @@ fn the_languages_offered_are_the_embedded_ones_of_the_list() {
     let listed: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
     assert_eq!(all, listed, "every language Brother Pdfly lists has its catalog in craft-i18n");
     assert!(Lang::from_code("pseudo").is_none(), "the pseudo locale is never a setting");
-    // craft-i18n has catalogs PdfCraft doesn't offer (yet); they are never offered here.
+    // craft-i18n has catalogs Brother Pdfly doesn't offer (yet); they are never offered here.
     for code in CRAFT_I18N.iter().map(|(c, ..)| *c).filter(|c| !listed.contains(c)) {
         assert_eq!(Lang::from_code(code), None, "{code} is not one of Brother Pdfly's languages");
     }
@@ -386,7 +386,7 @@ fn an_id_row_that_changes_the_label_s_shape_is_not_used() {
     assert!(!same_shape("{name}} öffnen", "Open {name}"), "a second closing brace");
 }
 
-/// Command ids go by PdfCraft's own `@id` rows only: the shared catalog's are keyed by the other
+/// Command ids go by Brother Pdfly's own `@id` rows only: the shared catalog's are keyed by the other
 /// apps' command ids (in Bulgarian its `file.close` row is the id itself). The Undo/Redo phrases
 /// are used only as a pair: a shared "Undo {action}" comes without its "Redo {action}".
 #[test]
@@ -592,8 +592,8 @@ fn arabic_catalog_stays_logical() {
 }
 
 /// The language list is well-formed. Problems in the embedded catalogs are not failed: craft-i18n
-/// checks its rows, a row PdfCraft can't use shows in English, and `translation_gaps_report`
-/// lists the `@id` rows PdfCraft doesn't use ([`unused_id_rows`]).
+/// checks its rows, a row Brother Pdfly can't use shows in English, and `translation_gaps_report`
+/// lists the `@id` rows Brother Pdfly doesn't use ([`unused_id_rows`]).
 #[test]
 fn bundled_catalogs_are_consistent() {
     let mut codes = std::collections::HashSet::new();
@@ -611,8 +611,8 @@ fn bundled_catalogs_are_consistent() {
     }
 }
 
-/// The `@id` rows of the embedded PdfCraft catalogs that are never shown, for the translation gaps
-/// report: a row for a command PdfCraft doesn't have, and one that doesn't keep its label's
+/// The `@id` rows of the embedded Brother Pdfly catalogs that are never shown, for the translation gaps
+/// report: a row for a command Brother Pdfly doesn't have, and one that doesn't keep its label's
 /// placeholders or trailing `…` ([`same_shape`]), whose label's translation shows instead. One
 /// line each under a heading; empty when there are none.
 fn unused_id_rows() -> String {
@@ -638,8 +638,8 @@ fn unused_id_rows() -> String {
     format!("{} @id rows not used (their label's translation shows):\n{}", out.len(), out.iter().map(|row| format!("  {row}\n")).collect::<String>())
 }
 
-/// The (context, English source) keys PdfCraft looks up: the UI source's literals, the commands,
-/// All tools, the engine's own wordings, and every key of every embedded PdfCraft catalog (which
+/// The (context, English source) keys Brother Pdfly looks up: the UI source's literals, the commands,
+/// All tools, the engine's own wordings, and every key of every embedded Brother Pdfly catalog (which
 /// covers contextual, plural and dynamically looked-up strings the scan can't see).
 fn english_keys() -> std::collections::BTreeSet<(String, String)> {
     use std::collections::BTreeSet;
@@ -687,7 +687,7 @@ fn english_keys() -> std::collections::BTreeSet<(String, String)> {
 /// catalogs it says so.
 ///
 /// The English strings are the UI source's literals, the commands, All tools, the engine's
-/// own wordings, and every key of every embedded PdfCraft catalog (which covers contextual,
+/// own wordings, and every key of every embedded Brother Pdfly catalog (which covers contextual,
 /// plural and dynamically looked-up strings the scan can't see).
 #[test]
 fn translation_gaps_report() {

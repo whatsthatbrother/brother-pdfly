@@ -1883,7 +1883,7 @@ fn the_sub_filter_decides_how_the_document_is_bound() {
     let sha1_weak = DigestAlg::Sha1.weakness().unwrap();
     let refusal = "The signature's /SubFilter says it is detached, but it carries signed content of its own, which a detached signature must not.";
 
-    // PdfCraft's own signature validates.
+    // Brother Pdfly's own signature validates.
     let s = check(&signed);
     assert_eq!(s.status, Status::Valid, "{:?}", s.details);
     assert_ne!(s.digest, Some(DigestAlg::Sha1));

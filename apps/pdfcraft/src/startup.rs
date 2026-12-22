@@ -45,7 +45,7 @@ impl Argument for Result<String, String> {
 }
 
 impl Arguments {
-    /// Whether the files may go to a running PdfCraft. A launch with a control port keeps its own
+    /// Whether the files may go to a running Brother Pdfly. A launch with a control port keeps its own
     /// window: the channel it was asked to open belongs to this process.
     pub fn may_hand_off(&self) -> bool {
         !self.new_window && !self.files.is_empty() && self.options.is_empty() && self.control_port.is_none() && !self.create_images && !self.two_paged
@@ -94,8 +94,8 @@ impl Arguments {
                 "--control-token" => parsed.control_token = parsed.control_value("--control-token", args.next()),
                 "--control-token-file" => parsed.control_token_file = parsed.control_value("--control-token-file", args.next()),
                 "--create-images" => parsed.create_images = true,
-                // File Explorer's "Combine files in PdfCraft" (#585): the files go to the Combine
-                // files tab, of the running PdfCraft when there is one.
+                // File Explorer's "Combine files in Brother Pdfly" (#585): the files go to the Combine
+                // files tab, of the running Brother Pdfly when there is one.
                 "--combine" => parsed.combine = true,
                 "--new-window" => parsed.new_window = true,
                 "--two-paged" => parsed.two_paged = true,

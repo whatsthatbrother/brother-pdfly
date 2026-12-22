@@ -788,7 +788,7 @@ fn removing_all_links_keeps_comments() {
 
 // ── data the crate does not understand, and nothing at all ─────────────────────────────────────
 
-/// A stranger's file can hold inline annotation dictionaries and keys PdfCraft has never heard of.
+/// A stranger's file can hold inline annotation dictionaries and keys Brother Pdfly has never heard of.
 /// Fidelity says they are preserved rather than dropped (`CLAUDE.md`: preserve unknown data).
 #[test]
 fn inline_annotations_and_unknown_keys_survive_every_save_path() {

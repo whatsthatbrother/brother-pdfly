@@ -3,9 +3,9 @@
 //! written as a new image, Flate, or for a one-bit image of one component Group 4, or JBIG2 when it
 //! was JBIG2, whichever is smallest; the original object is untouched (other pages may use it).
 //! CCITT fax and JBIG2 images decode through `ImageBudget::decode`, but for Group 3 on
-//! bytes, which PdfCraft's renderer may draw as other rows, and a JBIG2 page of other rows than the
+//! bytes, which Brother Pdfly's renderer may draw as other rows, and a JBIG2 page of other rows than the
 //! image's. DCT (JPEG) images in 8-bit gray and RGB layouts are decoded so unmarked samples
-//! remain; other codecs PdfCraft can't decode (JPX, and the other DCT layouts) return `None`, and the
+//! remain; other codecs Brother Pdfly can't decode (JPX, and the other DCT layouts) return `None`, and the
 //! caller removes the whole image instead; that is fail-closed.
 
 use pdfcraft_content::{Matrix, overlaps};
@@ -86,7 +86,7 @@ fn jpeg_header(raw: &[u8]) -> Option<JpegHeader> {
 /// Whether a three-component JPEG's samples are YCbCr, to be converted to RGB (ISO 32000-2
 /// §7.4.8): an Adobe APP14 marker's transform flag says so, else the filter's `/ColorTransform`
 /// (1, YCbCr, by default). `None` when readers may disagree, so the image is removed whole: the
-/// marker and `/ColorTransform` contradict each other (PdfCraft's renderer lets `/ColorTransform`
+/// marker and `/ColorTransform` contradict each other (Brother Pdfly's renderer lets `/ColorTransform`
 /// win), either holds another value than 0 or 1, or the parameters can't be read.
 fn ycc_encoded(doc: &Document, s: &Stream, transform: Option<u8>) -> Option<bool> {
     let entry = color_transform(doc, s)?;
@@ -291,7 +291,7 @@ fn decode_and_clear(doc: &Document, s: &Stream, ctm: &Matrix, rects: &[[f64; 4]]
     }
     let (is_fax, is_jbig2, is_dct) = filters(s)?;
     // Group 3 on bytes is removed whole for now. The decoder reads it by its end-of-line codes
-    // when the data starts with one, but PdfCraft's renderer draws such rows (the fill ending
+    // when the data starts with one, but Brother Pdfly's renderer draws such rows (the fill ending
     // each code on a byte) as other rows, so the pixels a mark covers on screen needn't be the
     // ones cleared.
     if is_fax && doc.fax_params(s).is_none_or(|p| p.k >= 0 && p.encoded_byte_align) {

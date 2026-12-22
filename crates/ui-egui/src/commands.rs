@@ -147,7 +147,7 @@ impl PdfCraftApp {
         // In Organize the clipboard rows and keys are the picked pages' (the catalog enables them as
         // `page.copy`, `page.cut` and `page.paste`); the registry's text Copy itself stays off there.
         let organize = self.active.and_then(|i| self.views.get(i)).is_some_and(|v| v.organize);
-        // Copied pages are on PdfCraft's own page clipboard, not the system's: in Organize, Paste
+        // Copied pages are on Brother Pdfly's own page clipboard, not the system's: in Organize, Paste
         // asks the system only for a focused text field, and otherwise pastes the pages whatever
         // the system clipboard holds (#5406).
         if (!organize || ctx.text_edit_focused())
@@ -195,7 +195,8 @@ impl PdfCraftApp {
             if let Some(view) = active.and_then(|i| self.views.get(i)) {
                 ctx.data_mut(|data| data.insert_temp(view.page_input_id().with("rail-placement-focus"), true));
             }
-            let message = if top { tl!("Page navigation controls moved to the top bar") } else { tl!("Page navigation controls moved to the rail") };
+            let message =
+                if top { tl!("Page navigation controls moved to the top bar") } else { tl!("Page navigation controls moved to the status bar") };
             use craft::ui::runtime::access::{Politeness, announce};
             announce(ctx, message.to_string(), Politeness::Polite);
             ctx.request_repaint();

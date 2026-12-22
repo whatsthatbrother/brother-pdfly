@@ -4,7 +4,7 @@
 use super::as_word::{Meta, flow_doc};
 use super::layout::Page;
 
-/// The body text's font, as PdfCraft's RTF has always named it (a reader without Helvetica draws
+/// The body text's font, as Brother Pdfly's RTF has always named it (a reader without Helvetica draws
 /// it in its sans-serif, which the font table's `\fswiss` asks for).
 const FONT: &str = "Helvetica";
 

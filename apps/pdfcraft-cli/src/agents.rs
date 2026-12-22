@@ -1,22 +1,22 @@
 //! Agents in the open window: the CLI's side of the ArtCraft Launcher's switch.
 //!
-//! While the launcher's *Settings › AI agents* switch names PdfCraft (behind the suite's `AI-MCP`
+//! While the launcher's *Settings › AI agents* switch names Brother Pdfly (behind the suite's `AI-MCP`
 //! flag), the desktop app serves its control channel on loopback and publishes where in its
 //! settings folder (`craft::automation::agents::AgentLink`, `pdfcraft_ui_egui::agents`). Plain
 //! `brother-pdfly-cli mcp` reads that file on every call ([`LiveSessions`], over the shared
 //! `craft::control::agents::Live`), so an MCP client's configuration holds no port and no token,
 //! and the app may start, quit or move to another port while the client stays connected. Adding
-//! PdfCraft to MCP clients is the launcher's job (one entry for every Craft app); PdfCraft writes
+//! Brother Pdfly to MCP clients is the launcher's job (one entry for every Craft app); Brother Pdfly writes
 //! no client configuration.
 //!
 //! The window answers its `ui.*` control methods, which the `ui_*` tools and `control_call`
-//! reach. PdfCraft's document tools don't run in the window yet: while the window is the route
+//! reach. Brother Pdfly's document tools don't run in the window yet: while the window is the route
 //! they run in a session of this command's own, held to the agent folders, and `ui_open` shows a
 //! saved result in the window. Without the window (the person doesn't let agents in, or the app
 //! is closed and the closed-app choice says so) every call runs in a session without a window, as
 //! `mcp` always worked.
 //!
-//! What is PdfCraft's here: its launcher id, its window client ([`Window`], which makes the app
+//! What is Brother Pdfly's here: its launcher id, its window client ([`Window`], which makes the app
 //! prove it holds the token before the client proves it holds it too), its tools for the window
 //! and its sessions (an [`Automation`] with the agent folders as automation roots).
 
@@ -43,9 +43,9 @@ mod agent_settings;
 
 pub use agent_settings::{read_prefs, read_settings};
 
-/// The id the ArtCraft Launcher's app list names PdfCraft by (its catalog id).
+/// The id the ArtCraft Launcher's app list names Brother Pdfly by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = pdfcraft_brand::SLUG;
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/PdfCraft`).
+/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/Brother Pdfly`).
 pub const APP_NAME: &str = pdfcraft_brand::NAME;
 /// The desktop app's file name beside the CLI (without `.exe`).
 pub const APP_EXE: &str = "pdfcraft";
@@ -55,8 +55,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest reply line read from the window: the server's own cap and the line's framing.
 const MAX_REPLY_BYTES: u64 = MAX_RESPONSE_BYTES as u64 + 1024;
 
-/// Whether the person lets agents use PdfCraft now: with the suite's `AI-MCP` flag, the
-/// launcher's switch; without it, PdfCraft's own consent `connect_agents` (*Let AI agents use this
+/// Whether the person lets agents use Brother Pdfly now: with the suite's `AI-MCP` flag, the
+/// launcher's switch; without it, Brother Pdfly's own consent `connect_agents` (*Let AI agents use this
 /// window* in Preferences › AI Integrations, `agent_settings::AgentPrefs`).
 pub fn allowed_now(connect_agents: bool) -> bool {
     shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), connect_agents)

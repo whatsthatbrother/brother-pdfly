@@ -1359,7 +1359,7 @@ fn a_docked_toolbar_opens_the_editor_from_its_gear() {
 }
 
 #[test]
-fn the_navigation_rail_and_modes_align_with_neighboring_controls() {
+fn the_status_bar_and_modes_align_with_neighboring_controls() {
     use egui::accesskit::Role;
     let (h, _) = harness();
     let midpoint = |role, name| h.get_by_role_and_label(role, name).rect().center();
@@ -1369,9 +1369,12 @@ fn the_navigation_rail_and_modes_align_with_neighboring_controls() {
     let mode = h.get_by_role_and_label(Role::Tab, "All tools").rect();
     assert!(mode.top() >= menu.bottom(), "the modes sit under the menus: {menu:?}, {mode:?}");
     assert!((menu.left() - mode.left()).abs() <= 12.0, "the modes start where the menus start: {menu:?}, {mode:?}");
-    let pages = midpoint(Role::Button, "Page thumbnails");
-    let zoom = midpoint(Role::Button, "Zoom in");
-    assert!((pages.x - zoom.x).abs() <= 1.0, "the view controls align with the panel icons: {pages:?}, {zoom:?}");
+    // The view controls share the status bar's one line.
+    let page = midpoint(Role::TextInput, "Current page");
+    for control in ["Zoom in", "Zoom out", "Show or hide the side panel"] {
+        let at = h.get_by_label(control).rect().center();
+        assert!((at.y - page.y).abs() <= 1.5, "{control} at {at:?} is off the page box's line, {page:?}");
+    }
 }
 
 #[test]
@@ -1757,13 +1760,12 @@ fn malformed_panel_settings_preserve_other_preferences() {
 }
 
 #[test]
-fn rail_opens_a_panel_then_closes_the_open_one() {
+fn more_opens_a_panel_and_the_switch_closes_it() {
     let (mut h, c) = harness();
     let document = ok(&mut h, &c, "ui.state", json!({}))["documents"].clone();
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Bookmarks").click();
-    h.run_steps(4);
+    crate::support::open_side_panel(&mut h, "Bookmarks");
     h.get_by_label("This document has no bookmarks.");
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Bookmarks").click();
+    crate::support::click_side_switch(&mut h);
     h.run_steps(4);
     assert_eq!(dock(&mut h, &c)["side_open"], false);
     assert!(h.query_by_label("This document has no bookmarks.").is_none());
@@ -1817,14 +1819,13 @@ fn control_quit_retains_blocked_content_typing_after_cancel() {
 }
 
 #[test]
-fn read_mode_retains_existing_rail_click_to_close_policy() {
+fn the_switch_closes_the_side_panel_in_read_mode() {
     let (mut h, c) = harness();
     ok(&mut h, &c, "ui.set", json!({"key":"panel", "value":"bookmarks"}));
     ok(&mut h, &c, "ui.set", json!({"key":"mode", "value":"read"}));
     h.run_steps(3);
     assert_eq!(dock(&mut h, &c)["side_panel"], "Bookmarks");
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Bookmarks").click();
-    h.run_steps(3);
+    crate::support::click_side_switch(&mut h);
     assert_eq!(dock(&mut h, &c)["side_open"], false);
     assert_eq!(h.state().mode, pdfcraft_ui_egui::Mode::Read);
 }

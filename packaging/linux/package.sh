@@ -51,8 +51,8 @@ esac
 export PDFCRAFT_MAINTAINER="${PDFCRAFT_MAINTAINER:-Diar Fazliu <whatsthatbrother@users.noreply.github.com>}"
 IS_NIGHTLY=0
 if [[ "${PDFCRAFT_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
-  IS_NIGHTLY=1
-  export PDFCRAFT_BUILD_CHANNEL=nightly-v1
+  echo "error: Brother Pdfly has no nightly channel" >&2
+  exit 2
 fi
 LABEL_SUFFIX="${PDFCRAFT_BUILD_LABEL:+-$PDFCRAFT_BUILD_LABEL}"
 BASENAME="brother-pdfly-$VERSION$LABEL_SUFFIX-linux-$ARCH"

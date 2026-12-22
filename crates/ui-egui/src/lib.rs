@@ -1,4 +1,4 @@
-//! pdfcraft-ui-egui — the first PdfCraft shell (L7).
+//! pdfcraft-ui-egui — the first Brother Pdfly shell (L7).
 //!
 //! Layout grammar follows plan/acrobat/02-ui-ux.md §1: tab strip, mode bar, left tool panel,
 //! floating quick-action bar, document area, right panel + right rail with page navigation.
@@ -9,7 +9,7 @@
 // The settings object in `persist` is one `json!` literal past the default limit of 128.
 #![recursion_limit = "256"]
 
-/// PdfCraft as craft-update knows it, with its 128 px icon and accent colour: the update
+/// Brother Pdfly as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
@@ -18,7 +18,7 @@ pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     ..craft::update::suite::PDFCRAFT
 };
 
-/// PdfCraft as the framework's services know it (the host, About, recovery).
+/// Brother Pdfly as the framework's services know it (the host, About, recovery).
 pub const APP_INFO: craft::host::AppInfo =
     craft::host::AppInfo { id: pdfcraft_brand::folders::UNIX, name: pdfcraft_brand::NAME, version: env!("CARGO_PKG_VERSION") };
 
@@ -269,8 +269,14 @@ pub struct PdfCraftApp {
     pub(crate) dock_shown: craft::ui::contract::Tracked<std::collections::BTreeSet<craft::ui::docking::PanelKey>>,
     /// The side the rail of panel buttons sits on.
     pub rail_side: craft::behavior::DockSide,
-    /// Whether the rail's view controls sit in a bar above the document instead of in the rail (#5240).
+    /// Whether the view controls sit in a bar above the document instead of in the status bar (#5240).
     pub rail_controls_top: bool,
+    /// Whether the side panel was opened once with its tabs ([`Self::show_side_tabs_once`]).
+    pub(crate) side_tabs_shown: bool,
+    /// The side panel's width by document path, the last used first.
+    pub(crate) side_widths: Vec<(String, f32)>,
+    /// The document whose side panel width the dock shows.
+    pub(crate) side_width_of: Option<DocId>,
     pub session: Session,
     /// The interface language signature status captions were last drawn in.
     pub(crate) status_captions_lang: Option<i18n::Lang>,
@@ -367,7 +373,7 @@ pub struct PdfCraftApp {
     pub(crate) hotbar: hotbar::Hotbar,
     /// Preferences ▸ Appearance: light, dark, or as the system says.
     pub theme_preference: craft::theme::ModeChoice,
-    /// The suite the Appearance page reads its themes from: an in-memory one, as PdfCraft keeps
+    /// The suite the Appearance page reads its themes from: an in-memory one, as Brother Pdfly keeps
     /// its own appearance in its settings rather than in the suite's shared selection.
     pub(crate) suite: craft::theme_store::SuiteClient,
     /// The reading-colours preference (Preferences ▸ Reading colours): applied to every open
@@ -421,7 +427,7 @@ pub struct PdfCraftApp {
     pub fill_tool: fill_sign::FillTool,
     /// Colour for new Fill & Sign text and dates, kept across launches.
     pub fill_text_color: [f64; 3],
-    /// Border around new Fill & Sign text and dates, in points (0: none), until PdfCraft quits:
+    /// Border around new Fill & Sign text and dates, in points (0: none), until Brother Pdfly quits:
     /// each launch starts from [`Self::fill_text_default`].
     pub fill_text_border: f64,
     /// That border's own colour (`None`: the text's).
@@ -473,14 +479,14 @@ pub struct PdfCraftApp {
     pub recent_view: craft::ui::shell::RecentView,
     /// Home's recent files' order.
     pub recent_sort: craft::ui::shell::RecentSort,
-    /// Preferences: reopen the files that were open when PdfCraft last closed (#442).
+    /// Preferences: reopen the files that were open when Brother Pdfly last closed (#442).
     pub reopen_last_session: bool,
     /// Restore last view settings when reopening documents (Preferences ▸ Documents and view;
     /// #1767): the page, zoom and page display a file was last shown with. On by default.
     pub restore_last_view: bool,
     /// How files were last shown, most recent first (see `last_view`).
     pub last_views: Vec<last_view::LastView>,
-    /// The files open when PdfCraft last closed, read from the settings for
+    /// The files open when Brother Pdfly last closed, read from the settings for
     /// [`PdfCraftApp::reopen_last_files`].
     pub last_session: craft::platform::session::Session,
     /// What a quit that closes unsaved tabs one by one began with.

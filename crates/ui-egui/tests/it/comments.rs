@@ -239,7 +239,7 @@ fn sidebar_comment_centres_the_annotation_at_high_zoom() {
 
 #[test]
 fn dragging_over_text_with_the_highlighter_highlights_it() {
-    let mut h = harness(|app| app.set_option(&egui::Context::default(), "quick", "highlight").unwrap());
+    let mut h = visible_page_harness(|app| app.set_option(&egui::Context::default(), "quick", "highlight").unwrap());
     let (a, b) = {
         let v = &h.state().views[0];
         (v.glyph_screen_pos(0, 4).expect("text layer"), v.glyph_screen_pos(0, 14).expect("glyph"))
@@ -250,8 +250,9 @@ fn dragging_over_text_with_the_highlighter_highlights_it() {
     assert_eq!((c[0].subtype.as_str(), c[0].author.as_deref(), c[0].quads.len()), ("Highlight", Some("Tester"), 1));
     assert_eq!(h.state().views[0].session.comments.selection(), vec![(0, 0)], "the new comment is selected");
     assert_eq!(h.state().quick_tool, QuickTool::Comment(pdfcraft_ui_egui::comments::CommentTool::Highlight), "the highlighter stays on");
-    // The Comments panel opened with the tool and lists it.
-    h.get_by_role_and_label(Role::Button, "Comments");
+    // The Comments panel lists it.
+    crate::support::open_side_panel(&mut h, "Comments");
+    h.get_by_label("1 comment");
     assert_eq!(h.state().session.get(h.state().views[0].id).unwrap().can_undo(), Some("Add highlight"));
 }
 
@@ -2146,8 +2147,8 @@ fn comments_header_keeps_replies_visible_and_searches_from_its_first_action() {
     });
     let reply = h.get_by_label("3 replies").rect();
     assert!(reply.bottom() <= field(&h, "Add a comment").rect().top(), "the composer leaves the reply count visible");
-    let actions = ["Search comments", "Filter comments", "More options", "Close Comments"].map(|name| h.get_by_label(name).rect());
-    assert!(actions.windows(2).all(|pair| pair[0].right() <= pair[1].left()), "the four actions are ordered without overlap: {actions:?}");
+    let actions = ["Search comments", "Filter comments", "More options"].map(|name| h.get_by_label(name).rect());
+    assert!(actions.windows(2).all(|pair| pair[0].right() <= pair[1].left()), "the three actions are ordered without overlap: {actions:?}");
     let role = h.get_by_label("Search comments").accesskit_node().role();
     h.get_by_label("Search comments").click();
     h.run_steps(3);
@@ -2544,7 +2545,7 @@ fn replies_that_lead_nowhere_stay_comments_and_deeper_replies_join_their_thread(
     // Comments: the unnamed parent, the strikeout and the seven on page 2. Replies: the two
     // replies, not the Replace Text caret grouped with its strikeout (F-86).
     assert!(h.query_all_by_label("Comments").count() >= 1, "the panel title shows");
-    assert!(h.query_all_by_label("9").count() >= 1, "the count shows");
+    h.get_by_label("9 comments");
     h.get_by_label("2 replies");
     // A status whose comment no page lists is not a comment: no card, and nothing to pick on the
     // page where it sits.
@@ -3762,8 +3763,8 @@ fn a_closed_comments_panel_stays_closed_when_picking_comment_tools() {
     assert!(h.execute("comment.highlight"));
     h.run_steps(2);
     assert_eq!(crate::ui::right(h.state()), Some(RightPanel::Comments), "Acrobat opens Comments with the tools");
-    // In IconicMode::Rail clicking the active Comments rail button toggles the panel closed.
-    h.get_by_role_and_label(Role::Button, "Comments").click();
+    // The status bar's switch closes the panel.
+    crate::support::click_side_switch(&mut h);
     h.run_steps(2);
     assert_eq!(crate::ui::right(h.state()), None);
     for tool in ["select", "comment.underline", "comment.note", "comment.highlight"] {
@@ -3778,12 +3779,12 @@ fn a_closed_comments_panel_stays_closed_when_picking_comment_tools() {
     let mut again = crate::control::new_app();
     again.apply_settings(&h.state().settings_snapshot());
     assert!(again.comments_panel_closed, "the choice survives a restart");
-    // Opening it again from the rail lets the tools open it once more.
-    h.get_by_role_and_label(Role::Button, "Comments").click();
+    // Opening it again lets the tools open it once more.
+    crate::support::click_side_switch(&mut h);
     h.run_steps(2);
     assert_eq!(crate::ui::right(h.state()), Some(RightPanel::Comments));
     assert!(!h.state().comments_panel_closed);
-    // What the rail and View menu call; "Bookmarks" labels two controls on screen.
+    // What the tabs and the View menu call; "Bookmarks" labels two controls on screen.
     h.state_mut().choose_right_panel(Some(RightPanel::Bookmarks));
     h.state_mut().choose_right_panel(None);
     h.run_steps(2);
@@ -4325,7 +4326,7 @@ trailer << /Root 1 0 R >>
 /// A Replace Text proposal: a strikeout and a caret grouped by `/IRT` and `/RT /Group`, with the
 /// pop-up `open`. `caret_first` writes the caret as the group's primary, holding the replacement,
 /// with the strikeout grouped under it; otherwise the strikeout is the primary and the
-/// replacement is on the caret grouped under it, as PdfCraft used to write it.
+/// replacement is on the caret grouped under it, as Brother Pdfly used to write it.
 fn replace_text_pdf(caret_first: bool, open: bool) -> Vec<u8> {
     let primary = if caret_first { 4 } else { 5 };
     let strike = format!(
@@ -5664,7 +5665,7 @@ fn edit_delete_from_a_native_menu_under_the_full_screen_prompt_leaves_the_commen
 #[test]
 fn properties_dialog_makes_the_text_box_font_size_default() {
     let blue = [0.0, 0.47, 0.84];
-    let mut h = harness(|_| {});
+    let mut h = visible_page_harness(|_| {});
     let font_size_of_last = |h: &Harness<'static, PdfCraftApp>| {
         let s = h.state();
         let doc = s.session.get(s.views[0].id).unwrap();

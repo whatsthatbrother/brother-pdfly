@@ -9,13 +9,17 @@ Fazliu. It includes open-source code under MIT OR Apache-2.0, whose notices are 
 ### New
 
 - **Brother Workly Office Setup** (`apps/workly-setup`), the suite's installer: choose the apps,
-  for yourself or for everyone, the folder and a Desktop shortcut, in English or Albanian. The
+  for yourself or for everyone, the folder and a Desktop shortcut. The
   **offline** setup carries the packages; the **online** one downloads only the chosen apps from the
   release and checks each against the SHA-256 it was built with before running it. Apps that are
   not out yet (Slidely, Docly, Sheetly, Notely) are listed as coming soon and cannot be chosen.
+- **Side panel with tabs:** Comments, Pages and Layers are tabs, and More opens the other panels. The
+  icon column is gone: the page box, zoom and page display are in the status bar, which also opens
+  and closes the panel. The panel keeps its width per document.
+- **Sharper small text.** On screen, small text stands on the pixel rows, so it no longer looks soft
+  at 1080p and 1440p. Print and export are unchanged.
 - **Swiss paper layout:** the suite mark in the title bar; the menus with the command search in the
-  middle and Save and Print at the end; the modes on their own row; a status bar with the page, the
-  zoom and the text-recognition language; the All tools list in groups.
+  middle and Save and Print at the end; the modes on their own row; a status bar; the All tools list in groups.
 - **New icons** for the whole suite by Diar Fazliu: Pdfly in teal, and Slidely, Docly, Sheetly and
   Notely in Setup.
 - **Faster menus.** Moving through an open menu no longer rebuilds every menu on each pointer move.
@@ -72,8 +76,8 @@ Fazliu. It includes open-source code under MIT OR Apache-2.0, whose notices are 
 - The built-in OCR engine reads only unaccented Latin. For Albanian, use Tesseract (above).
 - Editing existing text is fragile on some real-world files (tables, columns, rotated text, some
   subset fonts).
-- Rendering uses the vendored hayro renderer. Its fidelity is not yet measured against other
-  readers; `cargo xtask render-oracle` is the plan.
-- Very large files (500+ pages) are loaded in memory whole.
-- The app icon is a placeholder until the final logo.
+- Pages are drawn by the vendored hayro renderer. Against Poppler, 229 test files differ by 2.2% of
+  pixels on average; it is not yet compared with Acrobat.
+- A file is held in memory whole: about its own size to read it, and twice that while editing. A file near
+  1 GB needs that much free memory; the number of pages matters less.
 - The Windows build is not code-signed, so Windows SmartScreen will warn on first run.

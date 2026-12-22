@@ -30,7 +30,7 @@ pub(super) fn text_of(doc: &Document, d: &Dict, key: &[u8]) -> Option<String> {
     d.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_string().map(|s| s.to_text()))
 }
 
-/// The SOM path of a field: its `/PCSom` when PdfCraft generated it, else its name.
+/// The SOM path of a field: its `/PCSom` when Brother Pdfly generated it, else its name.
 fn som_of(doc: &Document, f: &FieldDatum) -> String {
     doc.get(f.obj).as_dict().and_then(|d| text_of(doc, d, crate::pdf::SOM_KEY)).unwrap_or_else(|| f.name.clone())
 }
@@ -151,12 +151,12 @@ fn date_pattern_of(doc: &Document, f: &FieldDatum) -> Option<String> {
     named(b"K", "AFDate_KeystrokeEx(").or_else(|| named(b"F", "AFDate_FormatEx("))
 }
 
-/// The time patterns of a time field PdfCraft laid out (#8411): its `AFTime_KeystrokeEx`, which
+/// The time patterns of a time field Brother Pdfly laid out (#8411): its `AFTime_KeystrokeEx`, which
 /// it holds the time in, then its `AFTime_FormatEx`, which a time may also be typed in.
 fn time_patterns_of(doc: &Document, f: &FieldDatum) -> Option<Vec<String>> {
     let d = doc.get(f.obj);
     let d = d.as_dict()?;
-    // Only the fields PdfCraft generated: another form's time script says nothing of its data.
+    // Only the fields Brother Pdfly generated: another form's time script says nothing of its data.
     d.get(crate::DATE_KEY)?;
     let aa = doc.resolve(d.get(b"AA")?);
     let aa = aa.as_dict()?;

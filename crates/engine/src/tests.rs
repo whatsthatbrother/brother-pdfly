@@ -3572,7 +3572,7 @@ fn normal_appearance(doc: &pdfcraft_cos::Document, num: u32) -> String {
 /// #5939 review: the first signature removes `/NeedAppearances`, so the fields are drawn from
 /// their values first; without that, `name` and `town` would show their empty placeholders. A
 /// field whose own appearance draws its value keeps it rather than get a `?` for `北`, which no
-/// font PdfCraft draws with has; `ň` is drawn from the bundled Inter face (#6822).
+/// font Brother Pdfly draws with has; `ň` is drawn from the bundled Inter face (#6822).
 #[test]
 fn the_first_signature_draws_the_fields_need_appearances_left_to_the_viewer() {
     let p12 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../sign/tests/data/ec-p256.p12")).unwrap();
@@ -7925,7 +7925,7 @@ fn scripts_in_an_xfa_form_see_the_xfa_plugin_installed() {
     assert_eq!((o.error, o.result.as_deref()), (None, Some("undefined number 3.5")));
 }
 
-/// #3940: a document-level script that defines the helper and then calls a method PdfCraft lacks
+/// #3940: a document-level script that defines the helper and then calls a method Brother Pdfly lacks
 /// (an Acrobat form copying a button icon at open) left every calculated field blank. The
 /// helper stays defined, the form calculates, and the error is reported once.
 #[test]
@@ -12632,7 +12632,7 @@ fn copy_image_finds_a_form_picture_whose_size_is_given_by_reference() {
             let case = format!("{picture}, tiny {tiny}");
             assert_eq!(d.page_image_at(0, [100.0, 100.0]), Some(0), "{case}");
             assert_eq!(d.page_image_copy_file(0, 0).unwrap(), ("jpg", jpeg.clone()), "{case}");
-            // Pasting reads only the size through a reference: it checks pictures PdfCraft wrote
+            // Pasting reads only the size through a reference: it checks pictures Brother Pdfly wrote
             // itself, whose /Subtype is always in place.
             if picture.contains("/Subtype /Image") {
                 let cos = &d.editor.as_ref().unwrap().cos;
@@ -13535,7 +13535,7 @@ fn certified_xfa(original: &[u8]) -> Arc<Vec<u8>> {
 }
 
 /// What opening an XFA form writes (its layout, the values from its data, its open scripts) is
-/// PdfCraft's own working revision, not a change to the file: a certified government form
+/// Brother Pdfly's own working revision, not a change to the file: a certified government form
 /// opened untouched is not "altered since it was signed" (#2759). Once the user changes it, or
 /// saves, the file Save writes is what is judged, open-time revisions included.
 #[test]
@@ -18358,7 +18358,7 @@ fn inline_conversions_refuse_office_documents_without_running_libreoffice() {
 }
 
 /// A file encrypted with revision 4 whose crypt filter names AESV3 (AES-256) with a 16-byte
-/// key: PdfCraft opens it, but a rewrite puts its objects in an object stream encrypted in a
+/// key: Brother Pdfly opens it, but a rewrite puts its objects in an object stream encrypted in a
 /// way no reader can open again. User password empty, owner password "o". `pad` zeros in an
 /// array on the page make the file larger than its rewrite, which packs the page into a
 /// compressed object stream, so Reduce File Size would keep the copy.

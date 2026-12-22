@@ -190,7 +190,7 @@ fn a_failed_update_says_why_at_the_next_start() {
     let mut app = super::PdfCraftApp::new();
     super::notify_failed_update(&mut app, &paths);
     assert!(app.toast.is_none(), "{:?}", app.toast);
-    // The file is outside PdfCraft's hands: a long one is cut, not shown whole. Its start and its
+    // The file is outside Brother Pdfly's hands: a long one is cut, not shown whole. Its start and its
     // end stay, and the end of a failed put-back says where the previous files are.
     let long = format!(
         "couldn't replace pdfcraft.exe ({}); couldn't put back pdfcraft.exe (Access is denied). The previous files are in C:\\Brother Pdfly\\update-recovery-1",
@@ -355,8 +355,8 @@ fn surface_fit_never_empties_or_overflows_a_surface() {
 fn a_gpu_error_while_a_window_is_set_up_is_returned_not_a_panic() {
     // Issue #519: on a 2015 Intel GPU, wgpu's GL backend couldn't configure the window's
     // surface (`GpuWaitTimeout`), and wgpu's default error handler panicked before the app was
-    // created, so PdfCraft never got to retry with OpenGL. vendor/egui-wgpu configures a new
-    // window's surface inside `catch_errors`. A real device on PdfCraft's own GPU settings,
+    // created, so Brother Pdfly never got to retry with OpenGL. vendor/egui-wgpu configures a new
+    // window's surface inside `catch_errors`. A real device on Brother Pdfly's own GPU settings,
     // and an error wgpu raises before anything reaches the driver: a texture one pixel wider
     // than the device allows.
     use eframe::wgpu;

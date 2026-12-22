@@ -1,6 +1,6 @@
 //! A Model Context Protocol server over the automation tools.
 //!
-//! **Opt-in only.** Nothing in PdfCraft starts this server on its own: it runs when a user
+//! **Opt-in only.** Nothing in Brother Pdfly starts this server on its own: it runs when a user
 //! launches `brother-pdfly-cli mcp` (usually by adding that command to their agent's MCP
 //! configuration), and stops when its input closes. It opens no network port; the transport is
 //! newline-delimited JSON-RPC 2.0 over stdin/stdout.

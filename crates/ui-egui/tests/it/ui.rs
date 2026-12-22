@@ -205,13 +205,13 @@ fn page_controls_full_screen_button_enters_full_screen() {
     h.run_steps(3);
     let zoom_out = h.get_by_label("Zoom out").rect();
     let full_screen = h.get_by_label("Full screen mode");
-    assert!(full_screen.rect().top() >= zoom_out.bottom(), "the full-screen button sits below Zoom out");
+    assert!(full_screen.rect().left() >= zoom_out.right(), "the full-screen button follows Zoom out");
     // The icon toggle reports its unpressed state to the platform as off.
     assert_eq!(full_screen.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
     full_screen.click();
     h.run_steps(2);
     assert!(h.state().full_screen());
-    // Full-screen reading shows the document body alone, so the rail is hidden while on.
+    // Full-screen reading shows the document body alone, so the status bar is hidden while on.
     assert!(h.query_by_label("Full screen mode").is_none());
 }
 
@@ -815,14 +815,12 @@ fn opening_a_pdf_shows_comments_and_bookmarks() {
     let mut h = harness(|app| app.open_bytes(&egui::Context::default(), "fixture.pdf", None, FIXTURE.to_vec()).expect("fixture opens"));
     // Documents with comments open on the Comments panel, like Acrobat.
     h.get_by_label_contains("Check the numbers");
-    // The rail's icon: the open column's tabs are named alike.
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Bookmarks").click();
-    h.run_steps(3);
+    crate::support::open_side_panel(&mut h, "Bookmarks");
     h.get_by_label("Alpha section");
     h.get_by_label("Beta section");
 }
 
-/// #1590: side panes the user closed stay closed when PdfCraft restarts and opens another PDF,
+/// #1590: side panes the user closed stay closed when Brother Pdfly restarts and opens another PDF,
 /// even one with comments and bookmarks, which would otherwise open on the Comments panel.
 #[test]
 fn closed_side_panes_stay_closed_after_a_restart_and_opening_a_pdf() {
@@ -874,8 +872,7 @@ fn closed_right_panel_stays_closed_for_a_document_asking_for_its_outline() {
 fn navigation_rail_toggles_between_right_and_left_and_persists() {
     let mut h = harness(|app| app.open_bytes(&egui::Context::default(), "fixture.pdf", None, FIXTURE.to_vec()).expect("fixture opens"));
     assert_eq!(side(&mut h, "rail_side"), "right");
-    h.get_by_label("Dock navigation rail on Left").click();
-    h.run_steps(3);
+    crate::support::pick_page_display(&mut h, "Dock side panels on the Left");
     assert_eq!(side(&mut h, "rail_side"), "left");
     let saved = h.state().settings_snapshot();
     let mut h2 = harness(move |app| app.apply_settings(&saved));
@@ -913,7 +910,7 @@ fn preferences_keep_the_floating_toolbar_in_the_page_margin() {
     apply(&mut h, "Animation effects", "Off");
     assert_eq!(toolbar(&h), start, "applying another preference moved the floating toolbar");
     apply(&mut h, "Navigation rail side", "Left");
-    let (rail, tools, moved) = (h.get_by_role_and_label(Role::Button, "Bookmarks").rect(), tools_dock_rect(&h), toolbar(&h));
+    let (rail, tools, moved) = (crate::support::side_tab(&h, "Layers").rect(), tools_dock_rect(&h), toolbar(&h));
     assert!(rail.right() <= moved.left(), "the toolbar at {moved:?} covers the rail at {rail:?}");
     assert!(tools.right() <= moved.left(), "the toolbar at {moved:?} covers the Tools pane at {tools:?}");
     assert!(moved.left() - tools.right() < moved.width(), "the toolbar at {moved:?} left the margin beside the Tools pane at {tools:?}");
@@ -980,10 +977,10 @@ fn a_toolbar_saved_while_hidden_comes_back_past_the_tools_pane() {
     }
 }
 
-/// One automation request that closes the Tools pane and moves the rail to the left leaves the floating toolbar just
-/// past the rail, not over it: the Tools pane's rule moves it by the pane's width and the rail's by the rest (#9348).
+/// One automation request that closes the Tools pane and moves the rail to the left leaves the floating toolbar in
+/// the page's margin: the Tools pane's rule moves it by the pane's width (#9348).
 #[test]
-fn closing_tools_and_moving_the_rail_at_once_keeps_the_toolbar_past_the_rail() {
+fn closing_tools_and_moving_the_side_panels_at_once_keeps_the_toolbar_in_the_margin() {
     use egui::accesskit::Role;
     let mut h = harness(|app| app.open_bytes(&egui::Context::default(), "fixture.pdf", None, FIXTURE.to_vec()).expect("fixture opens"));
     h.state_mut().choose_right_panel(None);
@@ -991,9 +988,9 @@ fn closing_tools_and_moving_the_rail_at_once_keeps_the_toolbar_past_the_rail() {
     pdfcraft_ui_egui::side_panels::command(h.state_mut(), false, &serde_json::json!({ "panel": "tools", "open": false, "rail_side": "left" }))
         .expect("the request applies");
     h.run_steps(4);
-    let (rail, bar) = (h.get_by_role_and_label(Role::Button, "Bookmarks").rect(), h.get_by_role_and_label(Role::Toolbar, "Toolbar").rect());
-    assert!(rail.right() <= bar.left(), "the toolbar at {bar:?} covers the rail at {rail:?}");
-    assert!(bar.left() - rail.right() < bar.width(), "the toolbar at {bar:?} left the margin beside the rail at {rail:?}");
+    // Nothing is open at the start of the window: the toolbar stands beside its edge.
+    let bar = h.get_by_role_and_label(Role::Toolbar, "Toolbar").rect();
+    assert!(bar.left() >= 0.0 && bar.left() < bar.width(), "the toolbar at {bar:?} left the margin beside the window's edge");
 }
 
 /// Reset side panels with the navigation rail on the left puts the floating toolbar just past the Tools pane, which starts
@@ -1081,22 +1078,19 @@ fn a_toolbar_dragged_while_the_window_controls_are_hidden_stays_where_it_was_put
     assert!((after.left() - dragged.left()).abs() < 1.0, "the toolbar dragged to {dragged:?} moved to {after:?} once the controls came back");
 }
 
-/// The view controls (page number, page stepping, zoom) can sit in a bar above the document instead of the rail
-/// (#5240): the rail's button and Preferences move them, the choice persists, and the controls stay reachable in
+/// The view controls (page number, page stepping, zoom) can sit in a bar above the document instead of the
+/// status bar (#5240): its Page display menu and Preferences move them, the choice persists, and the controls stay reachable in
 /// either place.
 #[test]
 fn view_controls_move_to_a_bar_at_the_top_and_persist() {
     let mut h = harness(|app| app.open_bytes(&egui::Context::default(), "fixture.pdf", None, FIXTURE.to_vec()).expect("fixture opens"));
     assert_eq!(side(&mut h, "rail_controls"), "rail");
-    // In the rail the dock-side buttons are there; the way back is not.
-    assert!(h.query_by_label("Dock navigation rail on Left").is_some());
-    assert!(h.query_by_label("Show navigation controls in the Rail").is_none());
-    h.get_by_label("Show navigation controls at the Top").click();
-    h.run_steps(3);
+    // In the status bar the way back is not there.
+    assert!(h.query_by_label("Show navigation controls in the Status bar").is_none());
+    crate::support::pick_page_display(&mut h, "Show navigation controls at the Top");
     assert_eq!(side(&mut h, "rail_controls"), "top");
-    // In the bar the way back is there, the rail's side buttons are not, and the page controls are still on screen.
-    assert!(h.query_by_label("Show navigation controls in the Rail").is_some());
-    assert!(h.query_by_label("Dock navigation rail on Left").is_none());
+    // In the bar the way back is there, and the page controls are still on screen.
+    assert!(h.query_by_label("Show navigation controls in the Status bar").is_some());
     assert!(h.query_by_label("Current page").is_some(), "the page box is reachable in the top bar");
     let saved = h.state().settings_snapshot();
     let mut h2 = harness(move |app| {
@@ -1104,7 +1098,7 @@ fn view_controls_move_to_a_bar_at_the_top_and_persist() {
         app.open_bytes(&egui::Context::default(), "fixture.pdf", None, FIXTURE.to_vec()).expect("fixture opens");
     });
     assert_eq!(side(&mut h2, "rail_controls"), "top", "the placement came back after a restart");
-    h2.get_by_label("Show navigation controls in the Rail").click();
+    h2.get_by_label("Show navigation controls in the Status bar").click();
     h2.run_steps(3);
     assert_eq!(side(&mut h2, "rail_controls"), "rail");
     h2.set_option("dialog", "preferences").unwrap();
@@ -1139,14 +1133,12 @@ fn read_mode_rail_buttons_open_their_panels() {
     assert_eq!(h.state().mode, Mode::Read);
     assert_eq!(right(h.state()), None, "Read mode opens with the panes closed");
     assert!(h.query_by_label("Alpha section").is_none());
-    h.get_by_label("Bookmarks").click();
-    h.run_steps(3);
+    crate::support::open_side_panel(&mut h, "Bookmarks");
     assert_eq!(right(h.state()), Some(RightPanel::Bookmarks));
     h.get_by_label("Alpha section");
     h.get_by_label("Beta section");
-    // The same button closes them again (the open panel's title is also "Bookmarks").
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Bookmarks").click();
-    h.run_steps(3);
+    // The switch closes them again.
+    crate::support::click_side_switch(&mut h);
     assert_eq!(right(h.state()), None);
     assert!(h.query_by_label("Alpha section").is_none());
     // A document that asks for its outline (/PageMode /UseOutlines) shows it in Read mode too,
@@ -1210,8 +1202,7 @@ fn read_mode_closes_the_panes_and_leaving_it_brings_them_back() {
     // A pane opened in Read mode stays open on the way out.
     run_command(&mut h, "view.read_mode");
     h.run_steps(2);
-    h.get_by_label("Page thumbnails").click();
-    h.run_steps(2);
+    crate::support::open_side_panel(&mut h, "Pages");
     h.get_by_label("All tools").click();
     h.run_steps(3);
     assert_eq!(right(h.state()), Some(RightPanel::Pages));
@@ -1295,12 +1286,10 @@ fn a_pane_closed_in_read_mode_stays_closed_when_leaving_it() {
     run_command(&mut h, "view.read_mode");
     h.run_steps(3);
     assert_eq!(right(h.state()), None);
-    // Open Comments from the rail, then close it again.
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Comments").click();
-    h.run_steps(3);
+    // Open Comments, then close it again.
+    crate::support::open_side_panel(&mut h, "Comments");
     assert_eq!(right(h.state()), Some(RightPanel::Comments));
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Comments").click();
-    h.run_steps(3);
+    crate::support::click_side_switch(&mut h);
     assert_eq!(right(h.state()), None);
     assert!(h.state().comments_panel_closed);
     // Leave Read mode through the toolbar.
@@ -2025,8 +2014,8 @@ fn files_and_quit_from_the_operating_system() {
     assert!(closing);
 }
 
-/// #585: File Explorer's "Combine files in PdfCraft" starts one launch per selected file, and the
-/// running PdfCraft collects them (an `open_for(.., "combine")` each) into its Combine files tab.
+/// #585: File Explorer's "Combine files in Brother Pdfly" starts one launch per selected file, and the
+/// running Brother Pdfly collects them (an `open_for(.., "combine")` each) into its Combine files tab.
 #[test]
 fn files_to_combine_from_the_operating_system() {
     let dir = std::env::temp_dir().join(format!("pdfcraft-os-combine-{}", std::process::id()));
@@ -2795,13 +2784,11 @@ fn page_size_hint_hides_under_a_covering_layer() {
     assert!(page_size_badge(&h).is_none(), "the foreground surface covers the hover zone");
 }
 
-/// #3282: in a short window the rail's panel buttons scroll above the page navigation instead of
-/// being drawn under the page number field.
+/// #3282: a short, narrow window keeps the page box, the zoom and the side panel's tabs inside it, clear of each other,
+/// with the side panels on either side.
 #[test]
-fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
-    // The rail starts on the right; the dock button moves it to the left.
+fn a_short_window_keeps_the_view_controls_and_the_side_tabs_on_screen() {
     for on_left in [false, true] {
-        // Short, but with room in the rail's scrolling part for a whole button under the three top rows and the status bar.
         let (width, height) = (1000.0, 630.0);
         let mut h = Harness::builder().with_size(egui::vec2(width, height)).build_eframe(move |cc| {
             crate::support::install_runtime(&cc.egui_ctx);
@@ -2814,39 +2801,20 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
         });
         crate::support::settle(&mut h);
         if on_left {
-            h.get_by_label("Dock navigation rail on Left").click();
-            crate::support::settle(&mut h);
+            crate::support::pick_page_display(&mut h, "Dock side panels on the Left");
         }
-        // The comfortable-density rail is 50 points wide.
-        let rail_width = 50.0;
-        let in_rail = |r: egui::Rect| if on_left { r.right() <= rail_width } else { r.left() >= width - rail_width };
-        let rail = |h: &Harness<'static, PdfCraftApp>, label: &str| {
-            h.query_all_by_label(label).map(|n| n.rect()).find(|r| in_rail(*r)).unwrap_or_else(|| panic!("{label} in the rail"))
-        };
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
         let page = h.get(By::new().role(egui::accesskit::Role::TextInput).label("Current page")).rect();
-        assert!(in_rail(page) && page.bottom() <= height, "page field {page:?} in the rail");
-        let dock_label = if on_left { "Dock navigation rail on Right" } else { "Dock navigation rail on Left" };
-        let dock = rail(&h, dock_label);
-        assert!(dock.top() >= page.bottom() && dock.bottom() <= height, "dock button {dock:?} stays below navigation and inside the window");
-        assert!(rail(&h, "Comments").bottom() <= page.top(), "the first button sits above the page field");
-        assert!(rail(&h, "Properties").top() >= page.top(), "the window is short enough that the buttons must scroll");
-        let first = rail(&h, "Comments");
-        let over = first.center();
-        h.event(egui::Event::PointerMoved(over));
-        for _ in 0..8 {
-            h.event(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -200.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: egui::Modifiers::NONE,
-                source: egui::MouseWheelSource::Unknown,
-            });
-            h.run_steps(4);
+        for control in ["Zoom in", "Full screen mode", "Page display", "Show or hide the side panel"] {
+            let at = h.get_by_label(control).rect();
+            assert!(window.contains_rect(at) && at.left() >= page.right(), "{control} at {at:?}, the page box at {page:?}");
         }
-        let tags = rail(&h, "Properties");
-        assert!(tags.top() >= first.top(), "Properties {tags:?} is fully visible in the scrolling area");
-        assert!(tags.bottom() <= page.top(), "Properties {tags:?} scrolls into view above the page field {page:?}");
-        assert_eq!(h.get(By::new().role(egui::accesskit::Role::TextInput).label("Current page")).rect(), page, "navigation stays put");
+        let more = h.get_by_label("More panels").rect();
+        for tab in ["Comments", "Pages", "Layers"] {
+            let tab = crate::support::side_tab(&h, tab).rect();
+            assert!(window.contains_rect(tab) && tab.right() <= more.left() && tab.bottom() <= page.top(), "{tab:?}, More at {more:?}");
+            assert_eq!(tab.center().x < width / 2.0, on_left, "the tabs are on the side the panels are docked at");
+        }
     }
 }
 

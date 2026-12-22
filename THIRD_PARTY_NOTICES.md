@@ -68,11 +68,12 @@ changes against the upstream commit above are:
 - Menus and the command palette mark the active row with the hover tint and the row's own ink
   (`CommandHighlight::Hover`), so a row's path and shortcut stay readable; the light hover tint is
   a step darker so the active row shows.
-- A page label wider than the page box (such as "Cover") is set at caption size instead of being
-  cut off.
+- The side panels have three tabs (Comments, Pages, Layers) and a More menu in place of the icon column; the
+  view controls are in the status bar, where the page box fits the longest page label.
 - OCR through Tesseract offers Albanian (`sq` → `sqi`) and Macedonian (`mk` → `mkd`).
 - The Swiss paper layout: paper colours in the light theme, the Brother Workly Office mark in the
   title bar, the menus and the modes on two rows, a status bar, the All tools list in groups.
+- On screen, small upright text is fitted to the rows of pixels (`vendor/hayro/src/screen_text.rs`).
 - The menus no longer rebuild their model on frames whose only input is pointer movement, and
   command lookups use an index (`pdfcraft_engine::commands::command`).
 - New app `apps/workly-setup` (Brother Workly Office Setup), written for Brother Pdfly; not part of
@@ -80,7 +81,7 @@ changes against the upstream commit above are:
 
 **Not rebranded on purpose**
 
-- The upstream nightly channel (`ai.storyteller.pdfcraft.nightly`, `pdfcraft-nightly*` icons and
-  scripts): it is tied to the upstream `craft-nightly` service and Brother Pdfly does not ship it.
-- Code comments, test fixtures and internal markers still say PdfCraft (the crates are PdfCraft's).
+- The upstream nightly channel (`ai.storyteller.pdfcraft.nightly`, `pdfcraft-nightly*` icons): it is tied to the upstream `craft-nightly` service and Brother Pdfly does not ship it; its
+  packaging scripts are removed.
+- Test fixtures and some identifiers (`PdfCraftApp`, the `pdfcraft-*` crates) keep the PdfCraft name.
 - Content-stream markers such as `%PdfCraft` that the engine uses to recognise its own edits.
