@@ -1,0 +1,140 @@
+# Installs Brother Pdfly with Brother Workly Office Setup the way a person does, by its own window, and checks what
+# that leaves on the computer; then starts the app, times its menus and removes it again.
+#
+#   pwsh packaging/windows/check-setup.ps1 -Setup <setup.exe> -Out <folder for screenshots and report.txt>
+#
+# Meant for a throwaway Windows (a CI runner or a virtual machine): it installs and uninstalls for the current user.
+param(
+  [Parameter(Mandatory)] [string] $Setup,
+  [Parameter(Mandatory)] [string] $Out
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Mouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(120); mouse_event(2,0,0,0,UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4,0,0,0,UIntPtr.Zero); }
+}
+'@
+[void][Mouse]::SetProcessDPIAware()
+New-Item -ItemType Directory -Force $Out | Out-Null
+$report = Join-Path $Out 'report.txt'
+$script:failed = 0
+function Note([string] $text) { Write-Output $text; Add-Content $report $text }
+function Check([string] $what, [bool] $ok) { if (-not $ok) { $script:failed++ }; Note ("{0}  {1}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $what) }
+function Shot([string] $name) {
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+  $bmp.Save((Join-Path $Out "$name.png")); $g.Dispose(); $bmp.Dispose()
+}
+$auto = [System.Windows.Automation.AutomationElement]
+function Window([int] $id, [int] $seconds) {
+  $by = [System.Windows.Automation.PropertyCondition]::new($auto::ProcessIdProperty, $id)
+  for ($i = 0; $i -lt $seconds * 2; $i++) {
+    $w = $auto::RootElement.FindFirst('Children', $by); if ($w) { return $w }
+    Start-Sleep -Milliseconds 500
+  }
+}
+function Find($window, [string] $pattern, [int] $seconds) {
+  for ($i = 0; $i -lt $seconds * 2; $i++) {
+    foreach ($e in $window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+      try { if ($e.Current.Name -match $pattern) { return $e } } catch { }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+}
+function Press($element) { $r = $element.Current.BoundingRectangle; [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
+
+$os = Get-CimInstance Win32_OperatingSystem
+Note "Windows: $($os.Caption) $($os.Version); display: $((Get-CimInstance Win32_VideoController | ForEach-Object Name) -join ', ')"
+Note "Setup: $(Split-Path -Leaf $Setup), $([math]::Round((Get-Item $Setup).Length / 1MB)) MB"
+
+$folder = Join-Path $env:LOCALAPPDATA 'Programs\Brother Workly Office\Brother Pdfly'
+$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+function Installed { Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*' | Select-Object -First 1 }
+
+# ---- Setup -------------------------------------------------------------------------------------
+$p = Start-Process $Setup -PassThru -RedirectStandardError (Join-Path $Out 'setup-stderr.txt')
+$w = Window $p.Id 60
+Check 'Setup opens a window' ($null -ne $w)
+if (-not $w) { Shot 'setup-0-none'; Note "Setup exited: $($p.HasExited) $($p.ExitCode)"; Get-Content (Join-Path $Out 'setup-stderr.txt') | ForEach-Object { Note $_ }; exit 1 }
+$install = Find $w '^Install 1 app$' 30
+Shot 'setup-1-choose'
+Check 'Setup offers to install Brother Pdfly' ($null -ne $install)
+if (-not $install) { exit 1 }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+Press $install
+Start-Sleep 2; Shot 'setup-2-installing'
+$done = Find $w "You're all set|The installation stopped" 300
+$seconds = [math]::Round($clock.Elapsed.TotalSeconds)
+Start-Sleep 1; Shot 'setup-3-done'
+Check "Setup finishes the installation ($seconds s)" ($done -and $done.Current.Name -match 'all set')
+if (-not ($done -and $done.Current.Name -match 'all set')) {
+  $log = Join-Path $env:TEMP 'brother-workly-setup\pdfly-install.log'
+  if (Test-Path $log) { Copy-Item $log $Out }
+}
+Check 'the app is in the per-user folder' (Test-Path (Join-Path $folder 'brother-pdfly.exe'))
+Check 'the command-line tool is beside it' (Test-Path (Join-Path $folder 'brother-pdfly-cli.exe'))
+$entry = Installed
+Check "Windows lists it under Installed apps ($($entry.DisplayName) $($entry.DisplayVersion), $($entry.Publisher))" ($null -ne $entry)
+Check 'the publisher is Diar Fazliu' ($entry.Publisher -eq 'Diar Fazliu')
+$shell = New-Object -ComObject WScript.Shell
+$desktop = Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter '*Pdfly*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 1
+$start = Get-ChildItem (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs') -Recurse -Filter '*Pdfly*.lnk' -ErrorAction SilentlyContinue | Select-Object -First 1
+Check 'the Desktop shortcut works' ($desktop -and (Test-Path $shell.CreateShortcut($desktop.FullName).TargetPath -ErrorAction SilentlyContinue))
+Check 'it is in the Start menu' ($null -ne $start)
+
+# ---- The app, opened from Setup's last step ------------------------------------------------------
+$launch = Find $w '^Launch' 10
+if ($launch) { Press $launch }
+$app = $null
+for ($i = 0; $i -lt 60 -and -not $app; $i++) { $app = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
+Check "Setup's Launch button starts the app" ($null -ne $app)
+if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+if (-not $app) { $app = Start-Process (Join-Path $folder 'brother-pdfly.exe') -PassThru }
+$aw = Window $app.Id 90
+Check 'the app opens its window' ($null -ne $aw)
+Start-Sleep 8
+if ($aw) { [void][Mouse]::SetForegroundWindow([IntPtr]$aw.Current.NativeWindowHandle) }
+Shot 'app-1-home'
+Note "memory with nothing open: $([math]::Round((Get-Process -Id $app.Id).WorkingSet64 / 1MB)) MB"
+
+# How long after the pointer reaches a menu row that row lights up on screen. On a runner without a graphics card the
+# picture is drawn by the processor, so a real computer is faster than this.
+$file = if ($aw) { Find $aw '^File$' 30 }
+if ($file) {
+  Press $file; Start-Sleep 1; Shot 'app-2-menu'
+  $r = $file.Current.BoundingRectangle
+  $x = [int]($r.X + 30); $times = @()
+  $dot = [System.Drawing.Bitmap]::new(1, 1); $g = [System.Drawing.Graphics]::FromImage($dot)
+  $size = [System.Drawing.Size]::new(1, 1)
+  for ($n = 0; $n -lt 30; $n++) {
+    $y = [int]($r.Bottom + 25 + ($n % 6) * 28)
+    # The pointer hides nothing in a screen copy; the sample is off the text, at the row's start.
+    $at = [System.Drawing.Point]::new($x - 24, $y)
+    $g.CopyFromScreen($at, [System.Drawing.Point]::Empty, $size); $before = $dot.GetPixel(0, 0).ToArgb()
+    $t = [Diagnostics.Stopwatch]::StartNew(); [void][Mouse]::SetCursorPos($x, $y)
+    do { $g.CopyFromScreen($at, [System.Drawing.Point]::Empty, $size) } while ($dot.GetPixel(0, 0).ToArgb() -eq $before -and $t.ElapsedMilliseconds -lt 1000)
+    if ($t.ElapsedMilliseconds -lt 1000) { $times += $t.Elapsed.TotalMilliseconds }
+    Start-Sleep -Milliseconds 150
+  }
+  if ($times.Count) {
+    $s = $times | Sort-Object
+    Note ("menu row lights up after: median {0:n0} ms, slowest {1:n0} ms ({2} of 30 moves seen)" -f $s[[int]($s.Count / 2)], $s[-1], $s.Count)
+  } else { Note 'menu timing: no row change was seen' }
+} else { Note 'menu timing: the File menu was not found' }
+
+# ---- Removal -------------------------------------------------------------------------------------
+Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue
+if ($entry) {
+  $u = Start-Process msiexec -ArgumentList "/x $($entry.PSChildName) /qn /norestart" -Wait -PassThru
+  Check "it uninstalls (code $($u.ExitCode))" ($u.ExitCode -in 0, 3010)
+  Check 'and leaves no program files' (-not (Test-Path (Join-Path $folder 'brother-pdfly.exe')))
+}
+Note "$($script:failed) checks failed"
+exit [int]($script:failed -gt 0)

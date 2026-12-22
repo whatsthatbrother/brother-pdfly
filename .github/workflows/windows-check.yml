@@ -1,0 +1,37 @@
+name: Windows installer check
+
+# Takes the setup a "Windows build" run made and installs it by its own window on a clean Windows, then starts the
+# app and removes it (packaging/windows/check-setup.ps1). The report and screenshots are attached to the run.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The Windows build run to test
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: brother-pdfly-windows-x64
+          path: build
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install, start and remove
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build -Filter '*offline.exe' | Select-Object -First 1
+          pwsh -NoProfile -File packaging/windows/check-setup.ps1 -Setup $setup.FullName -Out check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-check
+          path: check
