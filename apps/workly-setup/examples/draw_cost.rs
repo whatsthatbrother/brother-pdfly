@@ -55,9 +55,9 @@ impl Gpu {
         })
     }
 
-    fn egui(&self, what: &str, dithering: bool, draw: impl Fn(&mut egui::Ui)) {
+    fn egui(&self, what: &str, loads: bool, draw: impl Fn(&mut egui::Ui)) {
         let ctx = egui::Context::default();
-        let mut renderer = Renderer::new(&self.device, wgpu::TextureFormat::Bgra8Unorm, RendererOptions { dithering, ..Default::default() });
+        let mut renderer = Renderer::new(&self.device, wgpu::TextureFormat::Bgra8Unorm, RendererOptions { predictable_texture_filtering: loads, ..Default::default() });
         let screen = ScreenDescriptor { size_in_pixels: SIZE, pixels_per_point: 1.0 };
         let input = || egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SIZE[0] as f32, SIZE[1] as f32))),
@@ -221,17 +221,17 @@ fn main() {
     }
     gpu.shader("power sum", "return vec4<f32>(pow(vec3<f32>(p.x / 1000.0), vec3<f32>(2.4)), 0.5);", 1);
     gpu.shader("dither sum", "let n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y)); return vec4<f32>(vec3<f32>(0.5 + n / 255.0), 0.5);", 1);
-    for dithering in [true, false] {
-        let d = if dithering { "dithered" } else { "plain" };
-        gpu.egui(&format!("egui, one filled window, {d}"), dithering, |ui| {
+    for loads in [false, true] {
+        let d = if loads { "loads" } else { "sampler" };
+        gpu.egui(&format!("egui, one filled window, {d}"), loads, |ui| {
             ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, egui::Color32::WHITE);
         });
-        gpu.egui(&format!("egui, five filled windows, {d}"), dithering, |ui| {
+        gpu.egui(&format!("egui, five filled windows, {d}"), loads, |ui| {
             for _ in 0..5 {
                 ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, egui::Color32::from_white_alpha(100));
             }
         });
-        gpu.egui(&format!("egui, a page of buttons and text, {d}"), dithering, |ui| {
+        gpu.egui(&format!("egui, a page of buttons and text, {d}"), loads, |ui| {
             for _ in 0..24 {
                 ui.horizontal(|ui| {
                     for _ in 0..7 {
