@@ -33,3 +33,12 @@ fn sample_texture(in: VertexOutput) -> vec4<f32> {
     );
     return mix(top, bottom, mixing.y);
 }
+
+/// Plain colour, for what reads only the font texture's white texel.
+@fragment
+fn fs_fill_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
+    if r_locals.dithering == 1 {
+        return vec4<f32>(dither_interleaved(in.color.rgb, 256.0, in.position), in.color.a);
+    }
+    return in.color;
+}

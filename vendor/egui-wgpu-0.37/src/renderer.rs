@@ -228,14 +228,69 @@ fn shader_source(software: bool) -> Cow<'static, str> {
     Cow::Borrowed(SHADER)
 }
 
+/// Brother Pdfly patch: the parts of `mesh`'s indices in order, each with whether it is plain colour. Such a part
+/// reads only the white texel egui keeps at 0, 0 of its font texture. One smaller than a line of text on screen is
+/// not worth a draw of its own and stays with its neighbours.
+fn fill_runs(mesh: &epaint::Mesh, pixels_per_point: f32) -> Vec<(Range<u32>, bool)> {
+    const LEAST_PIXELS: f32 = 2000.0;
+    let mut runs: Vec<(Range<u32>, bool)> = Vec::new();
+    let mut add = |indices: Range<u32>, fill: bool| {
+        if indices.is_empty() {
+            return;
+        }
+        match runs.last_mut() {
+            Some((last, kind)) if *kind == fill => last.end = indices.end,
+            _ => runs.push((indices, fill)),
+        }
+    };
+    let fonts = mesh.texture_id == epaint::TextureId::default();
+    let (mut start, mut area) = (0u32, 0.0f32);
+    let mut end = 0u32;
+    for triangle in mesh.indices.chunks_exact(3) {
+        let corner = |n: usize| triangle.get(n).and_then(|i| mesh.vertices.get(*i as usize));
+        let plain = match (corner(0), corner(1), corner(2)) {
+            (Some(a), Some(b), Some(c)) if fonts && [a, b, c].iter().all(|v| v.uv == epaint::WHITE_UV) => {
+                let (ab, ac) = (b.pos - a.pos, c.pos - a.pos);
+                area += 0.5 * (ab.x * ac.y - ab.y * ac.x).abs() * pixels_per_point * pixels_per_point;
+                true
+            }
+            _ => false,
+        };
+        if !plain {
+            add(start..end, area >= LEAST_PIXELS);
+            add(end..end + 3, false);
+            (start, area) = (end + 3, 0.0);
+        }
+        end += 3;
+    }
+    add(start..end, area >= LEAST_PIXELS);
+    runs
+}
+
 #[cfg(test)]
 mod shader_source_tests {
+    use epaint::{Color32, Mesh, Rect, pos2};
+
+    #[test]
+    fn large_fills_are_drawn_apart_and_every_triangle_once_in_order() {
+        let mut mesh = Mesh::default();
+        let square = |side: f32| Rect::from_min_max(pos2(0.0, 0.0), pos2(side, side));
+        mesh.add_colored_rect(square(100.0), Color32::RED);
+        mesh.add_rect_with_uv(square(100.0), Rect::from_min_max(pos2(0.1, 0.1), pos2(0.2, 0.2)), Color32::RED);
+        mesh.add_colored_rect(square(5.0), Color32::RED);
+        mesh.add_colored_rect(square(100.0), Color32::RED);
+        assert_eq!(super::fill_runs(&mesh, 1.0), [(0..6, true), (6..12, false), (12..24, true)]);
+        mesh.texture_id = epaint::TextureId::User(1);
+        assert_eq!(super::fill_runs(&mesh, 1.0), [(0..24, false)], "another texture has no white texel");
+    }
+
     #[test]
     fn the_software_shader_samples_no_texture() {
         assert!(super::shader_source(false).contains("textureSample("));
         let software = super::shader_source(true);
         assert!(!software.contains("textureSample("));
         assert!(software.contains("fn fs_main_gamma_framebuffer"));
+        assert!(software.contains("fn fs_fill_gamma_framebuffer"));
     }
 }
 
@@ -265,6 +320,9 @@ impl Default for RendererOptions {
 /// Renderer for a egui based GUI.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+
+    /// Brother Pdfly patch: fills without reading a texture, where that is slow ([`shader_source`]).
+    fill_pipeline: Option<wgpu::RenderPipeline>,
 
     index_buffer: SlicedBuffer,
     vertex_buffer: SlicedBuffer,
@@ -306,13 +364,14 @@ impl Renderer {
     ) -> Self {
         profiling::function_scope!();
 
+        // Brother Pdfly patch: see `shader_source`.
+        let adapter = device.adapter_info();
+        let software = adapter.device_type == wgpu::DeviceType::Cpu
+            && adapter.backend == wgpu::Backend::Dx12;
+
         let shader = wgpu::ShaderModuleDescriptor {
             label: Some("egui"),
-            // Brother Pdfly patch: see `shader_source`.
-            source: wgpu::ShaderSource::Wgsl(shader_source(
-                device.adapter_info().device_type == wgpu::DeviceType::Cpu
-                    && device.adapter_info().backend == wgpu::Backend::Dx12,
-            )),
+            source: wgpu::ShaderSource::Wgsl(shader_source(software)),
         };
         let module = {
             profiling::scope!("create_shader_module");
@@ -429,7 +488,7 @@ impl Renderer {
                 bias: wgpu::DepthBiasState::default(),
             });
 
-        let pipeline = {
+        let create_pipeline = |entry_point: &'static str| {
             profiling::scope!("create_render_pipeline");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("egui_pipeline"),
@@ -456,7 +515,7 @@ impl Renderer {
                     polygon_mode: wgpu::PolygonMode::default(),
                     strip_index_format: None,
                 },
-                depth_stencil,
+                depth_stencil: depth_stencil.clone(),
                 multisample: wgpu::MultisampleState {
                     alpha_to_coverage_enabled: false,
                     count: options.msaa_samples.max(1),
@@ -465,12 +524,7 @@ impl Renderer {
 
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(if output_color_format.is_srgb() {
-                        log::warn!("Detected a linear (sRGBA aware) framebuffer {output_color_format:?}. egui prefers Rgba8Unorm or Bgra8Unorm");
-                        "fs_main_linear_framebuffer"
-                    } else {
-                        "fs_main_gamma_framebuffer" // this is what we prefer
-                    }),
+                    entry_point: Some(entry_point),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: output_color_format,
                         blend: Some(wgpu::BlendState {
@@ -494,6 +548,15 @@ impl Renderer {
             }
         )
         };
+        let pipeline = create_pipeline(if output_color_format.is_srgb() {
+            log::warn!("Detected a linear (sRGBA aware) framebuffer {output_color_format:?}. egui prefers Rgba8Unorm or Bgra8Unorm");
+            "fs_main_linear_framebuffer"
+        } else {
+            "fs_main_gamma_framebuffer" // this is what we prefer
+        });
+        // Brother Pdfly patch.
+        let fill_pipeline =
+            (software && !output_color_format.is_srgb()).then(|| create_pipeline("fs_fill_gamma_framebuffer"));
 
         const VERTEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
             (core::mem::size_of::<Vertex>() * 1024) as _;
@@ -502,6 +565,7 @@ impl Renderer {
 
         Self {
             pipeline,
+            fill_pipeline,
             vertex_buffer: SlicedBuffer {
                 buffer: create_vertex_buffer(device, VERTEX_BUFFER_START_CAPACITY),
                 slices: Vec::with_capacity(64),
@@ -616,7 +680,19 @@ impl Renderer {
                                 vertex_buffer_slice.start as u64..vertex_buffer_slice.end as u64,
                             ),
                         );
-                        render_pass.draw_indexed(0..mesh.indices.len() as u32, 0, 0..1);
+                        if let Some(fill_pipeline) = &self.fill_pipeline {
+                            // Brother Pdfly patch: the large fills without their texture.
+                            for (indices, fill) in fill_runs(mesh, pixels_per_point) {
+                                render_pass.set_pipeline(if fill {
+                                    fill_pipeline
+                                } else {
+                                    &self.pipeline
+                                });
+                                render_pass.draw_indexed(indices, 0, 0..1);
+                            }
+                        } else {
+                            render_pass.draw_indexed(0..mesh.indices.len() as u32, 0, 0..1);
+                        }
                     } else {
                         log::warn!("Missing texture: {:?}", mesh.texture_id);
                     }

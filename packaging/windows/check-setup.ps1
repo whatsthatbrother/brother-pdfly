@@ -209,6 +209,38 @@ if ($file) {
 
 foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 'app-3-hover', 'app-4-plain') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
 
+# ---- Update --------------------------------------------------------------------------------------
+# The app told it is 0.1.0 must find the newest release on GitHub, install it over itself once it has closed, for the
+# same person and in the same folder, and start again.
+Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+$exe = Join-Path $folder 'brother-pdfly.exe'; $old = (Get-FileHash $exe).Hash; $before = Installed
+$env:BROTHER_PDFLY_PRETEND_VERSION = '0.1.0'
+$app = Start-Process $exe -PassThru
+$env:BROTHER_PDFLY_PRETEND_VERSION = $null
+Start-Sleep 15; $aw = Window $app.Id 60
+$offer = if ($aw) { Find $aw '^Update and Restart$|^Update$' 60 }
+Shot 'update-1-offer'
+Check 'the app offers the newest release by itself' ($null -ne $offer)
+if ($offer) {
+  $clock = [Diagnostics.Stopwatch]::StartNew(); Press $offer; Start-Sleep 4; Shot 'update-2-working'
+  $again = $null
+  for ($i = 0; $i -lt 180 -and -not $again; $i++) {
+    if ($i -eq 60) { Shot 'update-3-a-minute-later' }
+    if ($app.HasExited) { $again = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1 }
+    Start-Sleep 1
+  }
+  Check "the app closes, installs it and starts again ($([math]::Round($clock.Elapsed.TotalSeconds)) s)" ($null -ne $again)
+  Start-Sleep 12; Shot 'update-4-after'
+  $after = Installed; $new = (Get-FileHash $exe).Hash
+  Note "program before $($old.Substring(0, 12)), after $($new.Substring(0, 12)); product $($before.PSChildName) -> $($after.PSChildName)"
+  Check 'the program in the folder is another one' ($new -ne $old -or $before.PSChildName -eq $after.PSChildName)
+  Check 'it is installed once, for this person' (@(Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Brother Pdfly*').Count -eq 1 -and $after.PSPath -match 'HKEY_CURRENT_USER')
+  $entry = $after
+}
+$log = Join-Path $env:LOCALAPPDATA 'Brother Pdfly\logs\self-update-error.txt'
+if (Test-Path $log) { Note "update error: $(Get-Content $log -Raw)" }
+foreach ($shot in 'update-1-offer', 'update-2-working', 'update-3-a-minute-later', 'update-4-after') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
+
 # ---- Removal -------------------------------------------------------------------------------------
 Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue
 if ($entry) {
