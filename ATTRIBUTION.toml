@@ -2061,7 +2061,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: navigation. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "50383b9cac51409df0c3fd4f33be1984084137d07e947d1024fbd0180067d6b6"
+sha256 = "39f4fc72940a66da79895f17b49b95038c52cd2615b8a0a8f682fdfd97f63a8b"
 
 [[asset]]
 path = "docs/images/pdfcraft-dark.png"
@@ -2072,7 +2072,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: themes. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "f047330638a4e5a1cb8f36ee201d40c7cf9322d85234830189026391d6944347"
+sha256 = "5ba68bccf08f61231a6f4d11e673790ad45bd3cee97744b9026bd5f3c625493b"
 
 [[asset]]
 path = "docs/images/pdfcraft-find.png"
@@ -2083,7 +2083,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: search. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "80015a43929bcec152777ecf90e38b9b5782328fa8f7bc4e7809a971c2eacf70"
+sha256 = "cedd27a2034d5c7bfe3844fe7decb2da5e1eb16f678b3a3a5b8aa98411d63f6b"
 
 [[asset]]
 path = "docs/images/pdfcraft-forms.png"
@@ -2094,7 +2094,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: forms. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "94d5873bda276846ad96022ff355cc9f035278a0341635dbc1084f7e91dd1229"
+sha256 = "25484b15639b06b8f2d6a18b5a95c11d1afc59fa8bc5270ca3dc22245904cdcb"
 
 [[asset]]
 path = "docs/images/pdfcraft-layers.png"
@@ -2105,7 +2105,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: layers. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "64988f91190aa599e9337d1a9f6a2a67851fd3da410e83e8b1c97c125dc76aaf"
+sha256 = "02169e09ea1f49b0681ed448e34d6e25c9644bd7ba4b274d498910fa70f26370"
 
 [[asset]]
 path = "docs/images/pdfcraft-organize.png"
@@ -2116,7 +2116,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: organize. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "b31745d30d82450132eff215873a7eaf980be8cec3a94d02cd12e4f13b5114fa"
+sha256 = "cb8e01395dbcfa195b8f38eb19986c502f38cbe30da2c5627349038e05848b8e"
 
 [[asset]]
 path = "docs/images/pdfcraft-palette.png"
@@ -2127,7 +2127,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: tools. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "7d5c3fcd895851e3cbfb6d43e1a803ed794663d1daafbcc7c40fa1dda62ba95e"
+sha256 = "a970cf1852fca0225da796c641a69e524ab4a7fe5d956279782f995817fd1ebf"
 
 [[asset]]
 path = "docs/images/pdfcraft-properties.png"
@@ -2138,7 +2138,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: metadata. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "feb056e086a73d1d6849b24b3addc812ad1f4b1fe9b91e043acf9e861aa07681"
+sha256 = "c09a81b2115e57c94c054171f27dde21d1cbb7e20d4f55487d4cb15a2475e09e"
 
 [[asset]]
 path = "docs/images/pdfcraft-scripts.png"
@@ -2149,7 +2149,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: rendering. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "e7b0f632e7a507e97859636ffa7a03fd21c4c1f7444acb4611fce9554b5c41dc"
+sha256 = "2c1685e6ba8a61cce9dd241e18a2ade0b9c77ec65fbe5318f5cfdc7352a0375c"
 
 [[asset]]
 path = "docs/images/pdfcraft-split.png"
@@ -2160,7 +2160,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: split. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "91c3e5026557b9346b3b62c661222b65060af62856b5d36f8b060900f39ec76d"
+sha256 = "6b62fa8d4600096094babbd0010cb659ef11cc0861ac57c19c5ba105c73aa7e2"
 
 [[asset]]
 path = "docs/images/pdfcraft-twoup.png"
@@ -2171,7 +2171,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README: layouts. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "26002296a6ce07b117a76a020c819b0d0b0080672b0f06a48dc691b2b20ea9c7"
+sha256 = "e44a2286e856556ca1747896ddf2bbd85ae4905b377854f7b552bbf9d4baa156"
 
 [[asset]]
 path = "docs/images/pdfcraft-viewer.png"
@@ -2182,4 +2182,4 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "image"
 usage = "README hero. Shows only Brother Pdfly UI, Lucide icons and the showcase PDF built from the [[fetched]] OFL fonts"
-sha256 = "76e4c5554689e7748f1b2e337a958a880e51eded64006a82ee0e863194bb5f0e"
+sha256 = "89568723fe683e3e6d60d9c0844245845bcf19f7363dbb838b93876c078b1335"

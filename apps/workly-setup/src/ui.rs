@@ -422,8 +422,9 @@ impl Setup {
         }
         let blurb = app.blurb;
         p.text(egui::pos2(x, cy + 3.0), egui::Align2::LEFT_TOP, blurb, regular(12.5), MUTED);
+        // On the name's line, so a long description below never runs into it.
         if let Some(bytes) = app.package.as_ref().and_then(install::Package::bytes) {
-            p.text(egui::pos2(rect.right() - 16.0, cy), egui::Align2::RIGHT_CENTER, megabytes(bytes), medium(12.0), FAINT);
+            p.text(egui::pos2(rect.right() - 16.0, cy - 9.0), egui::Align2::RIGHT_CENTER, megabytes(bytes), medium(12.0), FAINT);
         }
     }
 

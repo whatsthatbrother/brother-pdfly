@@ -903,7 +903,7 @@ fn side_header(ui: &mut Ui, active: PanelId, marked: bool) -> Option<PanelId> {
             .popup(PopupKind::Menu)
             .show(ui);
         if marked {
-            let dot = craft::theme::Rgba::clone(&Env::of(ui).tokens.color.accent.solid).0;
+            let dot = Env::of(ui).tokens.color.accent.solid.0;
             let at = more.response.rect.right_top() + egui::vec2(-5.0, 5.0);
             ui.painter().circle_filled(at, 3.0, egui::Color32::from_rgb(dot[0], dot[1], dot[2]));
         }
