@@ -720,16 +720,16 @@ impl Emitter<'_> {
         r
     }
 
-    /// The page's Thai text, drawn shaped as Type 3 glyphs from the Thai face beside the standard
-    /// font that draws the rest, as Brother Pdfly's own text is: each text step's pieces, the fonts
+    /// The page's text that the standard fonts lack, Thai from the Thai face and other Latin, Greek
+    /// and Cyrillic letters from Inter, drawn as Type 3 glyphs beside the font that draws the rest, as Brother Pdfly's own text is: each text step's pieces, the fonts
     /// that show them (one set for the page) and those fonts as page resources. A glyph that
-    /// can't be read leaves the document as it was and the Thai to the standard font (`?`).
+    /// can't be read leaves the document as it was and that text to the standard font (`?`).
     fn thai_text(&mut self, steps: &[Step]) -> (BTreeMap<usize, Vec<Piece>>, ShapedFonts, Dict) {
         let mut thai: BTreeMap<usize, Vec<Piece>> = BTreeMap::new();
         for (i, step) in steps.iter().enumerate() {
             if let Some(Item::Text(s)) = step.item().map(bare)
-                && s.text.chars().any(shaped_text::is_thai)
-                && let Ok(pieces) = shaped_text::thai_pieces(&s.text)
+                && s.text.chars().any(shaped_text::needs_fallback)
+                && let Ok(pieces) = shaped_text::fallback_pieces(&s.text, true, true)
             {
                 thai.insert(i, pieces);
             }
@@ -1039,7 +1039,7 @@ fn bare(item: &Item) -> &Item {
 }
 
 /// The first character of span `s` that is drawn as `?`: one the standard fonts can't draw, in
-/// the text left to them when its Thai is drawn shaped (`pieces`).
+/// the text left to them when the rest is drawn from the bundled faces (`pieces`).
 fn undrawable(s: &Span, pieces: Option<&Vec<Piece>>) -> Option<char> {
     match pieces {
         Some(pieces) => pieces.iter().find_map(|p| match p {

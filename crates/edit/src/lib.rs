@@ -44,6 +44,7 @@ pub mod backdrop;
 pub use backdrop::{Backdrop, backdrops_left_off, page_backdrop, page_backdrops, replace_backdrops};
 pub use text::strip_subset_tag;
 mod background;
+mod layers;
 pub use background::page_background;
 mod rules;
 pub use rules::page_rules;
@@ -58,7 +59,9 @@ mod image_opacity;
 pub mod images;
 pub use image_opacity::image_opacities;
 mod ungroup;
-pub use images::{ArrangeOrder, ImageChange, PageImage, change_image, page_images, reading_images, rect_to_rect, turn_about_centre, turn_by_degrees};
+pub use images::{
+    ArrangeOrder, ImageChange, PageImage, change_image, page_images, reading_images, rect_to_rect, shown_images, turn_about_centre, turn_by_degrees,
+};
 pub mod bidi;
 pub mod indic;
 mod linebreak;
@@ -67,7 +70,7 @@ pub mod text;
 pub use text::{
     BlockKey, BlockStyle, LineEdit, MAX_FORM_DEPTH, MAX_FORM_VISITS, RangeStyle, ReadingBlocks, RunSources, TextBlock, TextLine, TextSession,
     block_overlapping, clear_block, glyph_text_lines, glyph_text_lines_with_blank_clips, reading_blocks, reading_blocks_checked, replace_block,
-    replace_line, rewrite_block, text_blocks, text_lines,
+    replace_line, rewrite_block, shown_blocks_checked, text_blocks, text_lines,
 };
 pub mod printer_marks;
 pub use printer_marks::{PrinterMarks, add_printer_marks};

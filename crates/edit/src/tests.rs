@@ -9617,6 +9617,44 @@ fn hebrew_letters_the_page_font_lacks_use_the_hebrew_face() {
     assert_eq!(text::text_blocks(&reopen(&doc), 0).unwrap()[0].text, "עברית מלאה");
 }
 
+/// What the page doesn't show, an export must not give away: text and images in a layer that is
+/// off, marked in the content or by the form or image itself (#3211).
+#[test]
+fn a_shown_reading_leaves_out_layers_that_are_off() {
+    let content = "BT /F1 12 Tf 20 200 Td (Visible) Tj ET /OC /Off BDC BT /F1 12 Tf 20 170 Td (Hidden) Tj ET /Im Do /Span BMC BT /F1 12 Tf 20 150 Td (Nested) Tj ET EMC EMC \
+                   /OC /On BDC BT /F1 12 Tf 20 120 Td (Shown) Tj ET EMC /OC /Not BDC BT /F1 12 Tf 20 100 Td (Negated) Tj ET EMC /Fm Do /Im Do";
+    let form = "BT /F1 12 Tf 20 50 Td (InForm) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R] /D << /OFF [7 0 R] >> >> >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Fm 6 0 R /Im 9 0 R >> \
+         /Properties << /Off 7 0 R /On 8 0 R /Not << /Type /OCMD /VE [/Not 8 0 R] >> >> >> >>"
+            .into(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 300 300] /OC 7 0 R /Resources << /Font << /F1 5 0 R >> >> /Length {} >>\nstream\n{form}\nendstream",
+            form.len()
+        ),
+        "<< /Type /OCG /Name (Off) >>".into(),
+        "<< /Type /OCG /Name (On) >>".into(),
+        "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\n0\nendstream".into(),
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for (i, o) in objects.iter().enumerate() {
+        bytes.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    bytes.extend_from_slice(b"trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n");
+    let doc = Document::open(Arc::new(bytes)).unwrap();
+    let text = |r: ReadingBlocks| r.blocks.into_iter().map(|b| b.text).collect::<Vec<_>>().join(" ");
+    let shown = text(shown_blocks_checked(&doc, 0).unwrap());
+    assert!(shown.contains("Visible") && shown.contains("Shown"), "{shown}");
+    assert!(["Hidden", "Nested", "Negated", "InForm"].iter().all(|t| !shown.contains(t)), "{shown}");
+    let all = text(reading_blocks_checked(&doc, 0).unwrap());
+    assert!(all.contains("Hidden") && all.contains("InForm"), "{all}");
+    assert_eq!((shown_images(&doc, 0).unwrap().len(), reading_images(&doc, 0).unwrap().len()), (1, 2));
+}
+
 /// #2013: the dialog asks `first_undrawable` before offering OK, so it must refuse exactly what
 /// applying refuses: a footer was previewed (in the interface font) and then failed. Letters the
 /// bundled Inter face has are drawn (#5174).

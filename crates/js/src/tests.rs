@@ -1240,6 +1240,21 @@ mod xfa_model {
         );
     }
 
+    /// Designer's add and remove buttons reach the manager through `resolveNode` (#7019).
+    #[test]
+    fn resolve_node_finds_an_instance_manager() {
+        for (som, from) in [("table._row", "form1[0].page1[0].go[0]"), ("_what", "form1[0].page1[0].table[0].row[0]")] {
+            let o = go(&format!("typeof this.resolveNode('{som}').addInstance"), from, "click");
+            assert_eq!((o.error.as_deref(), o.result.as_deref()), (None, Some("function")), "{som}");
+        }
+        let o = go(
+            "this.resolveNode('table._row').addInstance(1); table._row.count + '/' + this.resolveNode('table._none')",
+            "form1[0].page1[0].go[0]",
+            "click",
+        );
+        assert_eq!((o.error, o.result.as_deref()), (None, Some("3/null")));
+    }
+
     #[test]
     fn instance_managers_add_remove_and_count() {
         let o = go(

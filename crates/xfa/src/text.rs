@@ -1,6 +1,6 @@
 //! Text measurement and line breaking with the standard 14 fonts that stand in for the
 //! template's typefaces (no font programs are embedded in dynamic XFA forms, and none are
-//! bundled here). Thai is measured as the Thai face shapes it, as it is drawn.
+//! bundled here). What they lack (Thai, `č`, `Ж`) is measured in the bundled face that draws it.
 
 use crate::model::{Font, HAlign, Para, Rect, RichText, Run};
 use pdfcraft_fonts::{Std14, shaped_text};
@@ -129,12 +129,13 @@ impl Face {
 
     /// Advance of `s` at this face's size: the standard-14 font it is drawn in, at that font's
     /// own widths (ISO 32000-2 Annex D) and encoded as it is written, then the horizontal scale.
-    /// Thai is drawn shaped from the Thai face (see `pdf.rs`), so it is measured that way.
+    /// What the standard fonts lack is drawn from the bundled faces (see `pdf.rs`), so it is measured
+    /// that way.
     pub fn width(&self, s: &str) -> f64 {
         #[cfg(test)]
         MEASURED.with(|m| m.set(m.get().saturating_add(s.len() as u64)));
         let std14 = self.family.std14(self.bold, self.italic);
-        shaped_text::thai_width(s, self.size, |t, size| std14.text_width(t, size)) * self.h_scale
+        shaped_text::fallback_width(s, self.size, true, true, |t, size| std14.text_width(t, size)) * self.h_scale
     }
 }
 

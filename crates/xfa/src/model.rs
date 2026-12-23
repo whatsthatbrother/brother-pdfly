@@ -543,6 +543,8 @@ pub struct Subform {
     /// Parsed from a `subformSet`: transparent to layout (XFA 3.3 p. 357), so in a flowing
     /// container its members are laid out among their parent's other children.
     pub set: bool,
+    /// `<bind match="none">`: no data scope of its own, so what it holds binds under its parent.
+    pub data_unbound: bool,
     /// Tables: the width of each column.
     pub column_widths: Vec<f64>,
     /// `<overflow leader="…">`: the named child (a header row) is repeated after a page break.

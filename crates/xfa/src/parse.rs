@@ -886,7 +886,7 @@ fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
         data_picture: child(n, "bind").and_then(|b| child(b, "picture")).map(text_of).map(|p| p.trim().to_string()).filter(|p| !p.is_empty()),
         data_shared: child(n, "bind")
             .is_some_and(|b| b.attribute("match").is_some_and(|m| m.trim() == "global") || b.attribute("ref").is_some_and(|r| !r.trim().is_empty())),
-        data_unbound: child(n, "bind").is_some_and(|b| b.attribute("match").is_some_and(|m| m.trim() == "none")),
+        data_unbound: is_data_unbound(n),
         scripts,
         calculate: child(n, "calculate").and_then(|c| child(c, "script")).map(|s| parse_script(s, "calculate")),
         validate: validate_el.and_then(|v| child(v, "script")).map(|s| parse_script(s, "validate")),
@@ -1000,6 +1000,11 @@ fn parse_page_set(n: XmlNode, warnings: &mut Vec<String>, depth: usize) -> PageS
     PageSet { areas }
 }
 
+/// Whether `n` takes no part in data binding: `<bind match="none">`.
+fn is_data_unbound(n: XmlNode) -> bool {
+    child(n, "bind").and_then(|b| b.attribute("match")).is_some_and(|m| m.trim() == "none")
+}
+
 /// A `subform` element: its own attributes, its page set if it has one, and the nodes it holds,
 /// `depth` levels down (for the nesting limit). `set_layout` is the layout a `subformSet` takes
 /// on from its container, in place of its own.
@@ -1056,6 +1061,7 @@ fn parse_subform(n: XmlNode, warnings: &mut Vec<String>, depth: usize, set_layou
     Subform {
         common,
         layout,
+        data_unbound: is_data_unbound(n),
         children: children_out,
         scripts: parse_events(n),
         page_set,

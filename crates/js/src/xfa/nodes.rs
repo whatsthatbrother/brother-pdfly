@@ -426,10 +426,23 @@ pub(super) fn resolver(ctx: &mut Context, from: usize, many: bool) -> JsResult<J
         if many {
             return list_object(ctx, &found);
         }
-        match found.first() {
-            Some(i) => node_object(ctx, *i),
-            None => Ok(JsValue::null()),
+        if let Some(i) = found.first() {
+            return node_object(ctx, *i);
         }
+        // `Table1._Row1`: the manager of the row's instances, as `Table1._Row1` is in a script
+        // (upstream report #7019). Designer writes add and remove buttons so.
+        let (container, last) = expr.trim().rsplit_once('.').unwrap_or(("", expr.trim()));
+        if let Some(child) = last.strip_prefix('_') {
+            let parent = {
+                let h = host(ctx)?.borrow();
+                let parent = if container.is_empty() { Some(from) } else { resolve_som(&h, from, container).first().copied() };
+                parent.filter(|p| child_named(&h, *p, child).is_some())
+            };
+            if let Some(parent) = parent {
+                return instance_manager(ctx, parent, child);
+            }
+        }
+        Ok(JsValue::null())
     }
     Ok(function(ctx, NativeFunction::from_copy_closure_with_captures(resolve, key)).into())
 }

@@ -46,7 +46,7 @@ mod rewrite;
 use blocks::wrap;
 pub use blocks::{
     BlockKey, BlockStyle, RangeStyle, ReadingBlocks, RunSources, TextBlock, block_overlapping, clear_block, reading_blocks, reading_blocks_checked,
-    replace_block, text_blocks,
+    replace_block, shown_blocks_checked, text_blocks,
 };
 use blocks::{kept_words, paragraph_separator, row_break};
 pub use editor::{TextEditLayout, TextEditorFont, register_text_font, text_edit_layout, text_editor_fonts};
@@ -429,7 +429,7 @@ mod tests {
         for (content, hidden) in cases {
             let doc = page(content);
             let plain = text_lines(&doc, 0).unwrap();
-            let (reading, _) = lines::reading_lines(&doc, 0).unwrap();
+            let (reading, _) = lines::reading_lines(&doc, 0, &crate::layers::Hidden::default()).unwrap();
             for (path, got) in [("text_lines", &plain), ("reading_lines", &reading)] {
                 assert_eq!(got.len(), 1, "{path}: {content}: one joined line expected, got {got:?}");
                 assert_eq!(got.first().map(TextLine::hides), Some(hidden), "{path}: {content}");

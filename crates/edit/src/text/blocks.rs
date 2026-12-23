@@ -421,7 +421,17 @@ pub struct ReadingBlocks {
 /// whose `/Contents` alone runs past its decode budget is an [`EditError::Invalid`], not a
 /// truncated result.
 pub fn reading_blocks_checked(doc: &Document, page: usize) -> Result<ReadingBlocks, EditError> {
-    let (mut lines, truncated) = reading_lines(doc, page)?;
+    read_blocks(doc, page, &crate::layers::Hidden::default())
+}
+
+/// [`reading_blocks_checked`] without the text of layers that are off as the document opens, which
+/// the page doesn't show and an export must not give away.
+pub fn shown_blocks_checked(doc: &Document, page: usize) -> Result<ReadingBlocks, EditError> {
+    read_blocks(doc, page, &crate::layers::Hidden::of(doc))
+}
+
+fn read_blocks(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> Result<ReadingBlocks, EditError> {
+    let (mut lines, truncated) = reading_lines(doc, page, hidden)?;
     // A reader sees italic in a face whose name or italic angle says so, and in letters the matrix
     // leans: that is how word processors draw italic in a face that has none. The descriptor's
     // Italic flag alone doesn't count, since exporters set it on upright faces. Editing reads the

@@ -3140,6 +3140,21 @@ fn letters_the_bundled_face_has_are_drawn_in_text_boxes() {
         let drawn = ap_content(&doc, &d);
         assert!(!drawn.contains('?') && drawn.contains("(ur"), "{drawn}");
     }
+    // A stamp's by-line and a line's caption too.
+    let stamp = Shape::Stamp { rect: [100.0, 100.0, 260.0, 142.0], stamp: StampKind::DynApproved, by: Some("By Đurđić".into()) };
+    let stamped = NewAnnotation { page: 0, style: Style::default_for(&stamp), shape: stamp, contents: String::new(), author: "Đurđić".into() };
+    let i = add_annotation(&mut doc, &stamped, &meta("s")).unwrap();
+    let drawn = ap_content(&doc, &list(&doc, 0)[i]);
+    assert!(!drawn.contains('?') && drawn.contains("(By ") && drawn.contains("/PCTh"), "{drawn}");
+    let caption = document_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+        b"<< /Type /Annot /Subtype /Line /Rect [10 10 210 60] /L [10 30 210 30] /C [1 0 0] /Cap true /Contents <FEFF010D0069> >>",
+    ]);
+    let shown = with_missing_appearances(&caption).unwrap();
+    let drawn = ap_content(&shown, &list(&shown, 0)[0]);
+    assert!(!drawn.contains('?') && drawn.contains("(i)"), "{drawn}");
     // What neither face has is still said.
     let mut boxed = new(0, Shape::TextBox { rect: [100.0, 500.0, 300.0, 550.0], font_size: 12.0 });
     boxed.contents = "Đurđić 签".into();

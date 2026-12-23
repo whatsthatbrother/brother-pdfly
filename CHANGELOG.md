@@ -5,10 +5,13 @@
 ### New
 
 - **Č, ć, đ, ğ, ş, Greek and Cyrillic letters** are drawn in text boxes, Fill & Sign text, headers, footers and
-  watermarks. They came out as question marks or were refused.
+  watermarks, stamp and line captions, and XFA forms. They came out as question marks or were refused.
 
 ### Fixed
 
+- **Export to Word, HTML, RTF and PowerPoint** leaves out text and pictures on layers that are switched off.
+- **XFA forms:** answers in sections without a data group of their own show, and the buttons that add or remove a table
+  row work in forms made with Designer's usual script.
 - **Redaction** of part of a table drawn as one shape leaves the lines the mark does not touch. A line under the mark
   still goes whole.
 - **Extract and split** keep pictures that a stamp, a pattern, a mask or a drawn font uses.

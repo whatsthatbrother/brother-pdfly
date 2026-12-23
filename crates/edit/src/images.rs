@@ -1185,10 +1185,20 @@ fn pixels(doc: &Document, d: &Dict, key: &[u8]) -> u32 {
 /// XObjects (Export to Word, HTML and RTF). Read-only: indexes into this list are not
 /// [`page_images`] indexes, so they can't be passed to [`change_image`].
 pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, EditError> {
+    read_images(doc, page, &crate::layers::Hidden::default())
+}
+
+/// [`reading_images`] without the images of layers that are off as the document opens.
+pub fn shown_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, EditError> {
+    read_images(doc, page, &crate::layers::Hidden::of(doc))
+}
+
+fn read_images(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> Result<Vec<PageImage>, EditError> {
     /// The CTM and `q` stack carry from one page stream to the next (§7.8.2); a form starts
     /// its own.
     /// The forms being read (cycle guard) and how many were entered (the page's budget).
-    struct Forms {
+    struct Forms<'a> {
+        hidden: &'a crate::layers::Hidden,
         path: Vec<ObjRef>,
         budget: crate::text::FormBudget,
     }
@@ -1203,11 +1213,15 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, Edi
     ) -> Result<(), EditError> {
         let mut held = None;
         let xo = crate::text::resource_dict(doc, resources, b"XObject", &mut held);
+        let hidden = forms.hidden.marks(doc, ops, resources);
         for (i, op) in ops.iter().enumerate() {
             st.apply(op)?;
             let ctm = st.placement.matrix;
             if op.is("Do") {
                 let Some(name) = op.name(0) else { continue };
+                if hidden.get(i).copied().unwrap_or(false) || forms.hidden.hides_xobject(doc, resources, name) {
+                    continue;
+                }
                 let drawn = xo.and_then(|xo| xo.get(name));
                 if let Some(form) = crate::text::form_call(doc, resources, name, ctm, &forms.path, &mut forms.budget) {
                     if let Some(r) = form.obj {
@@ -1280,7 +1294,7 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, Edi
     let mut st = ImageState::new(Matrix::IDENTITY, p.crop(doc), Vec::new());
     let mut decode = pdfcraft_cos::DecodeBudget::page();
     let pieces = joined(&crate::text::content_streams_within(doc, &p.dict, &mut decode)?);
-    let mut forms = Forms { path: Vec::new(), budget: crate::text::FormBudget::new(decode) };
+    let mut forms = Forms { hidden, path: Vec::new(), budget: crate::text::FormBudget::new(decode) };
     walk(doc, &pieces.parse().ops, &res, &mut st, &|i, op| (pieces.piece_of(op.span.start), i), &mut forms, &mut out)?;
     Ok(out)
 }

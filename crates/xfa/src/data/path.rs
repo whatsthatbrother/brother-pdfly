@@ -72,22 +72,40 @@ pub fn som_to_path(som: &str) -> DataPath {
 /// The data path the object at `som` binds to: [`som_to_path`] without the areas on the way.
 /// An area is a named container in the form, so it is part of SOM expressions, but only
 /// subforms, exclusion groups and fields are data scopes: what an area holds binds under the
-/// area's parent, as Adobe's viewers write it. The template tells which segments are areas;
+/// area's parent, as Adobe's viewers write it. So does what a subform bound with `match="none"`
+/// holds (XFA 3.3, "The bind Element"; upstream report #5483), where a name another such subform
+/// before it holds too is the next node of that name. The template tells which segments these are;
 /// segments it doesn't have (page-set objects, or a SOM from another template) are kept.
 pub fn data_path(tpl: &Template, som: &str) -> DataPath {
     let mut out = DataPath::new();
     // The template children the next segment is looked up in; `None` until the root matched,
     // and again once a segment is not a container the template has.
     let mut level: Option<&[Node]> = None;
+    // The children of the data scope reached, and whether an unbound subform in it was entered.
+    let mut scope: &[Node] = &tpl.root.children;
+    let mut unbound = false;
+    // The instance of that subform: its second one holds the second node of a name.
+    let mut instance = 0usize;
     let segments = som_to_path(som);
     let page_area_index = page_area_index(tpl, &segments);
     for (i, (name, index)) in segments.into_iter().enumerate() {
         // A page area's SOM index is the page made from it; see [`page_area_index`].
         let index = if i == 0 { page_area_index.unwrap_or(index) } else { index };
+        let before = match level {
+            Some(children) if unbound => named(children, &name, 0).map_or(0, |n| named_before(scope, &name, n)),
+            _ => 0,
+        };
+        let own = index;
+        let index = if unbound { index.saturating_add(before).saturating_add(instance) } else { index };
         let found = match level {
             None if i == 0 && tpl.root.common.name.as_deref() == Some(name.as_str()) => Some(Container::Children(&tpl.root.children)),
             None => None,
             Some(children) => match named(children, &name, 0) {
+                Some(Node::Subform(sf)) if sf.data_unbound => {
+                    unbound = true;
+                    instance = instance.saturating_add(own);
+                    Some(Container::Area(&sf.children))
+                }
                 Some(Node::Subform(sf)) => Some(Container::Children(&sf.children)),
                 Some(Node::Area(a)) => Some(Container::Area(&a.children)),
                 _ => None,
@@ -97,6 +115,9 @@ pub fn data_path(tpl: &Template, som: &str) -> DataPath {
             Some(Container::Area(children)) => level = Some(children),
             Some(Container::Children(children)) => {
                 level = Some(children);
+                scope = children;
+                unbound = false;
+                instance = 0;
                 out.push((name, index));
             }
             None => {
@@ -157,6 +178,33 @@ fn named<'a>(nodes: &'a [Node], name: &str, depth: usize) -> Option<&'a Node> {
             _ => None,
         })
     })
+}
+
+/// How many objects named `name` come before `target` in the data scope whose children are `nodes`:
+/// among them and in the containers that open no scope of their own.
+fn named_before(nodes: &[Node], name: &str, target: &Node) -> usize {
+    /// Counts into `count`; whether `target` was reached.
+    fn walk(nodes: &[Node], name: &str, target: &Node, count: &mut usize, depth: usize) -> bool {
+        if depth > MAX_DEPTH {
+            return false;
+        }
+        nodes.iter().any(|n| {
+            if std::ptr::eq(n, target) {
+                return true;
+            }
+            let inside: &[Node] = match n {
+                Node::Subform(sf) if sf.data_unbound || sf.common.name.is_none() => &sf.children,
+                Node::Area(a) => &a.children,
+                _ => {
+                    *count += usize::from(n.common().name.as_deref() == Some(name));
+                    return false;
+                }
+            };
+            walk(inside, name, target, count, depth + 1)
+        })
+    }
+    let mut count = 0;
+    if walk(nodes, name, target, &mut count, 0) { count } else { 0 }
 }
 
 /// The child of `nodes` the SOM segment `name[index]` names, numbered as the form numbers its
@@ -270,4 +318,27 @@ pub(crate) fn fields_with_som(tpl: &Template) -> Vec<(String, &Field)> {
 
 pub(super) fn path_som(path: &DataPath) -> String {
     path.iter().map(|(n, i)| format!("{n}[{i}]")).collect::<Vec<_>>().join(".")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A subform bound with `match="none"` opens no data scope: its fields bind under its parent,
+    /// each to the next node of its name (#5483).
+    #[test]
+    fn fields_in_an_unbound_subform_bind_under_its_parent() {
+        let unbound = |name: &str, body: &str| format!(r#"<subform name="{name}"><bind match="none"/>{body}</subform>"#);
+        let xml = format!(
+            r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1">{}{}<subform name="Bound"><field name="Color"/></subform></subform></template>"#,
+            unbound("One", r#"<field name="Color"/><field name="Pet"/>"#),
+            unbound("Two", &unbound("In", r#"<field name="Color"/>"#)),
+        );
+        let (tpl, _) = crate::parse::parse(&xml).unwrap();
+        let path = |som: &str| data_path(&tpl, som).iter().map(|(n, i)| format!("{n}{i}")).collect::<Vec<_>>().join("/");
+        assert_eq!(path("form1[0].One[0].Color[0]"), "form10/Color0");
+        assert_eq!(path("form1[0].One[0].Pet[0]"), "form10/Pet0");
+        assert_eq!(path("form1[0].Two[0].In[0].Color[0]"), "form10/Color1");
+        assert_eq!(path("form1[0].Bound[0].Color[0]"), "form10/Bound0/Color0");
+    }
 }

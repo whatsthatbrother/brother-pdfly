@@ -673,61 +673,6 @@ fn is_comment(subtype: &[u8]) -> bool {
     !matches!(subtype, b"FileAttachment" | b"Redact") && pdfcraft_annot::is_comment_subtype(&String::from_utf8_lossy(subtype))
 }
 
-/// The layers that are off in the default configuration: listed off (or not listed on, under
-/// `/BaseState /OFF`), or turned off on screen by one of its usage rules (`/AS`, ISO 32000-2,
-/// 8.11.4.4): a rule for the View event in the View category hides a layer whose
-/// `/Usage /View /ViewState` is OFF. Rules that turn a layer on, or apply only when printing or
-/// exporting, leave it as the lists say.
-fn hidden_layers(doc: &Document) -> Vec<ObjRef> {
-    let Some((_, cat)) = catalog(doc) else { return Vec::new() };
-    let Some(oc) = sub(doc, &cat, b"OCProperties") else { return Vec::new() };
-    let Some(d) = sub(doc, &oc, b"D") else { return Vec::new() };
-    let refs = |o: Option<&Object>| -> Vec<ObjRef> {
-        o.and_then(|g| doc.resolve(g).as_array().map(|a| a.iter().filter_map(Object::as_ref).collect())).unwrap_or_default()
-    };
-    let all = refs(oc.get(b"OCGs"));
-    // sets: the lists are the document's, and a filter over every group would scan them each time
-    let (on, off): (std::collections::HashSet<ObjRef>, std::collections::HashSet<ObjRef>) =
-        (refs(d.get(b"ON")).into_iter().collect(), refs(d.get(b"OFF")).into_iter().collect());
-    // The default state is /BaseState, then /ON turns groups on and /OFF turns them off, so a
-    // group both lists name ends up off (§8.11.4.3, Table 101) — the viewer reads it the same way.
-    let base_off = d.get(b"BaseState").map(|b| crate::resolve_chain(doc, b)).is_some_and(|b| b.as_name() == Some(b"OFF".as_slice()));
-    let mut hidden: Vec<ObjRef> = all.iter().copied().filter(|g| off.contains(g) || (base_off && !on.contains(g))).collect();
-    // Each rule, layer list and layer is read once, however often the rules name them: many rules
-    // can share one long list.
-    let known: std::collections::HashSet<ObjRef> = all.iter().copied().collect();
-    let mut looked: std::collections::HashSet<ObjRef> = hidden.iter().copied().collect();
-    let mut read = std::collections::HashSet::new();
-    let rules = d.get(b"AS").and_then(|a| doc.resolve(a).as_array().cloned()).unwrap_or_default();
-    for rule in &rules {
-        if let Some(r) = rule.as_ref()
-            && !read.insert(r)
-        {
-            continue;
-        }
-        let Some(rule) = doc.resolve(rule).as_dict().cloned() else { continue };
-        let categories = rule.get(b"Category").and_then(|c| doc.resolve(c).as_array().cloned()).unwrap_or_default();
-        if rule.name(b"Event") != Some(b"View") || !categories.iter().any(|c| c.as_name() == Some(b"View")) {
-            continue;
-        }
-        if let Some(r) = rule.get(b"OCGs").and_then(Object::as_ref)
-            && !read.insert(r)
-        {
-            continue;
-        }
-        for g in refs(rule.get(b"OCGs")) {
-            if !known.contains(&g) || !looked.insert(g) {
-                continue;
-            }
-            let usage = doc.get(g).as_dict().and_then(|layer| sub(doc, layer, b"Usage"));
-            if usage.and_then(|u| sub(doc, &u, b"View")).is_some_and(|v| v.name(b"ViewState") == Some(b"OFF")) {
-                hidden.push(g);
-            }
-        }
-    }
-    hidden
-}
-
 /// The objects a layer cleanup has reached by reference, and whether the lists naming each keep it.
 type Cleaned = std::collections::HashMap<ObjRef, bool>;
 
@@ -825,7 +770,7 @@ fn config_without(doc: &mut Document, mut d: Dict, keep: &impl Fn(&Object) -> bo
 
 /// Glyphs of hidden text, or content of hidden layers, on every page (`write` = remove them).
 fn content_pass(doc: &mut Document, text: bool, layers: bool, write: bool) -> Result<(usize, std::collections::HashSet<ObjRef>), RedactError> {
-    let off = if layers { hidden_layers(doc) } else { Vec::new() };
+    let off = if layers { pdfcraft_model::layers::hidden(doc) } else { Vec::new() };
     if !text && !layers {
         return Ok((0, std::collections::HashSet::new()));
     }
@@ -1019,7 +964,7 @@ pub fn scan_only(doc: &Document, which: &[Hidden]) -> Vec<(Hidden, usize)> {
                 }
                 Hidden::HiddenText => content_pass(&mut doc2, true, false, false).map(|(n, _)| n).unwrap_or(0),
                 Hidden::HiddenLayers => {
-                    let off = hidden_layers(doc).len();
+                    let off = pdfcraft_model::layers::hidden(doc).len();
                     off + content_pass(&mut doc2, false, true, false).map(|(n, _)| n).unwrap_or(0)
                 }
                 Hidden::Bookmarks => sub(doc, &cat, b"Outlines").map_or(0, |o| outline_len(doc, o.get(b"First"), 0)),
@@ -1260,7 +1205,7 @@ pub(crate) fn remove_counted(
         let gone: std::collections::HashSet<ObjRef> = listed_before.difference(&still).copied().collect();
         crate::tags::drop_object_refs(doc, &gone)?;
     }
-    let off = hidden_layers(doc);
+    let off = pdfcraft_model::layers::hidden(doc);
     let mut cat = doc.get(root).as_dict().cloned().unwrap_or_default();
     let mut names = sub(doc, &cat, b"Names");
     for &h in which {
