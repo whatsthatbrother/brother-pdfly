@@ -220,22 +220,24 @@ impl PdfCraftApp {
             return 0;
         }
         let config = pdfcraft_render::RenderConfig { password: doc.password.as_deref().map(std::sync::Arc::from), ..Default::default() };
-        let mut r = pdfcraft_render::PageRenderer::new(doc.bytes.clone(), config);
+        // Text on a layer that opens hidden is in the file all the same: it is searched too.
+        let shown = pdfcraft_engine::all_layers_shown(&doc.info.layers, &config);
+        let mut readers: Vec<_> =
+            std::iter::once(config).chain(shown).map(|config| pdfcraft_render::PageRenderer::new(doc.bytes.clone(), config)).collect();
         let mut edits = Vec::new();
         let author = self.comment_prefs.author.clone();
         for (page, page_info) in doc.info.pages.iter().enumerate() {
-            let out = r.render(pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() });
-            let Some(text) = out.text else { continue };
-            let hits = match d.mode {
-                SearchMode::Patterns => text.find_with(|c| pdfcraft_engine::find_pattern(d.pattern, c)),
-                _ => needles.iter().flat_map(|w| text.find_opts(w, d.case_sensitive, d.whole_words)).collect(),
-            };
-            for h in hits {
-                let quads: Vec<[f64; 8]> = text.line_rects(h).into_iter().map(|r| page_info.view_rect_to_quad(r)).collect();
-                if !quads.is_empty() {
-                    edits.push(self.redact_prefs.mark(page, quads, &author));
-                }
-            }
+            let request = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() };
+            let texts: Vec<_> = readers.iter_mut().filter_map(|r| r.render(request.clone()).text).collect();
+            let readings: Vec<&pdfcraft_render::PageText> = texts.iter().map(|t| &**t).collect();
+            let hits = pdfcraft_engine::redaction_matches(page_info, &readings, |text| {
+                let found = match d.mode {
+                    SearchMode::Patterns => text.find_with(|c| pdfcraft_engine::find_pattern(d.pattern, c)),
+                    _ => needles.iter().flat_map(|w| text.find_opts(w, d.case_sensitive, d.whole_words)).collect(),
+                };
+                found.into_iter().map(|range| ((), range)).collect()
+            });
+            edits.extend(hits.into_iter().map(|((), quads)| self.redact_prefs.mark(page, quads, &author)));
         }
         let n = edits.len();
         if n > 0 {

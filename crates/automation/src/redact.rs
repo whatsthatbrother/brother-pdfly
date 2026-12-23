@@ -3,8 +3,9 @@
 
 use pdfcraft_engine::{
     Edit, HIDDEN, Hidden, NewAnnotation, REDACT_MAX_WORDS, REDACT_VALIDATORS, REDACTION_CODE_SETS, RedactPattern, RedactRegex, RedactValidator,
-    RedactionCodeSet, Shape, Style, find_pattern, rect_quad, redact_word_list, redacted_file_name,
+    RedactionCodeSet, Shape, Style, find_pattern, rect_quad, redact_word_list, redacted_file_name, redaction_matches,
 };
+use pdfcraft_render::PageText;
 use serde_json::{Value, json};
 
 use crate::comments::{DEFAULT_AUTHOR, parse_color};
@@ -123,25 +124,20 @@ impl Automation {
             };
             matched_words = needles.iter().map(|w| (w.clone(), 0)).collect();
             let texts = self.page_texts(id, &pages)?;
+            // Text on a layer that opens hidden is in the file all the same.
+            let all_layers = self.page_texts_of_all_layers(id, &pages)?;
             let info = self.doc(a)?.info.clone();
-            for (&p, text) in pages.iter().zip(&texts) {
-                let hits: Vec<(Option<usize>, _)> = match (&user_re, pattern) {
+            for (i, (&p, text)) in pages.iter().zip(&texts).enumerate() {
+                let too_many = std::cell::Cell::new(false);
+                let readings: Vec<&PageText> = std::iter::once(text).chain(all_layers.get(i)).map(|t| &**t).collect();
+                let hits = redaction_matches(&info.pages[p], &readings, |text| match (&user_re, pattern) {
                     (Some(re), _) => {
-                        // A page with too many matches fails the call: marking only the first ones
-                        // would leave the rest readable after redact_apply.
-                        let too_many = std::cell::Cell::new(false);
                         let found = text.find_with(|chars| {
                             re.find(chars).unwrap_or_else(|_| {
                                 too_many.set(true);
                                 Vec::new()
                             })
                         });
-                        if too_many.get() {
-                            return Err(ToolError::InvalidArgs(format!(
-                                "regex has more than 10000 matches on page {}; nothing was marked. Narrow the expression so that every match can be marked",
-                                p + 1
-                            )));
-                        }
                         found.into_iter().map(|h| (None, h)).collect()
                     }
                     (None, Some(pat)) => text.find_with(|chars| find_pattern(pat, chars)).into_iter().map(|h| (None, h)).collect(),
@@ -150,14 +146,19 @@ impl Automation {
                         .enumerate()
                         .flat_map(|(i, w)| text.find_opts(w, case_sensitive, whole_words).into_iter().map(move |h| (Some(i), h)))
                         .collect(),
-                };
-                for (word, h) in hits {
-                    let quads: Vec<[f64; 8]> = text.line_rects(h).into_iter().map(|r| info.pages[p].view_rect_to_quad(r)).collect();
-                    if !quads.is_empty() {
-                        marks.push((p, quads));
-                        if let Some(m) = word.and_then(|i| matched_words.get_mut(i)) {
-                            m.1 += 1;
-                        }
+                });
+                // A page with too many matches fails the call: marking only the first ones
+                // would leave the rest readable after redact_apply.
+                if too_many.get() {
+                    return Err(ToolError::InvalidArgs(format!(
+                        "regex has more than 10000 matches on page {}; nothing was marked. Narrow the expression so that every match can be marked",
+                        p + 1
+                    )));
+                }
+                for (word, quads) in hits {
+                    marks.push((p, quads));
+                    if let Some(m) = word.and_then(|i| matched_words.get_mut(i)) {
+                        m.1 += 1;
                     }
                 }
             }

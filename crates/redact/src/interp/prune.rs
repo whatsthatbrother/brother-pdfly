@@ -102,7 +102,7 @@ fn any_draws(drawn: &[(HashSet<Vec<u8>>, bool)], name: &[u8]) -> Option<bool> {
 /// `pdfcraft_model::pages`. The flag is false when a node was reached twice (listed under two
 /// parents, or in a cycle) or the walk stopped early: a page may then draw through a holder it
 /// isn't listed under.
-fn resource_holders(doc: &Document) -> (Vec<(ObjRef, Vec<ObjRef>)>, bool) {
+pub(super) fn resource_holders(doc: &Document) -> (Vec<(ObjRef, Vec<ObjRef>)>, bool) {
     let mut holders: Vec<(ObjRef, Vec<ObjRef>)> = Vec::new();
     let mut whole = true;
     let Some(top) = doc.root().and_then(|root| doc.get(root).as_dict().and_then(|d| d.reference(b"Pages"))) else { return (holders, whole) };
@@ -366,7 +366,7 @@ pub(crate) fn unlink_doomed(doc: &mut Document, doomed: &[ObjRef], retired_prope
 /// cross-reference row and object header give different generations, cos reads the object under
 /// either (#1143), so a resource may name it under the one the redaction didn't see. A generation
 /// the document doesn't accept for that number reads as null and names nothing, so it isn't added.
-fn with_aliases(doc: &Document, refs: &[ObjRef]) -> HashSet<ObjRef> {
+pub(super) fn with_aliases(doc: &Document, refs: &[ObjRef]) -> HashSet<ObjRef> {
     let mut all = HashSet::with_capacity(refs.len());
     for r in refs {
         all.insert(*r);
@@ -786,4 +786,31 @@ pub(crate) fn unlink_pruned_patterns(doc: &mut Document, pruned: &[ObjRef]) -> R
         doc.update_dict(node, |d| d.set(b"Resources".to_vec(), Object::Dict(res)))?;
     }
     Ok(())
+}
+
+/// Those of the removed XObjects `doomed` that no resource dictionary and no annotation appearance
+/// a full save would write still names: nothing shows them any more.
+pub(crate) fn unlisted(doc: &Document, doomed: &[ObjRef]) -> Result<HashSet<ObjRef>, RedactError> {
+    if doomed.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut left = with_aliases(doc, doomed);
+    for number in pdfcraft_cos::reachable_objects(doc)? {
+        let object = doc.get(ObjRef::new(number, doc.generation(number)));
+        let Some(dict) = object.as_dict() else { continue };
+        if let Some(res) = dict.get(b"Resources").and_then(|r| doc.resolve(r).as_dict().cloned()) {
+            for (_, value) in res_dict(doc, &res, b"XObject").iter() {
+                left.retain(|r| value.as_ref() != Some(*r));
+            }
+        }
+        if let Some(ap) = dict.get(b"AP").and_then(|a| doc.resolve(a).as_dict().cloned()) {
+            for (_, entry) in ap.iter() {
+                let states = doc.resolve(entry).as_dict().cloned().unwrap_or_default();
+                for value in std::iter::once(entry).chain(states.iter().map(|(_, v)| v)) {
+                    left.retain(|r| value.as_ref() != Some(*r));
+                }
+            }
+        }
+    }
+    Ok(left)
 }

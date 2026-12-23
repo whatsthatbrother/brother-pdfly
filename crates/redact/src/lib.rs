@@ -664,6 +664,7 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
         report,
         doomed_fields: Vec::new(),
         doomed_xobjects: Vec::new(),
+        doomed_groups: Vec::new(),
         retired_properties: Vec::new(),
         widget_owner,
         removed_text: Vec::new(),
@@ -688,6 +689,7 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
         mut report,
         doomed_fields,
         doomed_xobjects,
+        doomed_groups,
         retired_properties,
         mut removed_everywhere,
         removed_text,
@@ -842,6 +844,17 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
     interp::unlink_doomed(doc, &doomed_xobjects, &retired_properties)?;
     // Likewise a pruned pattern: a /Pages node above the page can still name its cell.
     interp::unlink_pruned_patterns(doc, &pruned_patterns)?;
+    interp::unlink_groups(doc, &doomed_groups)?;
+    // A structure element can name a removed image or form (`/OBJR`) as it can an annotation. One
+    // that some resources or an appearance still name is shown elsewhere, and keeps its tag.
+    let unlisted = interp::unlisted(doc, &doomed_xobjects)?;
+    report.tags += tags::drop_object_refs(doc, &unlisted)?;
+    // Whatever else names a removed annotation or field (the `/Fields` of a button that resets or
+    // sends the form, the `/T` of one that hides a comment) must not keep it: the object itself
+    // goes, and a reference to a missing object is null (ISO 32000-2 §7.3.10).
+    for r in gone.iter().chain(&doomed_fields) {
+        doc.free(*r);
+    }
 
     // 5. Verify: nothing readable may remain under a region.
     let mut residue = 0;
@@ -908,6 +921,8 @@ struct Applying {
     doomed_fields: Vec<ObjRef>,
     /// The original image and form XObjects the rewrite drops or replaces, on any page.
     doomed_xobjects: Vec<ObjRef>,
+    /// The original soft-mask groups the rewrite replaces, on any page.
+    doomed_groups: Vec<ObjRef>,
     retired_properties: Vec<Object>,
     widget_owner: Vec<(ObjRef, ObjRef)>,
     removed_everywhere: HashSet<ObjRef>,
@@ -944,7 +959,9 @@ fn redact_page_content(
     page: &pdfcraft_model::Page,
     rects: &[[f64; 4]],
 ) -> Result<(), RedactError> {
-    let Applying { report, doomed_xobjects, retired_properties, removed_text, removed_cut, removed_room, images, pruned_patterns, .. } = applying;
+    let Applying {
+        report, doomed_xobjects, doomed_groups, retired_properties, removed_text, removed_cut, removed_room, images, pruned_patterns, ..
+    } = applying;
     // 1. Content.
     let mut budget = pdfcraft_cos::DecodeBudget::page();
     let (list, data) = page_streams_within(doc, &page.dict, pi, &mut budget)?;
@@ -983,6 +1000,7 @@ fn redact_page_content(
     }
     doomed_xobjects.extend_from_slice(&out.doomed);
     retired_properties.extend(out.retired_properties);
+    doomed_groups.extend_from_slice(&out.doomed_groups);
     let mut new_list = list.clone();
     let mut changed = false;
     // Header and footer settings taken off a redacted stream (see below).
@@ -1062,6 +1080,8 @@ fn redact_page_content(
             },
             pi,
         )?;
+        let groups: HashSet<ObjRef> = out.doomed_groups.iter().copied().collect();
+        interp::install_masks(doc, &mut res, &out.masks, &groups, &cleaned_data)?;
         // A pattern this page selected but no surviving paint draws leaves its resources, so
         // its cell -- a content stream this pass does not enter -- cannot stay in the file.
         // A Type 3 glyph without resources paints with patterns nobody tracked: keep them all.

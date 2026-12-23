@@ -109,3 +109,20 @@ fn removal_writes_what_it_wrote_with_the_full_scan() {
         assert!(write_full(&after, &save).unwrap() == write_full(&before, &save).unwrap(), "{which:?}: the saved files differ");
     }
 }
+
+/// Clip-only text (`7 Tr`) shows its letters in whatever is painted through it: only text nothing
+/// is painted through is hidden (#3644).
+#[test]
+fn clip_text_something_is_painted_through_is_not_hidden() {
+    for (content_in, hidden) in [
+        (&b"q BT 7 Tr /F1 24 Tf 40 200 Td (TITLE) Tj ET 1 0 0 rg 30 185 220 50 re f Q"[..], false),
+        (b"q BT 7 Tr /F1 24 Tf 40 200 Td (TITLE) Tj ET q 1 0 0 rg 30 185 220 50 re f Q Q", false),
+        (b"q BT 7 Tr /F1 24 Tf 40 200 Td (TITLE) Tj ET Q 1 0 0 rg 30 185 220 50 re f", true),
+        (b"q BT 3 Tr /F1 24 Tf 40 200 Td (TITLE) Tj ET 1 0 0 rg 30 185 220 50 re f Q", true),
+    ] {
+        let mut doc = one_page(content_in, "", vec![]);
+        let removed = crate::sanitize::remove_hidden(&mut doc, &[crate::sanitize::Hidden::HiddenText]);
+        assert_eq!(removed.is_ok(), hidden, "{}", String::from_utf8_lossy(content_in));
+        assert_eq!(!content(&doc, 0).contains("TITLE"), hidden, "{}", String::from_utf8_lossy(content_in));
+    }
+}

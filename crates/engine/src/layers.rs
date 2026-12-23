@@ -2,9 +2,43 @@
 
 use std::sync::Arc;
 
-use pdfcraft_render::{Layer, LayerOp, RenderPool};
+use pdfcraft_render::{Layer, LayerOp, PageInfo, PageText, RenderConfig, RenderPool};
 
 use crate::{Document, render_threads};
+
+/// `config` with every layer shown, when the document opens with one hidden: Find text and redact
+/// looks at the hidden text too, which the saved file holds and one click shows (upstream report
+/// #3646). `None` when no layer is hidden, so one reading of the page is enough.
+pub fn all_layers_shown(layers: &[Layer], config: &RenderConfig) -> Option<RenderConfig> {
+    layers
+        .iter()
+        .any(|l| !l.initial)
+        .then(|| RenderConfig { layers: Arc::new(layers.iter().map(|l| (l.id.0 as i32, l.id.1 as i32, true)).collect()), ..config.clone() })
+}
+
+/// What a search finds in `readings` of one page (as it opens, then with every layer shown), as
+/// the quads to mark, with what `find` says of each match. Both readings are searched because text
+/// of a hidden layer can lie among the visible words and break a match; what both find is marked
+/// once.
+pub fn redaction_matches<T>(
+    page: &PageInfo,
+    readings: &[&PageText],
+    mut find: impl FnMut(&PageText) -> Vec<(T, std::ops::Range<usize>)>,
+) -> Vec<(T, Vec<[f64; 8]>)> {
+    let same = |a: &[[f64; 8]], b: &[[f64; 8]]| a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() < 0.5);
+    let mut out: Vec<(T, Vec<[f64; 8]>)> = Vec::new();
+    for (i, text) in readings.iter().enumerate() {
+        // Two words can match the same place in one reading: only an earlier reading's marks count.
+        let earlier = if i == 0 { 0 } else { out.len() };
+        for (what, range) in find(text) {
+            let quads: Vec<[f64; 8]> = text.line_rects(range).into_iter().map(|r| page.view_rect_to_quad(r)).collect();
+            if !quads.is_empty() && !out.iter().take(earlier).any(|(_, seen)| same(seen, &quads)) {
+                out.push((what, quads));
+            }
+        }
+    }
+    out
+}
 
 /// Most usage application dictionaries (`/AS` entries) that [`print_layer_states`] reads, and
 /// most category names and groups it reads in all of them together (entries can share one

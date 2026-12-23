@@ -1229,3 +1229,53 @@ fn a_removed_property_list_listed_under_its_other_accepted_generation_leaves_the
         }
     }
 }
+
+/// What a button's action names (`/ResetForm /Fields`), a link that hides a comment (`/Hide /T`)
+/// and a structure element (`/OBJR`) all still refer to what the mark removes (#7885).
+#[test]
+fn a_removed_field_named_by_a_reset_button_leaves_the_saved_file() {
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] >> >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [5 0 R 6 0 R] >>".to_vec(),
+        stream("", b"0 0 10 10 re f"),
+        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (ssn) /V (FIELDSECRET) /Rect [10 100 100 120] /P 3 0 R >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (reset) /Rect [10 200 100 220] /P 3 0 R /A << /S /ResetForm /Fields [5 0 R] >> >>"
+            .to_vec(),
+    ]);
+    mark(&mut doc, 0, &[[0.0, 90.0, 150.0, 130.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().fields, 1);
+    assert!(!full_save_holds(&doc, b"FIELDSECRET"));
+    assert_eq!(pdfcraft_forms::fields(&reopen(&doc)).len(), 1, "the button stays");
+}
+
+#[test]
+fn a_removed_comment_named_by_a_hide_action_leaves_the_saved_file() {
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [5 0 R 6 0 R] >>".to_vec(),
+        stream("", b"0 0 10 10 re f"),
+        b"<< /Type /Annot /Subtype /FreeText /Contents (NOTESECRET) /Rect [10 100 100 120] >>".to_vec(),
+        b"<< /Type /Annot /Subtype /Link /Rect [10 200 100 220] /A << /S /Hide /T 5 0 R >> >>".to_vec(),
+    ]);
+    mark(&mut doc, 0, &[[0.0, 90.0, 150.0, 130.0]], "");
+    apply(&mut doc, None).unwrap();
+    assert!(!full_save_holds(&doc, b"NOTESECRET"));
+}
+
+#[test]
+fn a_removed_image_tagged_by_reference_leaves_the_saved_file() {
+    let mut doc = pdf(vec![
+        b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >>".to_vec(),
+        stream("", b"q 100 0 0 100 0 0 cm /Im Do Q"),
+        stream("/Type /XObject /Subtype /Image /Width 11 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", b"IMAGESECRET"),
+        b"<< /Type /StructTreeRoot /K 7 0 R >>".to_vec(),
+        b"<< /Type /StructElem /S /Figure /P 6 0 R /Pg 3 0 R /K << /Type /OBJR /Obj 5 0 R >> >>".to_vec(),
+    ]);
+    mark(&mut doc, 0, &[[0.0, 0.0, 120.0, 120.0]], "");
+    assert_eq!(apply(&mut doc, None).unwrap().images_removed, 1);
+    assert!(!full_save_holds(&doc, b"IMAGESECRET"));
+}

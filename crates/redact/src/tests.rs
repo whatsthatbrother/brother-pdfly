@@ -553,6 +553,7 @@ fn removed_text_kept_for_the_metadata_check_is_bounded_per_document() {
         report: Report::default(),
         doomed_fields: Vec::new(),
         doomed_xobjects: Vec::new(),
+        doomed_groups: Vec::new(),
         retired_properties: Vec::new(),
         widget_owner: Vec::new(),
         removed_text: Vec::new(),
@@ -7198,6 +7199,7 @@ mod metadata_matching;
 mod operands_from_the_end;
 mod property_retirement;
 mod refusal_pages;
+mod soft_masks;
 mod surviving_references;
 mod text_state;
 mod unparsed;
@@ -7715,10 +7717,12 @@ fn clipping_title_state_crosses_streams_but_resets_at_bt() {
 }
 
 /// Hidden-text cleanup shares the redaction interpreter and must preserve an empty clip
-/// when it removes every glyph of a clipping title, keeping subsequent artwork masked.
+/// when it removes every glyph of a clipping title, keeping subsequent artwork masked. The title
+/// lies off the page: one on the page shows its letters in the artwork, and stays
+/// (`clip_text_something_is_painted_through_is_not_hidden`).
 #[test]
 fn hidden_clipping_text_keeps_an_empty_clip() {
-    let mut doc = one_page(b"q BT /F1 10 Tf 7 Tr 10 100 Td (TITLE) Tj ET 0 0 1 rg 0 0 300 300 re f Q", "", vec![]);
+    let mut doc = one_page(b"q BT /F1 10 Tf 7 Tr 10 1000 Td (TITLE) Tj ET 0 0 1 rg 0 0 300 300 re f Q", "", vec![]);
     sanitize::remove_hidden(&mut doc, &[sanitize::Hidden::HiddenText]).unwrap();
     let c = content(&reopen(&doc), 0);
     assert!(!c.contains("TITLE"), "{c}");

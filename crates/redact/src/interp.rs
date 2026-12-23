@@ -27,11 +27,13 @@ use crate::{RedactError, Report, image, page_streams, tags};
 use pdfcraft_fonts::pdf::Metrics;
 
 mod layers;
+mod masks;
 mod prune;
 
 use layers::strip_hidden_layers;
+pub(crate) use masks::{install as install_masks, unlink_groups};
 use prune::{clip_out, extgstate_font, prune_form_resources};
-pub(crate) use prune::{prune, prune_patterns, prune_properties, resource_ops, unlink_doomed, unlink_pruned_patterns, unlink_undrawn};
+pub(crate) use prune::{prune, prune_patterns, prune_properties, resource_ops, unlink_doomed, unlink_pruned_patterns, unlink_undrawn, unlisted};
 
 /// How deep this pass follows form XObjects. A form past it is removed rather than walked, which
 /// is the fail-safe choice for a redaction -- marked content inside a form we cannot read would
@@ -147,6 +149,10 @@ pub(crate) struct Output {
     /// Original property values retired by this scope or a nested form. Other resource holders
     /// may still name them; unlink only entries no surviving content uses.
     pub retired_properties: Vec<Object>,
+    /// The graphics states written for soft masks whose group held something under a mark, and
+    /// the groups they replace, nested scopes included ([`unlink_groups`]).
+    pub masks: Vec<masks::MaskState>,
+    pub doomed_groups: Vec<ObjRef>,
     /// Glyphs / inline images still overlapping a region (verify mode).
     pub residue: usize,
     /// Apply mode met vertical-writing text (which it cannot remove) while a redaction region was
@@ -507,6 +513,9 @@ fn process_from(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<u8>], 
             forced_change = true;
         }
     }
+    if scope.hidden_text.is_some() {
+        walk.masks_paint = clips_that_mask(&parsed.ops);
+    }
     let (pieces, rewrite) = split_into_pieces(&joined, parsed.ops, streams.len(), forced_change);
     let mut processed = Vec::new();
     let last = streams.len().saturating_sub(1);
@@ -538,6 +547,48 @@ fn process_from(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<u8>], 
     }
     walk.out.streams = processed.into_iter().zip(comment_edges).map(|((ops, changed), edges)| changed.then(|| piece_bytes(&ops, edges))).collect();
     walk.out
+}
+
+/// For each text object of `ops` in turn (each `ET`), whether anything is painted after it while
+/// the clip its glyphs may set is in force: until the `Q` that restores the clip from before it,
+/// or the end of the content.
+fn clips_that_mask(ops: &[Op]) -> Vec<bool> {
+    let mut mode = 0;
+    let mut modes = Vec::new();
+    let paints: Vec<bool> = ops
+        .iter()
+        .map(|op| match op.op.as_slice() {
+            b"q" => {
+                modes.push(mode);
+                false
+            }
+            b"Q" => {
+                mode = modes.pop().unwrap_or(mode);
+                false
+            }
+            b"Tr" => {
+                mode = op.nums::<1>().map_or(0, |[v]| v as i64);
+                false
+            }
+            b"Tj" | b"TJ" | b"'" | b"\"" => !matches!(mode, 3 | 7),
+            b"f" | b"F" | b"f*" | b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*" | b"sh" | b"Do" | b"BI" => true,
+            _ => false,
+        })
+        .collect();
+    // From the end: whether something is painted later at this level of `q`, and at those around it.
+    let mut later = false;
+    let mut around = Vec::new();
+    let mut out = Vec::new();
+    for (op, paints) in ops.iter().zip(paints).rev() {
+        match op.op.as_slice() {
+            b"Q" => around.push(std::mem::take(&mut later)),
+            b"q" => later |= around.pop().unwrap_or(false),
+            b"ET" => out.push(later),
+            _ => later |= paints,
+        }
+    }
+    out.reverse();
+    out
 }
 
 /// Gives each operator to the piece its keyword is in. An operator split across pieces is written
@@ -593,6 +644,8 @@ struct Walk {
     fonts_res: Dict,
     ext_gstates: Dict,
     xobjects: Dict,
+    /// The soft masks `gs` set so far, by name and matrix, and the state that replaces each.
+    masks: Vec<masks::MaskSeen>,
     /// This scope's pattern names, which a Type 3 glyph without resources may paint with.
     patterns: Vec<Vec<u8>>,
     fallback: Rc<Metrics>,
@@ -610,6 +663,10 @@ struct Walk {
     /// Clipping glyphs removed and retained across all shows in the current text object.
     clip_removed: bool,
     clip_kept: bool,
+    /// Remove hidden text: for each text object in turn, whether something is painted through the
+    /// clip its glyphs may set ([`clips_that_mask`]), and how many text objects have ended.
+    masks_paint: Vec<bool>,
+    text_objects: usize,
     out: Output,
 }
 
@@ -624,6 +681,7 @@ impl Walk {
             fonts_res: res_dict(doc, resources, b"Font"),
             ext_gstates: res_dict(doc, resources, b"ExtGState"),
             xobjects: res_dict(doc, resources, b"XObject"),
+            masks: Vec::new(),
             patterns: res_dict(doc, resources, b"Pattern").iter().map(|(n, _)| n.to_vec()).collect(),
             fallback: Rc::new(Metrics::fallback()),
             path: Vec::new(),
@@ -633,6 +691,8 @@ impl Walk {
             clipped: HashSet::new(),
             clip_removed: false,
             clip_kept: false,
+            masks_paint: Vec::new(),
+            text_objects: 0,
             out: Output::default(),
         }
     }
@@ -650,7 +710,9 @@ impl Walk {
         }
         if !self.path.is_empty() && matches!(o, b"w" | b"M" | b"j" | b"J" | b"d" | b"gs") {
             self.graphics_state(doc, scope, &op);
-            self.pending.push(op);
+            let new = if o == b"gs" { self.soft_mask(doc, scope, resources, &op) } else { None };
+            piece.changed |= new.is_some();
+            self.pending.push(new.unwrap_or(op));
             return;
         }
         if !self.path.is_empty() && matches!(o, b"g" | b"rg" | b"k" | b"G" | b"RG" | b"K" | b"cs" | b"CS" | b"sc" | b"SC" | b"scn" | b"SCN") {
@@ -683,7 +745,9 @@ impl Walk {
         let kept = match o {
             b"q" | b"Q" | b"cm" | b"Tf" | b"gs" | b"w" | b"M" | b"j" | b"J" => {
                 self.graphics_state(doc, scope, &op);
-                Some(op)
+                let new = if o == b"gs" { self.soft_mask(doc, scope, resources, &op) } else { None };
+                piece.changed |= new.is_some();
+                Some(new.unwrap_or(op))
             }
             b"BT" | b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Ts" | b"Tr" | b"Td" | b"TD" | b"Tm" | b"T*" => {
                 self.text_state(&op);
@@ -695,6 +759,7 @@ impl Walk {
                 let needs_empty_clip = scope.mode == Mode::Apply && self.clip_removed && !self.clip_kept;
                 self.clip_removed = false;
                 self.clip_kept = false;
+                self.text_objects += 1;
                 if needs_empty_clip {
                     piece.ops.push(op);
                     // A move-only subpath has no segments to scan-convert. A closed
@@ -1016,7 +1081,10 @@ impl Walk {
         {
             self.out.dropped_codes = true;
         }
-        let (new_items, removed) = show(scope, &self.gs, &mut self.tm, &items);
+        // Text that only clips is hidden when nothing is painted through it. When something is, the
+        // page shows its letters (upstream report #3644).
+        let shown_through = mode == 7 && self.masks_paint.get(self.text_objects).copied().unwrap_or(false);
+        let (new_items, removed) = show(scope, &self.gs, &mut self.tm, &items, shown_through);
         if (4..=7).contains(&mode) {
             self.clip_removed |= removed > 0 && !self.gs.font.type3;
             self.clip_kept |= !self.gs.font.type3 && shows_an_outline(&self.gs.font, &new_items);
@@ -1157,7 +1225,7 @@ fn shows_an_outline(font: &Metrics, items: &[Object]) -> bool {
     })
 }
 
-fn show(scope: &mut Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (Vec<Object>, usize) {
+fn show(scope: &mut Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object], shown_through: bool) -> (Vec<Object>, usize) {
     let f = &gs.font;
     let size = gs.size;
     let mut out: Vec<Object> = Vec::new();
@@ -1196,10 +1264,11 @@ fn show(scope: &mut Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (V
                     let advance = w0 * size + spacing;
                     let mut rects = Vec::new();
                     let hit = match scope.hidden_text {
-                        // Invisible (Tr 3) and clip-only (Tr 7) text, or text wholly off the page.
+                        // Invisible (Tr 3) text and clip-only (Tr 7) text nothing is painted through, or
+                        // text wholly off the page.
                         Some(page) => {
                             let degenerate = b[2] - b[0] < 0.01 && b[3] - b[1] < 0.01;
-                            matches!(gs.render_mode, 3 | 7) || !(overlaps(page, b, 0.0) || degenerate)
+                            (matches!(gs.render_mode, 3 | 7) && !shown_through) || !(overlaps(page, b, 0.0) || degenerate)
                         }
                         None => {
                             // The union box, the metrics box and the moved Type 3 box each get their own overlap
@@ -1481,6 +1550,8 @@ fn xobject(
             out.unparsed |= inner.unparsed;
             out.doomed.extend_from_slice(&inner.doomed);
             out.retired_properties.extend(inner.retired_properties);
+            let groups: HashSet<ObjRef> = inner.doomed_groups.iter().copied().collect();
+            out.doomed_groups.extend(inner.doomed_groups);
             // A Type 3 glyph without resources shown inside the form may paint with the page's
             // patterns (the renderer resolves its names there), whether or not the form has
             // /Resources of its own.
@@ -1525,6 +1596,10 @@ fn xobject(
             }
             if let Some(data) = &new_data {
                 let content = std::slice::from_ref(data);
+                if let Err(error) = masks::install(doc, &mut cleaned_res, &inner.masks, &groups, content) {
+                    out.error = Some(error);
+                    return None;
+                }
                 match prune_properties(doc, &mut scope.budget, &mut cleaned_res, content) {
                     Ok(retired) => out.retired_properties.extend(retired),
                     Err(error) => {

@@ -158,6 +158,23 @@ impl Automation {
         self.page_texts_from(id, pages, TextSource::Stored)
     }
 
+    /// The text of `pages` with every layer shown, when the document opens with one hidden (empty
+    /// otherwise).
+    pub(crate) fn page_texts_of_all_layers(&self, id: DocId, pages: &[usize]) -> Result<Vec<Arc<PageText>>> {
+        let doc = self.session.get(id).ok_or_else(|| failed("no such document"))?;
+        let config = RenderConfig { password: doc.password.as_deref().map(Arc::from), ..Default::default() };
+        let Some(config) = pdfcraft_engine::all_layers_shown(&doc.info.layers, &config) else { return Ok(Vec::new()) };
+        let read: HashMap<usize, _> = extract_with(&doc.bytes, config, pages).into_iter().collect();
+        pages
+            .iter()
+            .map(|p| match read.get(p) {
+                Some(Ok(text)) => Ok(text.clone()),
+                Some(Err(e)) => Err(failed(format!("page {}: {e}", p + 1))),
+                None => Err(failed(format!("page {}: text extraction returned no result", p + 1))),
+            })
+            .collect()
+    }
+
     fn page_texts_from(&mut self, id: DocId, pages: &[usize], source: TextSource) -> Result<Vec<Arc<PageText>>> {
         self.page_text_results_from(id, pages, source, &mut extract_parallel)?
             .into_iter()
@@ -567,6 +584,11 @@ pub(crate) fn render_warning_text(warning: pdfcraft_render::RenderWarning) -> &'
 
 /// Extract the text of `pages` (0-based) with one renderer per worker thread.
 pub(crate) fn extract_parallel(bytes: &Arc<Vec<u8>>, password: Option<Arc<str>>, pages: &[usize]) -> PageTexts {
+    extract_with(bytes, RenderConfig { password, ..Default::default() }, pages)
+}
+
+/// [`extract_parallel`] with `config`, which can show or hide layers.
+fn extract_with(bytes: &Arc<Vec<u8>>, config: RenderConfig, pages: &[usize]) -> PageTexts {
     let extract = |r: &mut PageRenderer, p: usize| {
         let out = r.render(RenderRequest { page: p, kind: RequestKind::Text, tile: None, scale: 1.0, tag: 0, preview: false });
         match out.error {
@@ -574,7 +596,6 @@ pub(crate) fn extract_parallel(bytes: &Arc<Vec<u8>>, password: Option<Arc<str>>,
             None => Ok(out.text.unwrap_or_default()),
         }
     };
-    let config = RenderConfig { password, ..Default::default() };
     let workers = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(8) };
     // Small jobs aren't worth a second parse of the document.
     if workers == 1 || pages.len() < 8 {
