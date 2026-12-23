@@ -6108,7 +6108,7 @@ fn many_rectangles_around_the_page_are_counted() {
         let mut renderer = PageRenderer::new(Arc::new(one_page_pdf(path.as_bytes(), "")), RenderConfig::default());
         let page = renderer.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0, preview: false });
         assert!(page.error.is_none(), "{:?}", page.error);
-        assert!(page.rgba.chunks_exact(4).all(|p| (p[0] < 128) == black), "{} {black}", path.len());
+        assert!(page.rgba.as_chunks::<4>().0.iter().all(|p| (p[0] < 128) == black), "{} {black}", path.len());
     }
 }
 
