@@ -14428,6 +14428,34 @@ fn xfa_scripts_see_the_field_event_name_type_and_page_count_in_event() {
     assert_eq!(value(&s, "left"), ["Blur|Field"], "{out:?}");
 }
 
+/// A button's script finds the form's signature box through the event's document, reads that it isn't
+/// signed, and resets a field (#4761).
+#[test]
+fn xfa_scripts_look_up_signature_boxes_and_reset_fields_through_the_event() {
+    let xdp = r##"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="front"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="go" w="2in" h="0.3in"><ui><button/></ui><caption><value><text>Go</text></value></caption>
+  <event activity="click"><script contentType="application/x-javascript">var sig = event.target.getField("form[0].sign[0]"); log.rawValue = sig.type + "|" + sig.signatureInfo().status; event.target.resetForm("form[0].typed[0]");</script></event></field>
+ <field name="log" w="4in" h="0.3in"><ui><textEdit/></ui></field>
+ <field name="typed" w="2in" h="0.3in"><ui><textEdit/></ui></field>
+ <field name="sign" w="3in" h="1in"><ui><signature/></ui></field>
+</subform>
+</template>
+</xdp:xdp>
+"##;
+    let mut s = Session::new();
+    let id = s.open("signs.pdf", None, Arc::new(pdfcraft_xfa::fixtures::shell(xdp)), None).expect("opens");
+    let value = |s: &Session, n: &str| s.get(id).unwrap().form.iter().find(|f| f.name == n).map(|f| f.value.join(","));
+    s.apply(id, Edit::SetFieldValue { name: "typed".into(), value: FieldValue::Text("x".into()) }).unwrap();
+    let o = s.run_javascript(id, "", Some("go")).unwrap();
+    assert_eq!(o.error, None, "{o:?}");
+    assert_eq!(value(&s, "log").as_deref(), Some("signature|0"), "{o:?}");
+    assert_eq!(value(&s, "typed").as_deref(), Some(""), "{o:?}");
+}
+
 /// A field whose layout:ready script only reads the page count keeps the value its script gives
 /// it: only a field the script gives the page call's result is numbered by the layout.
 #[test]

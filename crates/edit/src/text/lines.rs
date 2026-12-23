@@ -511,7 +511,8 @@ fn text_lines_in(
         blank_clips.extend(shown.iter().filter(|s| (4..=7).contains(&s.state.render_mode) && !s.may_draw_outline).map(|s| s.op));
     }
     let mut last: Option<(usize, Pen)> = None; // the stream piece and where its last run ended
-    for mut s in shown {
+    let cells = super::cells::starts(&shown);
+    for (mut s, cell) in shown.into_iter().zip(cells) {
         // A single RTL glyph's ActualText (e.g. lam-alef) is an inline ligature, not a
         // separate logical line. Put its letters into visual order before joining the
         // surrounding glyphs; the completed line is recovered to typing order below.
@@ -523,10 +524,11 @@ fn text_lines_in(
         // A line belongs to one stream piece. Within it, PDF producers often put every word
         // in its own BT/ET: geometry and text state, not object boundaries, define a line.
         let si = ops.get(s.op).map_or(0, |op| pieces.pieces_of(op).0);
-        let joins = last.is_some_and(|(piece, pen)| {
-            let bt = pen.bt;
-            let (near, gap) = pen.continues(&s, if bt == s.bt { 3.0 } else { 1.5 });
-            piece == si
+        let joins = !cell
+            && last.is_some_and(|(piece, pen)| {
+                let bt = pen.bt;
+                let (near, gap) = pen.continues(&s, if bt == s.bt { 3.0 } else { 1.5 });
+                piece == si
                 && lines.last().is_some_and(|l| {
                     l.scope == s.scope && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order
                 })
@@ -544,7 +546,7 @@ fn text_lines_in(
                 // An OCR layer is one text object over the whole scan: its words continue a line
                 // only across a word space, not across a table cell or a tab stop.
                 && (s.state.render_mode != 3 || (gap < pen.size * 0.6 && !invisible_apart))
-        });
+            });
         if joins && let Some(l) = lines.last_mut() {
             let gap = last.map_or(0.0, |(_, pen)| pen.continues(&s, 0.0).1);
             let spaced = gap - s.tracking > l.size * s.state.scale.abs() * 0.2 && !l.text.ends_with(' ') && !s.text.starts_with(' ');
@@ -598,6 +600,7 @@ fn text_lines_in(
                 hard_break: s.hard_break,
                 soft_gap: s.soft_gap,
                 edited: s.edited,
+                cell,
                 ops: std::iter::once(s.op).chain(s.extra_ops.iter().copied()).collect(),
                 origin: Origin {
                     tm: s.tm.0,
@@ -721,6 +724,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Pen>, s: Shown, stream
             hard_break: s.hard_break,
             soft_gap: s.soft_gap,
             edited: s.edited,
+            cell: false,
             ops: std::iter::once(s.op).chain(s.extra_ops.iter().copied()).collect(),
             origin: Origin {
                 tm: s.tm.0,
@@ -987,6 +991,8 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
             gap_space: false,
             containers,
             at,
+            // The numbers in a form are its own.
+            tagged: HashMap::new(),
         };
         let stream = w.next_stream;
         w.next_stream = w.next_stream.saturating_add(1);
@@ -1013,6 +1019,9 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
     let pieces = joined(&streams);
     let ops = pieces.parse().ops;
     let stream_of = |i: usize| ops.get(i).map_or(0, |op| pieces.pieces_of(op).0);
+    if !glyphs {
+        carry.tagged = super::tagged::replacements(doc, &p.dict);
+    }
     carry.containers = std::rc::Rc::new(super::containers::Containers::collect(doc, &ops, &res));
     walk(&mut w, &ops, &res, &mut carry, &stream_of)?;
     if let Some(places) = w.places {

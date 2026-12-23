@@ -11,7 +11,12 @@
 
 - **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
 - **Copying, Find and reading text** go down one column and then the next on pages set in two or more columns, and use
-  the corrected words a tagged file gives for a line, as good scans do.
+  the corrected words a tagged file gives for a line, as good scans do. Export to Word and HTML writes those words too.
+- **Edit text:** the cells of a table without lines are selected one by one, not as one long line.
+- **Forms:** the mouse wheel over a long field scrolls its text before the page.
+- **Find text and redact** no longer freezes the window on long documents: it runs in the background, with progress and
+  Cancel.
+- **XFA forms:** buttons and checks that look up a signature box or reset fields through the document work.
 - **Layers:** comments and form fields on a layer that is switched off are hidden with it.
 - **Combine Files, Extract, Split and Insert from File** keep the tags of tagged files, so screen readers still read the result in order.
 - **Compare Files** no longer freezes the window: longer files are compared in the background, with progress and Cancel.
@@ -33,7 +38,7 @@
 - **Replace image** no longer changes another picture on the page that happened to have the new one's name.
 - **Extract, split and combine** keep the names that links and other files call the pages by.
 - **Audit redactions** finds grey, coloured and white text under a dark box, not only black text, text hidden under a
-  black or white picture, and text that a page draws through a form, as stamps and headers often are.
+  black or white picture (fax, indexed and CMYK ones too), and text that a page draws through a form, as stamps and headers often are.
 - **Forms:** radio buttons and check boxes of one group keep marks of their own when one of them is changed.
 - A password typed into a damaged form stays out of the saved file after the form is flattened or the field deleted.
 - **PDF/A check** also finds fonts that are not embedded when they are written directly in a page's resources.

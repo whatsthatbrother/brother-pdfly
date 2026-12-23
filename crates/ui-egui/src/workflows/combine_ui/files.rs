@@ -81,9 +81,12 @@ pub enum Lock {
 /// The combine list's field-name conflicts, computed once per list (it opens the files):
 /// for each file, the renames combining would make of its form fields. Keyed by the file ids
 /// and their lock state, so unlocking a file refreshes it.
-#[derive(Default, Debug)]
+#[derive(Default)]
 pub struct ConflictPreview {
     key: (Vec<u64>, Vec<bool>),
+    /// Each file read, by its group and whether it was unlocked: a list put in another order reads none
+    /// of them again (#3920).
+    read: std::collections::HashMap<(u64, bool), pdfcraft_engine::CombineFields>,
     pub(super) per_file: Vec<Vec<(String, String)>>,
 }
 
@@ -92,23 +95,26 @@ impl ConflictPreview {
     /// changed. A file split into parts is combined as one file, once — each group's first
     /// entry stands for it, as the combine does — and every part shows the file's preview.
     /// A file that cannot be opened previews as nothing (its row says why).
-    pub(super) fn refresh(&mut self, session: &pdfcraft_engine::Session, files: &[CombineFile]) {
+    pub(super) fn refresh(&mut self, files: &[CombineFile]) {
         let key = (files.iter().map(|f| f.id).collect(), files.iter().map(|f| f.password.is_some()).collect());
         if self.key == key && self.per_file.len() == files.len() {
             return;
         }
         let mut groups: Vec<u64> = Vec::new();
-        let mut sources: Vec<pdfcraft_engine::CombineSource> = Vec::new();
-        let mut passwords: Vec<Option<&str>> = Vec::new();
+        let mut used: Vec<(u64, bool)> = Vec::new();
         for f in files {
             if groups.contains(&f.group) {
                 continue;
             }
             groups.push(f.group);
-            sources.push((f.name.clone(), f.bytes.clone(), None));
-            passwords.push(f.password.as_ref().map(|p| p.expose()));
+            let which = (f.group, f.password.is_some());
+            used.push(which);
+            let password = f.password.as_ref().map(|p| p.expose());
+            self.read.entry(which).or_insert_with(|| pdfcraft_engine::CombineFields::read(&f.name, &f.bytes, password));
         }
-        let per_group = session.combine_field_conflicts(&sources, &passwords);
+        self.read.retain(|which, _| used.contains(which));
+        let read: Vec<&pdfcraft_engine::CombineFields> = used.iter().filter_map(|which| self.read.get(which)).collect();
+        let per_group = pdfcraft_engine::Session::field_conflicts_of(&read);
         self.per_file =
             files.iter().map(|f| groups.iter().position(|g| *g == f.group).and_then(|at| per_group.get(at)).cloned().unwrap_or_default()).collect();
         self.key = key;

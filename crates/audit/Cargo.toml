@@ -19,3 +19,5 @@ pdfcraft-optimize = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+# JBIG2 fixtures (`encode_jbig2_generic`).
+pdfcraft-filters = { workspace = true }

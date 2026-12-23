@@ -6461,6 +6461,7 @@ dependencies = [
  "pdfcraft-content",
  "pdfcraft-cos",
  "pdfcraft-edit",
+ "pdfcraft-filters",
  "pdfcraft-model",
  "pdfcraft-optimize",
  "thiserror 2.0.21",

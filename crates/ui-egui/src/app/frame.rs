@@ -25,6 +25,10 @@ impl PdfCraftApp {
             self.applied_title_bar = Some(self.title_bar_choice);
             self.set_title_bar_choice(ctx, self.title_bar_choice);
         }
+        let line = self.scroll_speed.wheel_line();
+        if let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) {
+            crate::forms_ui::editor::take_wheel(&mut view.session.forms, ctx, line, raw);
+        }
         self.control_before_input(ctx);
         let typing_refused = std::mem::take(&mut self.typing_refused);
         embed::before_input(ctx, |output| {

@@ -679,9 +679,21 @@ impl<'a, 'b> Runner<'a, 'b> {
         self.js_root = None;
     }
 
+    /// The form's signature fields by SOM name, and whether each is signed.
+    fn signatures(&mut self) -> Arc<Vec<(String, bool)>> {
+        self.by_som();
+        let of = |(som, object): (&String, &pdfcraft_cos::ObjRef)| {
+            let field = self.doc.get(*object);
+            let field = field.as_dict().filter(|d| d.name(b"FT") == Some(b"Sig"))?;
+            Some((som.clone(), field.get(b"V").is_some_and(|v| self.doc.resolve(v).as_dict().is_some())))
+        };
+        Arc::new(self.objects_by_som.iter().filter_map(of).collect())
+    }
+
     /// The script engine for this event.
     fn session(&mut self) -> &mut XfaSession {
-        let doc_info = XfaDoc { file_name: String::new(), page: 0, page_count: self.run.page_count, highlight: self.run.highlight };
+        let signatures = if self.session.is_none() { self.signatures() } else { Default::default() };
+        let doc_info = XfaDoc { file_name: String::new(), page: 0, page_count: self.run.page_count, highlight: self.run.highlight, signatures };
         let scale = self.run.time_scale;
         #[cfg(not(target_arch = "wasm32"))]
         let (prompts, asked) = (self.run.answers.prompts.clone(), Arc::clone(&self.run.answers.asked));

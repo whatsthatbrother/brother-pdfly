@@ -207,9 +207,22 @@ update the numbers.
   whatever the weight and slant of the missing font); numeric XFA fields showing raw values instead of their number
   picture (#5820: optional decimals, leading zeros, words and undefined locales stay raw, and so does data drawn as
   text in a read-only field).
+- **Round 2, day 8 (2026-12-23), left over from days 1 to 5, each with a test:** table cells drawn as text objects of
+  their own a little apart selected and edited as one line (#7086: `crates/edit/src/text/cells.rs`, by cells that line up
+  in the rows next to them; a row drawn by one operator with wide jumps is still one line, gap 3); the wheel over a field
+  whose text is longer than its box (#4792); Word and HTML export ignoring a tag's replacement text (#3660: one line of
+  the page's own content); `event.target.getField` and `resetForm` in XFA scripts (#4761, #4743: the reset shows when
+  the script is done, and a signed box reports status 1, "not checked", since scripts don't validate signatures here);
+  black or white pictures in indexed colour, CMYK, 1, 2 or 4 bits, fax and JBIG2 over text passed over by the redaction
+  audit (#3117); Find text and redact freezing the window on more than a few pages (#3920; Combine Files and label
+  printing also no longer read a file or page again when only the order or the range changes).
+- **Read on day 8 and left:** a black box in JPEG 2000 or a CMYK JPEG, and one drawn as a Type 3 glyph, over text
+  (#3117: the audit has no decoder for the first two, and reads no glyph outlines); the first read of up to 50 label
+  pages is still on the UI thread (#3920); a document font for turned text (#3804, gap 3; letters the font lacks do
+  draw); letters without widths piling up (their advance comes from the shared interpreter). Already right in this code:
+  form scripts that keep state between events (#4154).
 - **Round 2, day 7 (2026-12-23), left over from days 1 to 5, each with a test:** the replacement text of a structure
-  element ignored in reading, Find and Copy (#3660: only for an element that is one line of the page's own content; the
-  Word and HTML export still writes the content's own text); two columns of prose read alternately when their paragraphs
+  element ignored in reading, Find and Copy (#3660: only for an element that is one line of the page's own content); two columns of prose read alternately when their paragraphs
   start at the same heights or one has a hole (#3682: `crates/render/src/text/columns.rs`; a page counts as columns by
   its shape, so a table whose cells all hold three lines or more can be taken for one); comments and fields on a layer
   that is off still drawn (#2986: a visibility expression on them is not read; page content was hidden already);
@@ -231,7 +244,7 @@ update the numbers.
 - **Round 2, day 5 (2026-12-23), each with a test:** Extract and Split dropping structure tags (#7025: each part keeps
   the tags of its own pages); Compare Files freezing the window (#3920: files of more
   than a few pages are compared in the background, with progress and Cancel, and an edit or a closed file meanwhile drops
-  the result; other long work is still on the UI thread); XFA fields and repeating sections bound by a data reference
+  the result); XFA fields and repeating sections bound by a data reference
   such as `$.ORDER.NUMBER` or `$.ITEMS[*]` showing nothing (#5442: predicates, `..` and data connections are still not
   followed); "Lock document after signing" ignored (#6865: a document an earlier signature locked with `/P 1` is not
   signed again, and later changes are judged by that level).

@@ -27,6 +27,75 @@ fn export_data_object(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsRes
     Ok(JsValue::undefined())
 }
 
+/// `event.target.getField(name)`: the object whose full SOM name `name` is, with its `name`, a field's
+/// `type` and `value`, and a signature field's `signatureInfo()` and `signatureValidate()`; `null` for
+/// any other name, and for a signature field while the form initializes (upstream #4761).
+fn get_field(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let Some(name) = args.first() else { return Err(super::error("getField takes a field's name")) };
+    let name = text(name, ctx)?;
+    let found = {
+        let h = host(ctx)?.borrow();
+        let signed = h.doc.signatures.iter().find(|(som, _)| *som == name).map(|(_, signed)| *signed);
+        let node = h.nodes.iter().find(|n| !n.gone && *n.som == *name && n.kind != super::model::XfaKind::Form);
+        node.map(|n| (n.kind == super::model::XfaKind::Field, n.value.clone(), signed))
+    };
+    let Some((is_field, value, signed)) = found.filter(|f| f.2.is_none() || !initializing(ctx)) else { return Ok(JsValue::null()) };
+    let mut o = ObjectInitializer::new(ctx);
+    o.property(js_string!("name"), s(&name), Attribute::READONLY);
+    if let Some(signed) = signed {
+        // 0: not signed; 1: signed, and not checked here.
+        let status = JsValue::from(i32::from(signed));
+        let info = NativeFunction::from_copy_closure(move |_, _, ctx| {
+            Ok(ObjectInitializer::new(ctx).property(js_string!("status"), JsValue::from(i32::from(signed)), Attribute::READONLY).build().into())
+        });
+        let validate = NativeFunction::from_copy_closure(move |_, _, _| Ok(JsValue::from(i32::from(signed))));
+        o.property(js_string!("type"), s("signature"), Attribute::READONLY)
+            .property(js_string!("status"), status, Attribute::READONLY)
+            .function(info, js_string!("signatureInfo"), 1)
+            .function(validate, js_string!("signatureValidate"), 1);
+    } else if is_field {
+        o.property(js_string!("type"), s("text"), Attribute::READONLY).property(js_string!("value"), s(&value), Attribute::READONLY);
+    }
+    Ok(o.build().into())
+}
+
+/// Whether the script running is an `initialize` one.
+fn initializing(ctx: &mut Context) -> bool {
+    let name = ctx.global_object().get(js_string!("xfa"), ctx).ok();
+    let event = name.and_then(|x| x.as_object()?.get(js_string!("event"), ctx).ok());
+    let name = event.and_then(|e| e.as_object()?.get(js_string!("name"), ctx).ok());
+    name.and_then(|n| text(&n, ctx).ok()).as_deref() == Some("initialize")
+}
+
+/// `event.target.resetForm(names)`: asks to reset the fields named, one name or an array of them (an
+/// entry left out is skipped), or every field. The fields change when the script is done.
+fn reset_form(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let given = arg(args, 0);
+    let mut names = Vec::new();
+    match given.as_object().filter(|o| o.is_array()) {
+        Some(list) => {
+            let length = list.get(js_string!("length"), ctx)?.to_length(ctx)?.min(MAX_RESET_NAMES);
+            for i in 0..length {
+                let name = list.get(i, ctx)?;
+                if !name.is_null_or_undefined() {
+                    names.push(text(&name, ctx)?);
+                }
+            }
+            // An array that names nothing resets nothing.
+            if names.is_empty() {
+                return Ok(JsValue::undefined());
+            }
+        }
+        None if given.is_null_or_undefined() => {}
+        None => names.push(text(&given, ctx)?),
+    }
+    effect(ctx, XfaEffect::ResetData(reset_names(&names.join(","))))?;
+    Ok(JsValue::undefined())
+}
+
+/// Most names `resetForm` reads.
+const MAX_RESET_NAMES: u64 = 10_000;
+
 /// `app.runtimeHighlight`: whether the viewer highlights form fields.
 fn runtime_highlight(_: &JsValue, _: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     Ok(JsValue::from(host(ctx)?.borrow().doc.highlight))
@@ -208,7 +277,7 @@ pub(super) fn field_event(activity: &str) -> (&str, Option<&'static str>) {
 /// Defines the globals for one script on node `current`: `xfa` (`form`, `host`, `layout`, `event`,
 /// `resolveNode` and more; `xfa.event`'s target is that node and its name the XFA event name), a
 /// separate global `event` named as [`field_event`] gives, whose target is a document offering
-/// `numPages` and `exportDataObject`, `app`, `console`, `util`, and the nodes in scope by name,
+/// `numPages`, `getField`, `resetForm` and `exportDataObject`, `app`, `console`, `util`, and the nodes in scope by name,
 /// with `_name` for each repeatable one's instance manager.
 pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current: usize) -> JsResult<()> {
     let rw = Attribute::CONFIGURABLE;
@@ -268,6 +337,8 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
     let page_count = function(ctx, NativeFunction::from_fn_ptr(layout_page_count));
     let acrobat_doc = ObjectInitializer::new(ctx)
         .function(NativeFunction::from_fn_ptr(export_data_object), js_string!("exportDataObject"), 4)
+        .function(NativeFunction::from_fn_ptr(get_field), js_string!("getField"), 1)
+        .function(NativeFunction::from_fn_ptr(reset_form), js_string!("resetForm"), 1)
         .accessor(js_string!("numPages"), Some(page_count), None, rw)
         .build();
     let event_object = |ctx: &mut Context, name: &str, kind: Option<&str>, target: JsValue| {

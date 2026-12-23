@@ -15,6 +15,17 @@ enum Office {
     Refuse,
 }
 
+/// A file of a Combine list, read for its form fields ([`Session::field_conflicts_of`]).
+#[derive(Clone)]
+pub struct CombineFields(Option<pdfcraft_cos::Document>);
+
+impl CombineFields {
+    /// The file `name` of `bytes`, opened with `password`; one that can't be opened has no fields.
+    pub fn read(name: &str, bytes: &Arc<Vec<u8>>, password: Option<&str>) -> Self {
+        Self(open_source_with(name, bytes, password).ok())
+    }
+}
+
 impl Session {
     /// The page count of another PDF (Replace Pages, Insert Pages dialogs).
     pub fn page_count_of(&self, name: &str, bytes: &Arc<Vec<u8>>) -> Result<usize, EditError> {
@@ -501,9 +512,16 @@ impl Session {
     /// (whole files; page ranges are the combine's to apply). A source that cannot be opened
     /// previews as nothing — its row already says why it cannot be combined.
     pub fn combine_field_conflicts(&self, sources: &[CombineSource], passwords: &[Option<&str>]) -> Vec<Vec<(String, String)>> {
-        let docs: Vec<Option<pdfcraft_cos::Document>> =
-            sources.iter().enumerate().map(|(i, (n, b, _))| open_source_with(n, b, passwords.get(i).copied().flatten()).ok()).collect();
-        let refs: Vec<&pdfcraft_cos::Document> = docs.iter().filter_map(Option::as_ref).collect();
+        let files: Vec<CombineFields> =
+            sources.iter().enumerate().map(|(i, (n, b, _))| CombineFields::read(n, b, passwords.get(i).copied().flatten())).collect();
+        Self::field_conflicts_of(&files.iter().collect::<Vec<_>>())
+    }
+
+    /// [`Self::combine_field_conflicts`] of files read before, in the order given: a list that is only
+    /// put in another order reads none again.
+    pub fn field_conflicts_of(files: &[&CombineFields]) -> Vec<Vec<(String, String)>> {
+        let docs: Vec<Option<&pdfcraft_cos::Document>> = files.iter().map(|f| f.0.as_ref()).collect();
+        let refs: Vec<&pdfcraft_cos::Document> = docs.iter().copied().flatten().collect();
         let mut opened = pdfcraft_organize::combine_field_conflicts(&refs).into_iter();
         // One preview per source, in step with it: a file that cannot be opened has none.
         docs.iter().map(|d| if d.is_some() { opened.next().unwrap_or_default() } else { Default::default() }).collect()

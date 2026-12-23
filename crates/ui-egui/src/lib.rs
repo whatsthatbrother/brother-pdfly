@@ -691,6 +691,9 @@ pub struct PdfCraftApp {
     pub compare_old: Option<DocId>,
     pub(crate) compare_run: Option<compare_ui::CompareRun>,
     pub(crate) compares: Queue<(), compare_ui::Compared>,
+    /// Find text and redact, running on a long document.
+    pub(crate) redact_run: Option<redact_ui::RedactRun>,
+    pub(crate) redact_searches: Queue<(), redact_ui::Found>,
     /// The Compare Files dialog's Pages field: the new file's pages to compare, empty for all.
     pub compare_pages: String,
     pub compare: Option<compare_ui::CompareState>,

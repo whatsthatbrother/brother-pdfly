@@ -60,7 +60,8 @@ impl FieldLayout {
     /// Lay `text` out as the field's page appearance does: at the field's text size, aligned by `/Q`,
     /// wrapped at the box less its margins when the field has several lines, in cells for a comb.
     /// A line wider than the box, and lines below it, scroll to keep the char at `caret` in view.
-    fn build(ctx: &egui::Context, f: &FormField, w: &FormWidget, geo: Geometry, text: &str, caret: usize) -> Self {
+    /// `scrolled`: how far down the wheel took a text of several lines, in place of following the caret.
+    fn build(ctx: &egui::Context, f: &FormField, w: &FormWidget, geo: Geometry, text: &str, caret: usize, scrolled: Option<f32>) -> Self {
         let painter = egui::Painter::new(ctx.clone(), egui::LayerId::background(), Rect::EVERYTHING);
         let font = field_screen_font(&painter, f, w, text, geo.zoom);
         let multiline = f.has(field_flags::MULTILINE);
@@ -115,12 +116,23 @@ impl FieldLayout {
             let width = galley.rect.width();
             let caret_at = galley.pos_from_cursor(CCursor::new(caret.min(count)));
             if multiline {
-                origin.y -= (caret_at.max.y - inner_h).max(0.0);
+                let follow = (caret_at.max.y - inner_h).max(0.0);
+                origin.y -= scrolled.map_or(follow, |by| (by * geo.zoom).clamp(0.0, (galley.rect.height() - inner_h).max(0.0)));
             } else {
                 origin.x += ((inner_w - width) * factor).max(0.0) - (caret_at.max.x - inner_w).max(0.0);
             }
         }
         Self { frame: geo.frame, galley, rows, row_height, origin, cell, font, shown }
+    }
+
+    /// How much of the text the box can't show at once, in screen points.
+    fn hidden(&self) -> f32 {
+        (self.galley.rect.height() - (self.frame.upright.height() - 2.0).max(1.0)).max(0.0)
+    }
+
+    /// How far down the text is scrolled, in screen points.
+    fn scroll(&self) -> f32 {
+        self.frame.upright.min.y + 1.0 - self.origin.y
     }
 
     fn last_row(&self) -> usize {
@@ -197,6 +209,63 @@ impl FieldLayout {
     }
 }
 
+/// A long field under the wheel: where it is on screen and how far its text goes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Wheel {
+    over: Rect,
+    /// How far down the text is scrolled, and the furthest it goes, at 100% zoom.
+    at: f32,
+    end: f32,
+    zoom: f32,
+    /// The wheel put it there: until the caret or the text changes, the text doesn't follow the caret.
+    taken: bool,
+    caret: usize,
+    text: (usize, u64),
+}
+
+/// Tells one draft from another: its length and a hash.
+fn text_mark(text: &str) -> (usize, u64) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    (text.len(), h.finish())
+}
+
+impl Focus {
+    /// Where the wheel left the text, while the caret and the text are as they were then.
+    fn scrolled(&self) -> Option<f32> {
+        self.wheel.as_ref().filter(|w| w.taken && w.caret == self.selection.caret && w.text == text_mark(&self.text)).map(|w| w.at)
+    }
+}
+
+/// Before the frame's input is read: a wheel turned over the focused field scrolls its text, when
+/// there is more than the box shows, and not the page (#4792). At the text's end the page moves on.
+pub(crate) fn take_wheel(forms: &mut super::FormView, ctx: &egui::Context, line: f32, raw: &mut egui::RawInput) {
+    let Some(wheel) = forms.focus.as_mut().and_then(|f| f.wheel.as_mut()) else { return };
+    let mut at = ctx.pointer_latest_pos();
+    raw.events.retain(|event| {
+        if let egui::Event::PointerMoved(p) = event {
+            at = Some(*p);
+        }
+        let egui::Event::MouseWheel { unit, delta, modifiers, .. } = event else { return true };
+        // With a key held the wheel zooms, or scrolls sideways.
+        if modifiers.any() || delta.y == 0.0 || !at.is_some_and(|p| wheel.over.contains(p)) {
+            return true;
+        }
+        let points = match unit {
+            egui::MouseWheelUnit::Point => delta.y,
+            egui::MouseWheelUnit::Line => delta.y * line,
+            egui::MouseWheelUnit::Page => delta.y * wheel.over.height(),
+        };
+        let to = (wheel.at - points / wheel.zoom.max(0.01)).clamp(0.0, wheel.end);
+        if (to - wheel.at).abs() < 0.01 {
+            return true;
+        }
+        (wheel.at, wheel.taken) = (to, true);
+        false
+    });
+}
+
 /// A focused field's draft as the framework's text editor sees it.
 struct FieldHost<'a> {
     ctx: egui::Context,
@@ -212,12 +281,16 @@ struct FieldHost<'a> {
     /// The caret as the editor last had it, which the layout keeps in view.
     caret: usize,
     laid: Option<FieldLayout>,
+    /// How far down the wheel took the text.
+    scrolled: Option<f32>,
 }
 
 impl FieldHost<'_> {
     /// Run `read` on the layout of the draft as it is and the canvas view.
     fn with<R>(&mut self, read: impl FnOnce(&FieldLayout, &CanvasView) -> R) -> R {
-        let laid = self.laid.get_or_insert_with(|| FieldLayout::build(&self.ctx, self.field, self.widget, self.geo, self.text.as_str(), self.caret));
+        let laid = self
+            .laid
+            .get_or_insert_with(|| FieldLayout::build(&self.ctx, self.field, self.widget, self.geo, self.text.as_str(), self.caret, self.scrolled));
         read(laid, &self.view)
     }
 
@@ -256,6 +329,7 @@ impl TextEditorHost for FieldHost<'_> {
         let kept = after.chars().count().saturating_sub(len - range.len()).min(text.chars().count());
         *self.text = after;
         self.laid = None;
+        self.scrolled = None;
         let end = range.start + kept;
         Some(TextReplacement::new(range.start..end, TextSelection::caret_at(end)))
     }
@@ -354,7 +428,7 @@ pub(super) fn offset_at(
     let Some(xf) = session.page_xform(page, geo) else { return 0 };
     let rect = widget_rect(&xf, info, page, w.rect);
     let frame = TextFrame::of(&xf, info, page, w, rect);
-    let laid = FieldLayout::build(ctx, f, w, Geometry { frame, zoom: xf.zoom() }, &focus.text, focus.selection.caret);
+    let laid = FieldLayout::build(ctx, f, w, Geometry { frame, zoom: xf.zoom() }, &focus.text, focus.selection.caret, focus.scrolled());
     laid.hit_box(frame.in_box(at)).0
 }
 
@@ -398,8 +472,10 @@ pub(crate) fn show(
     if types {
         let room = (f.kind == FormFieldKind::Text && f.has(field_flags::DO_NOT_SCROLL)).then(|| doc.field_text_box(&focus.name, widget)).flatten();
         let focus = session.forms.focus.as_mut()?;
-        let Focus { text, selection, .. } = focus;
-        let mut host = FieldHost { ctx: ui.ctx().clone(), view: body.view, field: f, widget: w, geo, room, text, caret: selection.caret, laid: None };
+        let scrolled = focus.scrolled();
+        let Focus { text, selection, wheel, .. } = focus;
+        let mut host =
+            FieldHost { ctx: ui.ctx().clone(), view: body.view, field: f, widget: w, geo, room, text, caret: selection.caret, laid: None, scrolled };
         // PLAN: paints through an egui `Painter` with black text, as pdf-forms-w7's `paint_page` does; both move to the `Draw` tokens and the field's `/DA` colour together.
         let painter = ui.painter_at(rect.intersect(body.rect));
         painter.rect_filled(rect, CornerRadius::ZERO, FIELD_FILL);
@@ -407,6 +483,20 @@ pub(crate) fn show(
         painter.rect_stroke(rect, CornerRadius::ZERO, egui::Stroke::new(1.5, FOCUS_BLUE), egui::StrokeKind::Inside);
         host.with(|laid, _| laid.paint(&painter));
         let multiline = f.kind == FormFieldKind::Text && f.has(field_flags::MULTILINE);
+        // Text longer than the box takes the wheel over it, in place of the page ([`take_wheel`]).
+        let hidden = host.with(|laid, _| laid.hidden());
+        *wheel = (multiline && hidden > 0.0).then(|| {
+            let at = host.with(|laid, _| laid.scroll()) / zoom;
+            Wheel {
+                over: rect.intersect(body.rect),
+                at,
+                end: hidden / zoom,
+                zoom,
+                taken: scrolled.is_some(),
+                caret: selection.caret,
+                text: text_mark(host.text),
+            }
+        });
         let editor = TextEditor::new(f.name.clone(), &mut host, Bind::bound(selection))
             .id_salt((f.obj, widget))
             .mode(if multiline { EditorMode::FieldLines } else { EditorMode::FieldLine })
@@ -506,7 +596,7 @@ mod tests {
         for zoom in [1.0_f32, 4.0] {
             let upright = Rect::from_min_size(pos2(50.0, 30.0), vec2(200.0 * zoom, 25.0 * zoom));
             let frame = TextFrame { upright, turn: 0 };
-            let laid = FieldLayout::build(&ctx, &f, &f.widgets[0], Geometry { frame, zoom }, "ABCDEFGHIJ", 10);
+            let laid = FieldLayout::build(&ctx, &f, &f.widgets[0], Geometry { frame, zoom }, "ABCDEFGHIJ", 10, None);
             let cell = laid.cell.unwrap_or(0.0);
             for i in 0..10 {
                 let centre = laid.x_of(i, 0) + cell / 2.0 - upright.min.x;

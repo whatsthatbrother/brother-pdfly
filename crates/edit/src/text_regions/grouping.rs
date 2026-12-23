@@ -238,7 +238,7 @@ fn same_style(a: &TextLine, b: &TextLine) -> bool {
 /// Does a row open with a list marker? A bullet or a dash, or an ordered marker — digits (or a
 /// single letter) followed by `.` or `)` and then a space or the row's end, so prose such as
 /// `1.5` or `Dr. Smith` is left alone.
-fn opens_with_marker(text: &str) -> bool {
+pub(in crate::text) fn opens_with_marker(text: &str) -> bool {
     let Some(first) = text.chars().next() else { return false };
     if matches!(first, '•' | '◦' | '▪' | '‣' | '⁃' | '*' | '-' | '–' | '—') {
         return true;
@@ -302,6 +302,7 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
             // is a table cell or a tab stop, which a rewrite would close up.
             let scanned = !mixed || (invisible(prev) == invisible(line) && (!invisible(line) || gap < prev.size.max(line.size) * 0.6));
             scanned
+                && !(mixed && line.cell)
                 && (mixed || same_style(prev, line))
                 && same_plane(prev, line)
                 // The wider baseline tolerance joins unlike sizes at an adjoining edge (#3252).

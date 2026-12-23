@@ -727,6 +727,33 @@ fn redaction_search_can_match_case_and_whole_words() {
     assert_eq!((marks(&h), h.state().redact_search.found), (2, Some(2)));
 }
 
+/// A long document is searched off the window's thread: the window goes on, and the matches are marked
+/// together when it is done; nothing is marked when the document changed meanwhile, and that is said (#3920).
+#[test]
+fn long_documents_are_searched_in_the_background() {
+    let text: String = (1..=1200).map(|n| format!("Clause {n} names {}.\n", if n % 400 == 0 { "Ada" } else { "nobody" })).collect();
+    let long = pdfcraft_engine::Session::new().create_from_text("long", &text).unwrap().to_vec();
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "long.pdf", None, long.clone()).unwrap();
+        app
+    });
+    h.run_steps(4);
+    let ctx = h.ctx.clone();
+    h.state_mut().redact_search.text = "Ada".into();
+    h.state_mut().redact_search(&ctx);
+    assert_eq!((marks(&h), h.state().redact_search.found), (0, None), "the call returns before the text is searched");
+    crate::support::wait_until(&mut h, "the search", |app| app.redact_search.found.is_some());
+    assert_eq!((marks(&h), h.state().redact_search.found), (3, Some(3)));
+    h.state_mut().redact_search(&ctx);
+    h.state_mut().redact_pages(&ctx, &[0]);
+    let told = crate::support::step_until(&mut h, |h| crate::support::shown_notice(h).is_some_and(|n| n.contains("Search again")));
+    assert!(told, "{:?}", crate::support::shown_notice(&h));
+    assert_eq!((marks(&h), h.state().redact_search.found), (4, None));
+}
+
 #[test]
 fn removing_hidden_information_and_sanitizing() {
     let mut h = harness();

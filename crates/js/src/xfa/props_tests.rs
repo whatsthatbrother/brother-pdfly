@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::super::{XfaDoc, XfaEvent, XfaKind, XfaNode, XfaOutcome, run_xfa};
+use super::super::{XfaDoc, XfaEffect, XfaEvent, XfaKind, XfaNode, XfaOutcome, run_xfa};
 use super::{XfaProp, XfaProps};
 use crate::Limits;
 
@@ -1023,4 +1023,25 @@ fn assist_speak_reads_its_text_and_attributes() {
     let expr = "[this.assist.speak.value, this.assist.speak.priority, this.assist.speak.disable, this.assist.speak.className].join('|')";
     assert_eq!(eval_on(&root, expr, "spoken"), "Say this|toolTip|1|speak");
     assert_eq!(eval_on(&root, "this.assist.speak.value + '|' + this.assist.isPropertySpecified('speak')", "plain"), "|false");
+}
+
+/// The document an event's `target` is finds a field by its full name, tells whether a signature box is
+/// signed, and resets fields (#4761).
+#[test]
+fn an_events_document_finds_and_resets_fields() {
+    let doc = XfaDoc {
+        signatures: std::sync::Arc::new(vec![("form1[0].styled[0]".into(), true), ("form1[0].plain[0]".into(), false)]),
+        ..Default::default()
+    };
+    let run = |activity: &str, script: &str| {
+        let ev = XfaEvent { activity: activity.into(), target: "form1[0].styled[0]".into(), ..Default::default() };
+        run_xfa(script, &ev, &doc, &form(), Limits::default())
+    };
+    let status = r#"var d = event.target; d.getField("form1[0].styled[0]").signatureInfo().status + "," + d.getField("form1[0].plain[0]").signatureValidate()"#;
+    assert_eq!(run("click", status).result.as_deref(), Some("1,0"));
+    let absent = r#"var d = event.target; d.getField("plain") + "," + d.getField("form1[0]").type"#;
+    assert_eq!(run("click", absent).result.as_deref(), Some("null,undefined"));
+    assert_eq!(run("initialize", r#"String(event.target.getField("form1[0].plain[0]"))"#).result.as_deref(), Some("null"));
+    let reset = run("click", r#"var f = new Array(1); f[1] = "form1.plain"; event.target.resetForm(f)"#);
+    assert_eq!(reset.effects, [XfaEffect::ResetData(vec!["form1.plain".into()])]);
 }

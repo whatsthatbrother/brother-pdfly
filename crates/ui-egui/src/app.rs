@@ -284,6 +284,7 @@ impl PdfCraftApp {
             optimize_jobs: queue(&host, &wake, "pdfcraft-optimize"),
             scan_cleans: queue(&host, &wake, "pdfcraft-scan-clean"),
             compares: queue(&host, &wake, "pdfcraft-compare"),
+            redact_searches: queue(&host, &wake, "pdfcraft-redact-search"),
             export_jobs: queue(&host, &wake, "pdfcraft-export"),
             font_scan: queue(&host, &wake, "pdfcraft-font-scan"),
             print_tasks: print_ui::PrintTasks::new(host.jobs_shared().clone(), wake.clone()),
@@ -493,6 +494,7 @@ impl PdfCraftApp {
             pdfa: Default::default(),
             compare_old: None,
             compare_run: None,
+            redact_run: None,
             compare_pages: String::new(),
             compare: None,
             js_console: Default::default(),
@@ -974,6 +976,7 @@ impl PdfCraftApp {
         self.poll_optimize();
         self.poll_scan_clean();
         self.poll_compare(ctx);
+        self.poll_redact_search(ctx);
         self.poll_action();
         // The OCR Verify screen's runs and re-reads may have finished while no frame was drawn.
         let verify = self.verify_jobs.counts();

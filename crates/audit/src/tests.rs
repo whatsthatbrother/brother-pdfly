@@ -2116,6 +2116,36 @@ fn a_solid_picture_over_text_is_a_cover() {
     assert!(found(format!("{}{text}", draw("/A Do")), black).is_empty(), "text drawn on the picture");
 }
 
+/// A black box pasted as a picture is found however the picture holds its colour: indexed, CMYK, a few
+/// bits a sample, fax or a turned decode array; the same picture with a light part is not one.
+#[test]
+fn a_solid_picture_is_a_cover_in_any_plain_format() {
+    let picture = |rest: &str| format!("/Type /XObject /Subtype /Image /Width 8 /Height 2 {rest}");
+    let content = b"BT /F1 24 Tf 100 700 Td (SECRET) Tj ET\nq 160 0 0 32 98 688 cm /A Do Q\n";
+    let found = |rest: &str, data: &[u8]| {
+        let none: (&str, &[u8]) = ("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ImageMask true", &[0]);
+        audit_redactions(&open(with_xobjects(content, [(&picture(rest), data), none]))).expect("audit must run").len()
+    };
+    let indexed = "/ColorSpace [/Indexed /DeviceRGB 1 <000000FFFFFF>] /BitsPerComponent";
+    let ink = "/ColorSpace /DeviceCMYK /BitsPerComponent 8";
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent";
+    // Two rows of eight black pixels, each a horizontal run of none white and eight black, then the end.
+    let fax = "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 2 >>";
+    for (what, rest, dark, light) in [
+        ("indexed", format!("{indexed} 8"), vec![0; 16], [vec![0; 15], vec![1]].concat()),
+        ("indexed, one bit", format!("{indexed} 1"), vec![0; 2], vec![0, 1]),
+        ("CMYK", ink.to_owned(), [0, 0, 0, 255].repeat(16), [[0, 0, 0, 255].repeat(15), vec![0; 4]].concat()),
+        ("four bits", format!("{grey} 4"), vec![0; 8], [vec![0; 7], vec![15]].concat()),
+        ("turned", format!("{grey} 8 /Decode [1 0]"), vec![255; 16], [vec![255; 15], vec![0]].concat()),
+    ] {
+        assert_eq!((found(&rest, &dark), found(&rest, &light)), (1, 0), "{what}");
+    }
+    assert_eq!(found(fax, &[0x26, 0xA2, 0xE0, 0x02, 0x00, 0x20]), 1, "fax");
+    let jbig2 = "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode";
+    let coded = |bits: [u8; 2]| pdfcraft_filters::encode_jbig2_generic(&bits, 8, 2).unwrap();
+    assert_eq!((found(jbig2, &coded([0, 0])), found(jbig2, &coded([0, 0xF0]))), (1, 0), "JBIG2");
+}
+
 /// Text a form XObject draws is audited like the page's own, whether the box over it is drawn by the
 /// page, by the same form or by a form around it, and so is an unapplied mark over it (#3218).
 #[test]

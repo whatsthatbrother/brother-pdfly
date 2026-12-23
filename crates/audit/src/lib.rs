@@ -187,27 +187,9 @@ fn page_lines(doc: &Document, page: &pdfcraft_model::Page, blank_clips: &mut std
     Ok(own.into_iter().map(Line::from).chain(inside.into_iter().map(|f| Line { drawn: f.line, at: f.at })).collect())
 }
 
-/// The colour a picture of 8-bit `samples` covers as: its lightest when all of it is dark, its darkest
-/// when all of it is white, `None` for anything else.
-fn solid_colour(samples: &[u8], components: usize) -> Option<[f64; 3]> {
-    let levels: Vec<f64> = (0..=u8::MAX).map(|v| f64::from(v) / 255.0).collect();
-    let rgb = |px: &[u8]| -> Option<[f64; 3]> {
-        let level = |i: usize| px.get(i).and_then(|v| levels.get(usize::from(*v))).copied();
-        if components == 1 { level(0).map(|v| [v; 3]) } else { Some([level(0)?, level(1)?, level(2)?]) }
-    };
-    let mut bounds: Option<([u8; 3], [u8; 3])> = None;
-    // The box around all the colours: a picture all dark has a dark light corner, and one all white a
-    // white dark corner. Nothing needs working out pixel by pixel.
-    for px in samples.chunks(components.max(1)) {
-        let at = |i: usize| px.get(if components == 1 { 0 } else { i }).copied().unwrap_or(0);
-        let px = [at(0), at(1), at(2)];
-        let (lo, hi) = bounds.get_or_insert((px, px));
-        for ((lo, hi), v) in lo.iter_mut().zip(hi.iter_mut()).zip(px) {
-            (*lo, *hi) = ((*lo).min(v), (*hi).max(v));
-        }
-    }
-    let (lo, hi) = bounds?;
-    let (darkest, lightest) = (rgb(&lo)?, rgb(&hi)?);
+/// The colour a picture whose colours are all between `darkest` and `lightest` covers as: its lightest
+/// when all of it is dark, its darkest when all of it is white, `None` for anything else.
+fn solid_colour([darkest, lightest]: [[f64; 3]; 2]) -> Option<[f64; 3]> {
     if contrast([1.0; 3], lightest) >= DARK_COVER { Some(lightest) } else { (luminance(darkest) >= WHITE_LUMINANCE).then_some(darkest) }
 }
 

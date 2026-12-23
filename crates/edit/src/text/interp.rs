@@ -559,7 +559,7 @@ impl Shown {
     /// offset across it (for upright text: the user-space x, x and y). A vertical run goes along
     /// its column instead, the way the pen moves: for upright text down, with the column's x
     /// across.
-    fn span(&self) -> ((f64, f64), f64, f64, f64) {
+    pub(super) fn span(&self) -> ((f64, f64), f64, f64, f64) {
         let m = self.tm.then(&self.state.ctm);
         let dir = match self.state.vertical {
             Some(w1) => direction(&Matrix([m.0[2] * w1.signum(), m.0[3] * w1.signum(), 0.0, 0.0, 0.0, 0.0])),
@@ -704,6 +704,8 @@ pub(super) struct Carry {
     pub(super) containers: Rc<super::containers::Containers>,
     /// The operator indices of the `Do`s, from the page down, that draw these operators.
     pub(super) at: Vec<usize>,
+    /// The replacement text the tags of these operators' marked content give, by its number.
+    pub(super) tagged: HashMap<i64, String>,
     /// Whether the last run ended in a space read from a gap, with the next operator a `Tj` or
     /// `TJ` that may start with the space glyph that gap widened.
     pub(super) gap_space: bool,
@@ -747,6 +749,7 @@ impl Carry {
             text_left: MAX_PAGE_TEXT,
             containers: Rc::default(),
             at: Vec::new(),
+            tagged: HashMap::new(),
             gap_space: false,
         }
     }
@@ -773,6 +776,10 @@ struct MarkedContent {
     // The `/PCEdLine` sequences around the text (a replacement mixing fonts), innermost last.
     edited: Vec<Option<usize>>,
     actual_text: Vec<Option<(usize, usize, String)>>,
+    /// See [`Carry::tagged`]. A replacement goes as it is used, so a number used twice gets it once.
+    tagged: HashMap<i64, String>,
+    /// The open sequences whose replacement is their tag's.
+    from_tag: Vec<usize>,
 }
 
 impl MarkedContent {
@@ -795,6 +802,13 @@ impl MarkedContent {
             Object::String(value) if value.bytes.len() <= 4_000_000 => Some(value.to_text()),
             _ => None,
         });
+        let logical = logical.or_else(|| {
+            // Nothing inside a replacement has one of its own.
+            let number = list.as_ref().filter(|_| !self.tagged.is_empty() && self.actual_text.iter().all(Option::is_none))?.int(b"MCID")?;
+            let text = self.tagged.remove(&number)?;
+            self.from_tag.push(index);
+            Some(text)
+        });
         self.actual_text.push(logical.map(|text| (shown_count, index, text)));
     }
 
@@ -803,6 +817,14 @@ impl MarkedContent {
         self.layers.pop();
         self.edited.pop();
         if let Some(Some((start, open, logical))) = self.actual_text.pop() {
+            // A tag's replacement for several lines doesn't say where they break: the glyphs stay.
+            let one_line = |s: &[Shown]| s.windows(2).all(|w| matches!(w, [a, b] if (a.span().3 - b.span().3).abs() < a.size.max(b.size) * 0.6));
+            if self.from_tag.last() == Some(&open) {
+                self.from_tag.pop();
+                if !shown.get(start..).is_some_and(one_line) {
+                    return;
+                }
+            }
             let tail = shown.split_off(start.min(shown.len()));
             if tail.iter().any(|s| s.glyph_count > 0) {
                 let mut items = tail.into_iter();
@@ -1116,8 +1138,12 @@ pub(super) fn interpret(
     let mut path_box: Option<[f64; 4]> = None;
     let mut path_pts: Vec<Pt> = Vec::new();
     let mut shape_pending: Option<bool> = None;
-    let mut marked =
-        MarkedContent { regions: std::mem::take(&mut carry.marked), layers: std::mem::take(&mut carry.layers), ..MarkedContent::default() };
+    let mut marked = MarkedContent {
+        regions: std::mem::take(&mut carry.marked),
+        layers: std::mem::take(&mut carry.layers),
+        tagged: std::mem::take(&mut carry.tagged),
+        ..MarkedContent::default()
+    };
     // A rewrite names a wrap (`/PCSoft`) or a break it kept (`/PCHard`) in an empty marker
     // before the next line. Neither name is a paragraph region, so it does not change scope.
     let mut soft_break = false;
@@ -1377,6 +1403,7 @@ pub(super) fn interpret(
     carry.stack = stack;
     carry.marked = marked.regions;
     carry.layers = marked.layers;
+    carry.tagged = marked.tagged;
     out.retain(|s| s.glyph_count > 0 || s.actual_text);
     positioned_tracking(&mut out);
     assign_containers(&mut out, carry);

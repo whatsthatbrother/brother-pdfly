@@ -2865,6 +2865,44 @@ fn scrolling_a_field_out_of_view_while_typing_commits_the_text() {
     assert_eq!(value(&h, "first"), ["alpha"], "the text was committed, not lost");
 }
 
+/// The wheel over a field whose text is longer than its box scrolls that text and leaves the page where it
+/// is; at the end of the text the page moves on (#4792).
+#[test]
+fn the_wheel_scrolls_a_long_field_before_the_page() {
+    let mut h = auto_size_harness();
+    click_field(&mut h, "notes", 0);
+    h.event(egui::Event::Paste((1..=60).map(|n| format!("line {n}\n")).collect()));
+    h.run_steps(3);
+    let field = {
+        let s = h.state();
+        let doc = s.session.get(s.views[0].id).unwrap();
+        let f = doc.form.iter().find(|f| f.name == "notes").unwrap();
+        pdfcraft_ui_egui::forms_ui::field_screen_rect(&s.views[0], &doc.info, f, 0).expect("on screen")
+    };
+    let wheel = |h: &mut Harness<'static, PdfCraftApp>, by: f32| {
+        h.hover_at(field.center());
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Unknown,
+        });
+        h.run_steps(8);
+    };
+    let page = |h: &Harness<'static, PdfCraftApp>| h.state().views[0].page_screen_rect(0);
+    let before = page(&h);
+    wheel(&mut h, 10_000.0);
+    assert_eq!(page(&h), before, "the page stayed");
+    click_at(&mut h, field.left_top() + egui::vec2(6.0, 6.0));
+    let caret = h.state().views[0].session.forms.focus.as_ref().expect("still typing").selection.caret;
+    assert!(caret < 40, "the first lines show again, not the ones at the caret: {caret}");
+    wheel(&mut h, -10_000.0);
+    assert_eq!(page(&h), before, "the page stayed again");
+    wheel(&mut h, -100.0);
+    assert_ne!(page(&h), before, "past the text's end the page scrolls");
+}
+
 /// A date draft the format refuses, scrolled out of view, is refused once and held open: the field's widget is shown
 /// again with the notice, and it is not committed (and refused) again, whether frame after frame or when the user
 /// scrolls away once more, so the view stays where the user takes it.

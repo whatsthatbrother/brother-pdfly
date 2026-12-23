@@ -1,0 +1,79 @@
+//! Replacement text given on a structure element (`/ActualText`, ISO 32000-2 §14.9.4), such as the
+//! corrected words of an OCR layer: what an export writes in place of the element's glyphs, as the
+//! viewer copies it (#3660).
+
+use std::collections::HashMap;
+
+use pdfcraft_cos::{Dict, Document, Object};
+
+/// Most nodes of the parent tree looked at, and how deep it is followed.
+const MAX_NODES: usize = 100_000;
+const MAX_DEPTH: usize = 32;
+/// The longest replacement read, in bytes, and the most of one page.
+const MAX_TEXT: usize = 4_000_000;
+
+/// The replacement text of `page`'s own marked content, by its number. Only an element whose whole
+/// content is one sequence has one here: the words of a longer replacement can't be shared out.
+pub(super) fn replacements(doc: &Document, page: &Dict) -> HashMap<i64, String> {
+    let mut out = HashMap::new();
+    let Some(key) = page.int(b"StructParents") else { return out };
+    let tree = doc.root().and_then(|r| doc.get(r).as_dict()?.get(b"StructTreeRoot").and_then(|t| doc.dict(t)));
+    let Some(parents) = tree.and_then(|t| in_tree(doc, &doc.dict(t.get(b"ParentTree")?)?, key, 0, &mut MAX_NODES.clone())) else { return out };
+    let mut left = MAX_TEXT;
+    for (number, element) in (0i64..).zip(&parents) {
+        let element = doc.resolve(element);
+        let Some(element) = element.as_dict() else { continue };
+        let Some(text) = element.get(b"ActualText").map(|t| doc.resolve(t)) else { continue };
+        let Object::String(text) = &*text else { continue };
+        if !holds_only(doc, element, number) {
+            continue;
+        }
+        let Some(rest) = left.checked_sub(text.bytes.len()) else { break };
+        left = rest;
+        out.insert(number, text.to_text());
+    }
+    out
+}
+
+/// The array the number tree `node` holds for `key`.
+fn in_tree(doc: &Document, node: &Dict, key: i64, depth: usize, left: &mut usize) -> Option<Vec<Object>> {
+    *left = left.checked_sub(1)?;
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    if let Some(nums) = node.get(b"Nums").map(|n| doc.resolve(n))
+        && let Some(nums) = nums.as_array()
+    {
+        for pair in nums.as_chunks::<2>().0 {
+            *left = left.checked_sub(1)?;
+            if doc.resolve(&pair[0]).as_int() == Some(key) {
+                return doc.resolve(&pair[1]).as_array().cloned();
+            }
+        }
+    }
+    let kids = doc.resolve(node.get(b"Kids")?);
+    kids.as_array()?.iter().find_map(|kid| {
+        *left = left.checked_sub(1)?;
+        let kid = doc.dict(kid)?;
+        let limits = kid.get(b"Limits").map(|l| doc.resolve(l));
+        let ends = limits.as_deref().and_then(Object::as_array).map(|l| l.iter().map(|n| doc.resolve(n).as_int()).collect::<Vec<_>>());
+        if matches!(ends.as_deref(), Some([Some(lo), Some(hi)]) if key < *lo || key > *hi) {
+            return None;
+        }
+        in_tree(doc, &kid, key, depth.saturating_add(1), left)
+    })
+}
+
+/// Whether the page's marked content `number` is all the element holds.
+fn holds_only(doc: &Document, element: &Dict, number: i64) -> bool {
+    let is_it = |o: &Object| match &*doc.resolve(o) {
+        Object::Int(n) => *n == number,
+        Object::Dict(d) => d.int(b"MCID") == Some(number) && !d.contains(b"Stm"),
+        _ => false,
+    };
+    let Some(kids) = element.get(b"K") else { return false };
+    match &*doc.resolve(kids) {
+        Object::Array(kids) => matches!(kids.as_slice(), [only] if is_it(only)),
+        _ => is_it(kids),
+    }
+}

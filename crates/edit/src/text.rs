@@ -35,12 +35,14 @@ mod containers;
 mod row_style;
 
 mod blocks;
+mod cells;
 mod editor;
 mod fallback;
 pub mod forms;
 mod interp;
 mod lines;
 mod rewrite;
+mod tagged;
 
 #[cfg(test)]
 use blocks::wrap;
@@ -154,6 +156,8 @@ pub struct TextLine {
     /// The `/PCEdLine` marked-content sequence a replacement mixing fonts wrote the line in
     /// (see [`fallback::continues_font`]).
     edited: Option<usize>,
+    /// It starts a table cell ([`cells`]): text before it on the row is another cell's.
+    pub(crate) cell: bool,
 }
 
 impl TextLine {

@@ -19483,3 +19483,50 @@ fn census_retains_images_drawn_by_tiling_patterns_with_indirect_types() {
     set_image_content(&mut doc, 0, &[b"q 200 0 0 100 100 100 cm /Im0 Do Q /Pattern cs /P scn 0 0 10 10 re f"]);
     assert!(payload_after_delete(&mut doc, PRIVATE), "an indirect pattern type still draws its image");
 }
+
+/// Cells of a table without lines, each a text object of its own a little over an em apart, are separate
+/// blocks to select; words spaced as widely in prose, which line up with nothing, stay one (#7086).
+#[test]
+fn table_cells_that_line_up_are_separate_blocks() {
+    let page = |rows: &[(&str, f64)]| {
+        let show = |(text, x): &(&str, f64), y: f64| format!("BT /F1 12 Tf {x} {y} Td ({text}) Tj ET\n");
+        let content: String = rows.iter().enumerate().map(|(i, r)| show(r, 700.0 - (i / 3) as f64 * 14.0)).collect();
+        text::text_blocks(&text_page(&content), 0).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>()
+    };
+    let table = page(&[("ID", 72.0), ("Qty", 96.0), ("Rate", 126.0), ("A1", 72.0), ("12", 96.0), ("9", 126.0)]);
+    for cell in ["Qty", "Rate", "12", "9"] {
+        assert!(table.iter().any(|t| t == cell), "{cell}: {table:?}");
+    }
+    let prose = page(&[("In", 72.0), ("our", 94.0), ("wide", 126.0), ("prose", 72.0), ("words", 119.0), ("move", 170.0)]);
+    assert!(prose.iter().any(|t| t.contains("In our wide")), "{prose:?}");
+}
+
+/// An export writes the replacement text a tag gives its one line, as the viewer copies it, and the
+/// glyphs of a tag over several lines (#3660).
+#[test]
+fn an_export_reads_the_replacement_text_of_a_tag() {
+    let read = |content: &str| {
+        let mut doc = text_page(content);
+        let page = pdfcraft_model::pages(&doc)[0].obj;
+        let element = |doc: &mut Document, text: &str, number: i64| {
+            let mut d = Dict::new();
+            d.set(b"S".to_vec(), Object::name("P"));
+            d.set(b"K".to_vec(), Object::Int(number));
+            d.set(b"ActualText".to_vec(), Object::String(pdfcraft_cos::PdfString::text(text)));
+            Object::Ref(doc.add(Object::Dict(d)))
+        };
+        let parents = vec![element(&mut doc, "correct", 0), element(&mut doc, "two lines", 1)];
+        let mut tree = Dict::new();
+        tree.set(b"Nums".to_vec(), Object::Array(vec![Object::Int(0), Object::Array(parents)]));
+        let mut root = Dict::new();
+        root.set(b"ParentTree".to_vec(), Object::Dict(tree));
+        let catalog = doc.root().unwrap();
+        doc.update_dict(catalog, |c| c.set(b"StructTreeRoot".to_vec(), Object::Dict(root))).unwrap();
+        doc.update_dict(page, |p| p.set(b"StructParents".to_vec(), Object::Int(0))).unwrap();
+        text::reading_blocks(&doc, 0).unwrap().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let lines = read(
+        "/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (corrcet) Tj ET EMC\n/P <</MCID 1>> BDC BT /F1 12 Tf 72 600 Td (first) Tj 0 -40 Td (second) Tj ET EMC",
+    );
+    assert_eq!(lines, ["correct", "first", "second"]);
+}

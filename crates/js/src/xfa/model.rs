@@ -89,6 +89,8 @@ pub struct XfaDoc {
     pub page_count: usize,
     /// Whether the viewer highlights form fields (`app.runtimeHighlight`).
     pub highlight: bool,
+    /// The signature fields by their SOM, and whether each is signed.
+    pub signatures: std::sync::Arc<Vec<(String, bool)>>,
 }
 
 /// Something a script changed or asked for.

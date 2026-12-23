@@ -26,8 +26,8 @@ Limits, by design and documented rather than hidden:
 - only filled rectangles count as covers, drawn with `re` or as an `m`/`l` subpath whose
   corners form an axis-aligned rectangle (not other paths, shadings, patterns or Type 3 glyphs),
   and pictures that are dark, or white, in every pixel, inline ones and stencils that paint their
-  whole box included; a picture with a mask, of mixed colours, or in CMYK, indexed colour,
-  JPEG 2000, JBIG2 or fax is not judged, and a translucent cover (`/ca` below 1) is not flagged; every rectangular subpath of a filled path
+  whole box included; a picture with a mask, of mixed colours, in special colours, JPEG 2000 or
+  a CMYK JPEG is not judged, and a translucent cover (`/ca` below 1) is not flagged; every rectangular subpath of a filled path
   counts, and under the even-odd rule or with opposite windings an overlap cuts a hole;
 - annotation rectangles are compared in unrotated user space, so `/Rotate` pages may misalign;
 - a cover that hides less than half of every word it touches, less than 40% of a line's box and

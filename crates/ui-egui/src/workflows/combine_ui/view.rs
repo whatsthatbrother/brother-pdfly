@@ -34,7 +34,7 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let checks: Vec<Result<usize, String>> = app.combine_draft.iter_mut().map(CombineFile::selection).collect();
     // Same-named form fields across the files are renamed when combining: preview it once per
     // list, so the Warnings column can say so before anything is combined.
-    app.combine_conflicts.refresh(&app.session, &app.combine_draft);
+    app.combine_conflicts.refresh(&app.combine_draft);
     let twice = app.combine_tab.duplicate_warnings(&app.combine_draft);
     // A file stays expanded only while it can show as its pages (not locked again by undo, nor
     // edited down to one page or a bad range): it doesn't come back expanded by itself.

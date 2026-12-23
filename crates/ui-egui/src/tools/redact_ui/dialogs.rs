@@ -267,8 +267,7 @@ pub(crate) fn show_search(app: &mut PdfCraftApp, ui: &mut Ui) {
         });
     app.redact_search = draft;
     if shown.accepted.is_some() || shown.picked == Some(0) {
-        let n = app.redact_search(ui.ctx());
-        app.redact_search.found = Some(n);
+        app.redact_search(ui.ctx());
     } else if shown.closed.is_some() {
         app.redact_search_open = false;
     }

@@ -60,6 +60,8 @@ pub struct Focus {
     pub list_open: bool,
     /// Date fields: whether the calendar is open.
     pub calendar_open: bool,
+    /// Fields of several lines: where the wheel left the text.
+    pub(crate) wheel: Option<editor::Wheel>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -327,6 +329,7 @@ pub(crate) fn open_focus(f: &FormField, widget: usize) -> Focus {
         selection: TextSelection::caret_at(0),
         list_open: f.kind == FormFieldKind::Combo,
         calendar_open: matches!(f.actions.format, pdfcraft_engine::form_scripts::Format::Date(_)),
+        wheel: None,
     }
 }
 
@@ -1087,6 +1090,7 @@ mod tests {
             selection: TextSelection::caret_at(0),
             list_open: false,
             calendar_open: false,
+            wheel: None,
         }
     }
 

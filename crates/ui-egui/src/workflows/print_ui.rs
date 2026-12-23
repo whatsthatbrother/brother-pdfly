@@ -247,7 +247,12 @@ impl PdfCraftApp {
         if self.print_draft.crop_pages.as_ref() == Some(&pages) {
             return;
         }
-        let up = self.session.print_text_up(id, &pages);
+        // Another range of the same document reads only the pages it adds (#3920): it is typed a digit at
+        // a time.
+        let known = std::mem::take(&mut self.print_draft.crops);
+        let had = self.print_draft.crop_pages.take().filter(|_| known.len() == doc.info.pages.len()).unwrap_or_default();
+        let added: Vec<usize> = pages.iter().copied().filter(|p| had.binary_search(p).is_err()).collect();
+        let up = self.session.print_text_up(id, &added);
         let config = pdfcraft_render::RenderConfig { password: doc.password.as_deref().map(std::sync::Arc::from), ..Default::default() };
         let mut r = pdfcraft_render::PageRenderer::new(doc.bytes.clone(), config);
         self.print_draft.crops = doc
@@ -259,6 +264,9 @@ impl PdfCraftApp {
                 let (w, h) = (f64::from(p.width), f64::from(p.height));
                 if pages.binary_search(&page).is_err() || w <= 0.0 || h <= 0.0 {
                     return None;
+                }
+                if had.binary_search(&page).is_ok() {
+                    return known.get(page).copied().flatten();
                 }
                 let out = r.render(pdfcraft_render::RenderRequest {
                     page,

@@ -6,6 +6,8 @@
 use pdfcraft_engine::{Edit, NewAnnotation, REDACTION_CODE_SETS, RedactPattern, RedactionCodeSet, Rgb, Shape, Style, rect_quad};
 
 use crate::PdfCraftApp;
+use crate::notices::{self, ProgressKey, ProgressNotice};
+use crate::workflows::job_count::JobCount;
 
 pub(crate) mod dialogs;
 pub(crate) mod tool;
@@ -205,11 +207,65 @@ impl Default for SearchDraft {
 /// The largest word list file Import list accepts.
 pub(crate) const MAX_WORD_LIST_BYTES: usize = 1 << 20;
 
+/// A document of at most this many pages is searched at once, on the frame.
+const QUICK_PAGES: usize = 12;
+
+/// What the search found, as the quads to mark on each page (0-based).
+pub(crate) type Found = Result<Vec<(usize, Vec<[f64; 8]>)>, String>;
+
+/// A search running on a long document: which one, its edit count when it began, and the count the
+/// job and the progress card share.
+pub(crate) struct RedactRun {
+    id: pdfcraft_engine::DocId,
+    edits: u64,
+    progress: std::sync::Arc<JobCount>,
+}
+
+/// Everything the search reads, so that it can run off the window's thread.
+struct SearchJob {
+    draft: SearchDraft,
+    needles: Vec<String>,
+    bytes: std::sync::Arc<Vec<u8>>,
+    configs: Vec<pdfcraft_render::RenderConfig>,
+    pages: Vec<pdfcraft_render::PageInfo>,
+}
+
+impl SearchJob {
+    /// The matches of every page; `step` hears how many pages are done and says whether to go on.
+    fn run(&self, mut step: impl FnMut(usize) -> bool) -> Vec<(usize, Vec<[f64; 8]>)> {
+        let d = &self.draft;
+        let mut readers: Vec<_> = self.configs.iter().map(|c| pdfcraft_render::PageRenderer::new(self.bytes.clone(), c.clone())).collect();
+        let mut out = Vec::new();
+        for (page, page_info) in self.pages.iter().enumerate() {
+            if !step(page) {
+                break;
+            }
+            let request = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() };
+            let texts: Vec<_> = readers.iter_mut().filter_map(|r| r.render(request).text).collect();
+            let readings: Vec<&pdfcraft_render::PageText> = texts.iter().map(|t| &**t).collect();
+            let hits = pdfcraft_engine::redaction_matches(page_info, &readings, |text| {
+                let found = match d.mode {
+                    SearchMode::Patterns => text.find_with(|c| pdfcraft_engine::find_pattern(d.pattern, c)),
+                    _ => self.needles.iter().flat_map(|w| text.find_opts(w, d.case_sensitive, d.whole_words)).collect(),
+                };
+                found.into_iter().map(|range| ((), range)).collect()
+            });
+            out.extend(hits.into_iter().map(|((), quads)| (page, quads)));
+        }
+        out
+    }
+}
+
 impl PdfCraftApp {
-    /// Mark every match of the search draft on every page; returns how many were marked.
-    pub fn redact_search(&mut self, ctx: &egui::Context) -> usize {
-        let Some((_, id)) = self.active_ids() else { return 0 };
-        let Some(doc) = self.session.get(id) else { return 0 };
+    /// Mark every match of the search draft on every page. The dialog shows how many were marked once
+    /// it is done: at once for a few pages, else after a run that leaves the window free (#3920).
+    pub fn redact_search(&mut self, ctx: &egui::Context) {
+        self.redact_search.found = None;
+        let Some((_, id)) = self.active_ids() else { return };
+        let Some(doc) = self.session.get(id) else { return };
+        if self.redact_run.is_some() {
+            return self.notify_tr("The text is already being searched");
+        }
         let d = self.redact_search.clone();
         let needles = match d.mode {
             SearchMode::Phrase if !d.text.trim().is_empty() => vec![d.text.clone()],
@@ -217,33 +273,92 @@ impl PdfCraftApp {
             SearchMode::Phrase | SearchMode::Patterns => Vec::new(),
         };
         if d.mode != SearchMode::Patterns && needles.is_empty() {
-            return 0;
+            self.redact_search.found = Some(0);
+            return;
         }
         let config = pdfcraft_render::RenderConfig { password: doc.password.as_deref().map(std::sync::Arc::from), ..Default::default() };
         // Text on a layer that opens hidden is in the file all the same: it is searched too.
         let shown = pdfcraft_engine::all_layers_shown(&doc.info.layers, &config);
-        let mut readers: Vec<_> =
-            std::iter::once(config).chain(shown).map(|config| pdfcraft_render::PageRenderer::new(doc.bytes.clone(), config)).collect();
-        let mut edits = Vec::new();
+        let configs = std::iter::once(config).chain(shown).collect();
+        let job = SearchJob { draft: d, needles, bytes: doc.bytes.clone(), configs, pages: doc.info.pages.clone() };
+        let total = job.pages.len();
+        if total <= QUICK_PAGES {
+            return self.mark_found(ctx, job.run(|_| true));
+        }
+        let run = RedactRun { id, edits: doc.edit_generation(), progress: Default::default() };
+        run.progress.set(0, total);
+        let (count, wake) = (run.progress.clone(), self.wake.clone());
+        self.redact_searches.submit((), Default::default(), move |_| {
+            pdfcraft_engine::guard(|| {
+                job.run(|done| {
+                    count.set(done, total);
+                    wake.wake();
+                    !count.cancelled()
+                })
+            })
+        });
+        self.redact_run = Some(run);
+        self.post_redact_progress();
+    }
+
+    /// Mark what the search found in the active document, as one step to undo.
+    fn mark_found(&mut self, ctx: &egui::Context, found: Vec<(usize, Vec<[f64; 8]>)>) {
         let author = self.comment_prefs.author.clone();
-        for (page, page_info) in doc.info.pages.iter().enumerate() {
-            let request = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() };
-            let texts: Vec<_> = readers.iter_mut().filter_map(|r| r.render(request).text).collect();
-            let readings: Vec<&pdfcraft_render::PageText> = texts.iter().map(|t| &**t).collect();
-            let hits = pdfcraft_engine::redaction_matches(page_info, &readings, |text| {
-                let found = match d.mode {
-                    SearchMode::Patterns => text.find_with(|c| pdfcraft_engine::find_pattern(d.pattern, c)),
-                    _ => needles.iter().flat_map(|w| text.find_opts(w, d.case_sensitive, d.whole_words)).collect(),
-                };
-                found.into_iter().map(|range| ((), range)).collect()
-            });
-            edits.extend(hits.into_iter().map(|((), quads)| self.redact_prefs.mark(page, quads, &author)));
-        }
+        let edits: Vec<Edit> = found.into_iter().map(|(page, quads)| self.redact_prefs.mark(page, quads, &author)).collect();
         let n = edits.len();
-        if n > 0 {
-            self.apply_edit(ctx, Edit::Batch { label: "Mark for redaction".into(), edits });
+        if n == 0 || self.apply_edit(ctx, Edit::Batch { label: "Mark for redaction".into(), edits }) {
+            self.redact_search.found = Some(n);
         }
-        n
+    }
+
+    /// Stop a running search (nothing is marked).
+    pub(crate) fn cancel_redact_search(&mut self) {
+        let Some(run) = &self.redact_run else { return };
+        run.progress.cancel();
+        self.post_redact_progress();
+    }
+
+    fn post_redact_progress(&mut self) {
+        let Some(run) = &self.redact_run else { return };
+        let (done, total) = run.progress.read();
+        let cancelling = run.progress.cancelled();
+        let percent = done.min(total).saturating_mul(100).checked_div(total).unwrap_or(100);
+        let label = if cancelling {
+            tl!("Cancelling…").to_string()
+        } else {
+            crate::i18n::fmt(tl!("Finding text to redact… {n}%"), &[("n", &percent.to_string())])
+        };
+        notices::set_progress(self, ProgressKey::RedactSearch, ProgressNotice { label, fraction: percent as f32 / 100.0, cancellable: !cancelling });
+    }
+
+    /// Show how far a search is; mark what it found once it is done.
+    pub(crate) fn poll_redact_search(&mut self, ctx: &egui::Context) {
+        let Some(run) = self.redact_run.as_ref() else { return };
+        let Some(finished) = self.redact_searches.try_recv() else {
+            if run.progress.take_change().is_some() {
+                self.post_redact_progress();
+            }
+            return;
+        };
+        notices::end_progress(self, ProgressKey::RedactSearch);
+        let Some(run) = self.redact_run.take() else { return };
+        if run.progress.cancelled() {
+            return self.notify_tr("The search was cancelled, and nothing was marked for redaction");
+        }
+        let found = match finished.result {
+            Ok(found) => found,
+            Err(e) => return self.notify_error(e),
+        };
+        // Never mark pages that aren't the ones searched, and never leave that unsaid.
+        let same =
+            self.active_ids().is_some_and(|(_, id)| id == run.id) && self.session.get(run.id).is_some_and(|d| d.edit_generation() == run.edits);
+        if !same {
+            return self.notify_error(
+                tl!("The document changed or another one was opened while its text was searched, so nothing was marked for redaction. Search again.")
+                    .to_string(),
+            );
+        }
+        self.mark_found(ctx, found);
     }
 
     /// Mark whole `pages` (0-based) with the current redaction properties.

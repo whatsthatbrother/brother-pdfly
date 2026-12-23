@@ -101,7 +101,7 @@ pub fn decode_samples(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> R
 pub fn stencil_paints_all(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> bool {
     let size = |key: &[u8]| s.dict.get(key).map(|v| doc.resolve(v)).and_then(|v| v.as_int()).and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
     let (width, height) = (size(b"Width"), size(b"Height"));
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS || is_dct(s) != Some(false) {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
         return false;
     }
     // A 0 bit paints, unless the decode array turns them around.
@@ -111,7 +111,166 @@ pub fn stencil_paints_all(doc: &Document, s: &Stream, budget: &mut ImageBudget) 
         Some(a) if is_inverted_decode(doc, a) => true,
         Some(_) => return false,
     };
-    unpack_bits(doc, s, width, height, inverted, budget).is_some_and(|px| px.iter().all(|v| *v == 0))
+    let Some(bits) = raw_samples(doc, s, 1, budget) else { return false };
+    let (mut all, paints) = (true, u8::from(inverted));
+    each_sample(&bits, 1, 1, usize::try_from(width).unwrap_or(0), |_, v| all &= v == paints);
+    all
+}
+
+/// The darkest and the lightest colour the picture `s` can hold, as red, green and blue from 0 to 1: the
+/// two corners of the box around all its colours, so every pixel is between them. It reads fax, JBIG2,
+/// CMYK and indexed pictures and any bit depth; `None` for a JPEG that isn't grey or RGB, for JPEG 2000,
+/// and for other colour spaces.
+pub fn colour_range(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> Option<[[f64; 3]; 2]> {
+    let d = &s.dict;
+    if is_dct(s) == Some(true) {
+        let px = decode_samples(doc, s, budget).ok()?;
+        let (lo, hi) = component_range(&px.data, px.components, 8, usize::try_from(px.width).ok()?)?;
+        return Some([rgb(&lo)?, rgb(&hi)?]);
+    }
+    let space = doc.resolve(d.get(b"ColorSpace")?);
+    let indexed = space.as_array().filter(|a| a.first().and_then(Object::as_name).is_some_and(|n| matches!(n, b"Indexed" | b"I")));
+    let n = if indexed.is_some() { 1 } else { paint_components(doc, &space)? };
+    let bits = usize::try_from(doc.resolve(d.get(b"BitsPerComponent")?).as_int()?).ok().filter(|b| matches!(b, 1 | 2 | 4 | 8))?;
+    let width = usize::try_from(doc.resolve(d.get(b"Width")?).as_int()?).ok()?;
+    let data = raw_samples(doc, s, n.checked_mul(bits)?, budget)?;
+    let top = f64::from((1u32 << bits) - 1);
+    // Each component runs from 0 to 1, or the other way round.
+    let turned = match d.get(b"Decode").map(|v| doc.resolve(v)) {
+        None => vec![false; n],
+        Some(v) => {
+            let ends = v.as_array()?.iter().map(|e| doc.resolve(e).as_f64()).collect::<Option<Vec<f64>>>()?;
+            let one = if indexed.is_some() { top } else { 1.0 };
+            let turned = |p: &[f64; 2]| if *p == [0.0, one] { Some(false) } else { (*p == [one, 0.0]).then_some(true) };
+            ends.as_chunks::<2>().0.iter().map(turned).collect::<Option<Vec<bool>>>().filter(|t| t.len() == n)?
+        }
+    };
+    if let Some(space) = indexed {
+        return palette_range(doc, space, &data, bits, width, turned.first().copied().unwrap_or(false));
+    }
+    let (lo, hi) = component_range(&data, n, bits, width)?;
+    let ends = lo.iter().zip(&hi).zip(turned).map(|((lo, hi), turned)| if turned { (1.0 - hi, 1.0 - lo) } else { (*lo, *hi) });
+    let (lo, hi): (Vec<f64>, Vec<f64>) = ends.unzip();
+    let (one, other) = (rgb(&lo)?, rgb(&hi)?);
+    // More ink is darker.
+    Some(if n == 4 { [other, one] } else { [one, other] })
+}
+
+/// The components of the colour space `space` when its values are grey, RGB or CMYK.
+fn paint_components(doc: &Document, space: &Object) -> Option<usize> {
+    let ink = |n: &[u8]| matches!(n, b"DeviceCMYK" | b"CMYK");
+    match space {
+        Object::Name(n) if ink(n) => Some(4),
+        Object::Array(a) => match a.first()?.as_name()? {
+            n if ink(n) => Some(4),
+            b"ICCBased" => match &*doc.resolve(a.get(1)?) {
+                Object::Stream(icc) => icc.dict.int(b"N").and_then(|n| usize::try_from(n).ok()).filter(|n| matches!(n, 1 | 3 | 4)),
+                _ => None,
+            },
+            _ => components(doc, space),
+        },
+        _ => components(doc, space),
+    }
+}
+
+/// Grey, RGB or CMYK values as red, green and blue; CMYK plainly, which tells dark from light.
+fn rgb(v: &[f64]) -> Option<[f64; 3]> {
+    match v {
+        [g] => Some([*g; 3]),
+        [r, g, b] => Some([*r, *g, *b]),
+        [c, m, y, k] => Some([(1.0 - c) * (1.0 - k), (1.0 - m) * (1.0 - k), (1.0 - y) * (1.0 - k)]),
+        _ => None,
+    }
+}
+
+/// The decoded rows of `s`, whose pixels take `pixel` bits, whatever lossless filter it has.
+fn raw_samples(doc: &Document, s: &Stream, pixel: usize, budget: &mut ImageBudget) -> Option<Vec<u8>> {
+    let size = |key: &[u8]| u32::try_from(doc.resolve(s.dict.get(key)?).as_int()?).ok().filter(|v| *v > 0);
+    let (w, h) = (size(b"Width")?, size(b"Height")?);
+    if u64::from(w) * u64::from(h) > MAX_PIXELS || is_jpx(doc, s) {
+        return None;
+    }
+    let (wide, high) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
+    let need = wide.checked_mul(pixel)?.div_ceil(8).checked_mul(high)?;
+    // A fax row's code may be longer than the row itself.
+    let most = allowance(need, h)?.max(wide.checked_mul(high)?.checked_add(high.checked_mul(4)?)?.checked_add(4096)?);
+    let mut data = budget.decode(doc, s, most).ok()?;
+    // Bytes too few for the picture say nothing about the rest of it.
+    (data.len() >= need).then(|| {
+        data.truncate(need);
+        data
+    })
+}
+
+fn is_jpx(doc: &Document, s: &Stream) -> bool {
+    let jpx = |o: &Object| doc.resolve(o).as_name().is_some_and(|n| matches!(n, b"JPXDecode" | b"DCTDecode" | b"DCT"));
+    s.dict.get(b"Filter").is_some_and(|f| jpx(f) || doc.resolve(f).as_array().is_some_and(|a| a.iter().any(jpx)))
+}
+
+/// Calls `each` with the component and value of every sample of rows of `width` pixels.
+fn each_sample(data: &[u8], n: usize, bits: usize, width: usize, mut each: impl FnMut(usize, u8)) {
+    let across = width.saturating_mul(n);
+    let row = across.saturating_mul(bits).div_ceil(8).max(1);
+    if bits == 8 {
+        data.iter().enumerate().for_each(|(i, v)| each(i % n.max(1), *v));
+        return;
+    }
+    let top = u8::MAX >> 8usize.saturating_sub(bits);
+    for line in data.chunks(row) {
+        for i in 0..across {
+            let at = i.saturating_mul(bits);
+            let shift = 8usize.saturating_sub(bits).saturating_sub(at % 8);
+            let v = line.get(at / 8).copied().unwrap_or(0) >> shift;
+            each(i % n.max(1), v & top);
+        }
+    }
+}
+
+/// The least and the most of each component, from 0 to 1.
+fn component_range(data: &[u8], n: usize, bits: usize, width: usize) -> Option<(Vec<f64>, Vec<f64>)> {
+    let mut ends = vec![(u8::MAX, 0u8); n];
+    each_sample(data, n, bits, width, |i, v| {
+        if let Some((lo, hi)) = ends.get_mut(i) {
+            (*lo, *hi) = ((*lo).min(v), (*hi).max(v));
+        }
+    });
+    if data.is_empty() {
+        return None;
+    }
+    let top = f64::from(u8::MAX >> 8usize.saturating_sub(bits));
+    Some(ends.iter().map(|(lo, hi)| (f64::from(*lo) / top, f64::from(*hi) / top)).unzip())
+}
+
+/// The most bytes a palette takes: 256 entries of four components.
+const MAX_PALETTE: usize = 1024;
+
+/// [`colour_range`] of a picture whose samples name entries of a palette: of the entries it uses.
+fn palette_range(doc: &Document, space: &[Object], data: &[u8], bits: usize, width: usize, turned: bool) -> Option<[[f64; 3]; 2]> {
+    let n = paint_components(doc, &doc.resolve(space.get(1)?))?;
+    let last = usize::try_from(doc.resolve(space.get(2)?).as_int()?).ok()?.min(255);
+    let table = match &*doc.resolve(space.get(3)?) {
+        Object::String(s) => s.bytes.get(..s.bytes.len().min(MAX_PALETTE))?.to_vec(),
+        Object::Stream(s) if s.raw.len() <= 16 * MAX_PALETTE => doc.with_direct_parms(s).decoded_within(16 * MAX_PALETTE).ok()?,
+        _ => return None,
+    };
+    let mut used = [false; 256];
+    each_sample(data, 1, bits, width, |_, v| {
+        if let Some(u) = used.get_mut(usize::from(v)) {
+            *u = true;
+        }
+    });
+    let top = usize::from(u8::MAX >> 8usize.saturating_sub(bits));
+    let mut range: Option<[[f64; 3]; 2]> = None;
+    for (i, _) in used.iter().enumerate().filter(|(_, u)| **u) {
+        let entry = if turned { top.saturating_sub(i) } else { i }.min(last);
+        let from = entry.checked_mul(n)?;
+        let colour = rgb(&table.get(from..from.checked_add(n)?)?.iter().map(|v| f64::from(*v) / 255.0).collect::<Vec<_>>())?;
+        let [lo, hi] = range.get_or_insert([colour, colour]);
+        for ((lo, hi), v) in lo.iter_mut().zip(hi.iter_mut()).zip(colour) {
+            (*lo, *hi) = (lo.min(v), hi.max(v));
+        }
+    }
+    range
 }
 
 /// `[1 0]`: a bi-level image whose 1 bits are black.

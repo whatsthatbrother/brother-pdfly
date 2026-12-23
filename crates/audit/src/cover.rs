@@ -1061,8 +1061,8 @@ impl<'a> Walker<'a> {
     }
 
     /// What the picture `image` covers as: `None` for one with a mask, one with lighter and darker
-    /// parts (a photo, a scan over its own recognized text), and one in a format that isn't read
-    /// here (CMYK, indexed, JPEG 2000, JBIG2, fax).
+    /// parts (a photo, a scan over its own recognized text), and one that isn't read here (JPEG 2000, a
+    /// CMYK JPEG, special colours).
     fn picture(&mut self, image: &pdfcraft_cos::Stream) -> Option<Picture> {
         let set = |key: &[u8]| image.dict.get(key).is_some_and(|o| !matches!(&*held(self.doc, o), Object::Null));
         if matches!(image.dict.get(b"ImageMask").map(|o| self.doc.resolve(o)).as_deref(), Some(Object::Bool(true))) {
@@ -1071,8 +1071,7 @@ impl<'a> Walker<'a> {
         if set(b"SMask") || set(b"Mask") {
             return None;
         }
-        let samples = pdfcraft_optimize::decode_samples(self.doc, image, &mut self.images).ok()?;
-        crate::solid_colour(&samples.data, samples.components).map(Picture::Solid)
+        pdfcraft_optimize::colour_range(self.doc, image, &mut self.images).and_then(crate::solid_colour).map(Picture::Solid)
     }
 
     /// Updates the fill or stroke colour, and that side's colour space, for one colour operator:
