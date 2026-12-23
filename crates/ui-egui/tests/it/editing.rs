@@ -8865,7 +8865,7 @@ fn delete_over_pages_in_a_flyout_stays_with_pages() {
     floating.column = Column::new(vec![Group::new(vec![PanelId::Pages], 0)]).with_iconic(true);
     h.state_mut().dock = Arc::new(Workspace::new(Layout::new(Some(Node::tabs(vec![PanelId::Document], 0)), vec![floating])));
     h.run_steps(4);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Page thumbnails").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Pages").click();
     h.run_steps(4);
     assert_eq!(h.state().dock.layout().panel_state(&PanelId::Pages), PanelState::Open, "collapsed, by the layout");
 

@@ -2297,7 +2297,7 @@ fn three_tab_harness() -> Harness<'static, PdfCraftApp> {
 /// Brother Pdfly's theme colours in `mode`, as the app resolves them (its `[apps.pdfcraft]` pins, standard contrast,
 /// the comfortable density `root_env` installs).
 fn resolved_colors(mode: craft::theme::Mode) -> craft::theme::ColorTokens {
-    let theme = craft::theme::builtins().iter().find(|theme| theme.id.as_str() == "craft.graphite").expect("PdfCraft's theme");
+    let theme = craft::theme::format::parse(include_bytes!("../../../../assets/theme/brother-pdfly.json")).expect("Brother Pdfly's theme").theme;
     let app = craft::theme::AppId::parse("pdfcraft").expect("PdfCraft's app id");
     let appearance = craft::theme::Appearance {
         mode,
@@ -2306,7 +2306,7 @@ fn resolved_colors(mode: craft::theme::Mode) -> craft::theme::ColorTokens {
         text_size: Default::default(),
         reduced_motion: false,
     };
-    craft::theme::resolve(theme, appearance, Some(&app)).tokens.color
+    craft::theme::resolve(&theme, appearance, Some(&app)).tokens.color
 }
 
 fn color32(rgba: craft::theme::Rgba) -> egui::Color32 {

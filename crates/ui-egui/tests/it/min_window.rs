@@ -3,7 +3,7 @@
 
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use pdfcraft_ui_egui::{MIN_WINDOW_SIZE, PdfCraftApp};
 
 fn harness(size: egui::Vec2) -> Harness<'static, PdfCraftApp> {
@@ -203,9 +203,12 @@ fn with_panels(size: egui::Vec2, columns: usize) -> Harness<'static, PdfCraftApp
 fn panel_rects(h: &Harness<'static, PdfCraftApp>) -> (egui::Rect, egui::Rect, Vec<egui::Rect>) {
     let tools = h.get_by_role_and_label(Role::TabPanel, "All tools").rect();
     let page = h.get_by_role_and_label(Role::Canvas, "Pages").rect();
-    let side = ["Page thumbnails", "Comments", "Layers"]
+    let side = ["Pages", "Comments", "Layers"]
         .into_iter()
-        .flat_map(|label| h.query_all_by_role_and_label(Role::TabPanel, label).map(|n| n.rect()))
+        // A tab that isn't the open one names a panel that isn't drawn, which has no place on screen.
+        .flat_map(|label| {
+            h.query_all_by_role_and_label(Role::TabPanel, label).filter(|n| n.accesskit_node().bounding_box().is_some()).map(|n| n.rect())
+        })
         .collect();
     (tools, page, side)
 }

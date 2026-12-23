@@ -914,6 +914,13 @@ impl Panels<'_> {
         ui.ctx().accesskit_node_builder(shown.response.id, |node| {
             node.set_role(egui::accesskit::Role::TabPanel);
             node.set_label(title);
+            // A plain area gets no place of its own, which a screen reader needs to find it.
+            node.set_bounds(egui::accesskit::Rect {
+                x0: body.left().into(),
+                y0: body.top().into(),
+                x1: body.right().into(),
+                y1: body.bottom().into(),
+            });
         });
     }
 
