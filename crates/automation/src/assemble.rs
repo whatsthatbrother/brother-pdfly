@@ -535,7 +535,8 @@ impl Automation {
             // Equal titles (or titles that sanitize alike) get -2, -3, ... so no part overwrites another; compared case-insensitively.
             let mut unique = file;
             let mut n = 1;
-            while !used.insert(unique.to_lowercase()) {
+            // Nor does it replace a file already in the folder (upstream report #7997).
+            while child(&dir, &unique).exists() || !used.insert(unique.to_lowercase()) {
                 n += 1;
                 unique = format!("{base}-{n}.pdf");
             }

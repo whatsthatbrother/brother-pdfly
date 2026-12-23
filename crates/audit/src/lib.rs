@@ -118,6 +118,9 @@ const COVER_FRACTION: f64 = 0.4;
 const WORD_FRACTION: f64 = 0.5;
 /// WCAG contrast ratio below which the text is unreadable against the cover.
 const COVER_CONTRAST: f64 = 3.0;
+/// WCAG contrast against white from which an opaque cover is dark: a black-out box, not the light
+/// shading a table has. Painted after a whole line, it hides the line whatever the text's color.
+const DARK_COVER: f64 = 4.5;
 /// Relative luminance from which an opaque cover counts as white (white is 1.0; `0.9 g`, the
 /// kind of shading a table has, is 0.79): dark text under it is gone, not shaded.
 const WHITE_LUMINANCE: f64 = 0.9;
@@ -274,6 +277,8 @@ fn audit(doc: &Document, limits: Limits) -> Result<Vec<AuditFinding>, AuditError
             let (kind, hides) = match mark.kind {
                 Mark::Redact => (FindingKind::UnappliedMark, None),
                 Mark::Square(rgb) if luminance(rgb) >= WHITE_LUMINANCE => (FindingKind::HiddenUnderWhite, None),
+                // Annotations are drawn over all the content; a highlight multiplies, a square covers.
+                Mark::Square(rgb) if contrast([1.0; 3], rgb) >= DARK_COVER => (FindingKind::CoveredText, None),
                 Mark::Highlight(rgb) | Mark::Square(rgb) => (FindingKind::CoveredText, Some(rgb)),
             };
             if let Some(covered) = budget.hidden_text(&lines, copying, &mark.areas, |line| {
@@ -326,7 +331,12 @@ fn reported(rect: [f64; 4], crop: [f64; 4]) -> [f64; 4] {
 /// cover; the later ones are drawn on it in the same low-contrast color, so they are unreadable
 /// too.
 fn is_cover(rect: &cover::FilledRect, line: &TextLine) -> bool {
-    rect.pos > line.first_paint_pos() && covers(&rect.rect, line) && contrast(line.color, rect.rgb) < COVER_CONTRAST
+    rect.pos > line.first_paint_pos() && covers(&rect.rect, line) && {
+        // Grey or coloured text would be readable drawn on the box, but this text is under it
+        // (upstream report #4770). A line whose later runs may be drawn on the box keeps the test.
+        let under = rect.pos > line.last_paint_pos() && contrast([1.0; 3], rect.rgb) >= DARK_COVER;
+        under || contrast(line.color, rect.rgb) < COVER_CONTRAST
+    }
 }
 
 /// What a painted rectangle does to the text under it: white or nearly so, it whites the text out

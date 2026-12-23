@@ -163,6 +163,22 @@ fn convert_writes_no_pdfa_claim_while_fonts_are_not_embedded() {
     assert!(verify(&back, Level::A2b).iter().any(|i| i.clause == "6.6.2.1"));
 }
 
+/// A font written directly in the page's resources is checked like one that is an object (#6843).
+#[test]
+fn a_font_written_in_the_resources_must_be_embedded_too() {
+    let doc = build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
+            "<< /Length 32 >>\nstream\nBT /F1 12 Tf 10 10 Td (a) Tj ET \nendstream",
+        ],
+        "",
+    );
+    let fonts: Vec<_> = verify(&doc, Level::A2b).into_iter().filter(|i| i.clause == "6.2.11.4").collect();
+    assert_eq!(fonts.iter().map(|i| i.value.as_deref()).collect::<Vec<_>>(), [Some("Helvetica")]);
+}
+
 /// Issue #6845: when problems remain, the catalog keeps the metadata it had (here without a
 /// claim), and a second conversion doesn't leave one either.
 #[test]

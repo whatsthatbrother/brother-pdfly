@@ -3210,3 +3210,14 @@ fn a_check_box_group_value_selects_its_own_box_on_import() {
         assert_eq!(values(&dst), values(&src), "{format}: {report:?}: {}", String::from_utf8_lossy(&data));
     }
 }
+
+/// Bytes that aren't UTF-8 are refused, not written into the document as `\u{fffd}` (#5242).
+#[test]
+fn form_data_that_is_not_utf8_is_refused() {
+    let mut doc = one_field();
+    set_value(&mut doc, "Name", &FieldValue::Text("Ada".into())).unwrap();
+    for data in [&b"<?xml version=\"1.0\"?><fields><Name>caf\xe9</Name></fields>"[..], b"Name\ncaf\xe9\n"] {
+        assert!(matches!(import(&mut doc, data), Err(DataError::Malformed(_))));
+        assert_eq!(fields(&doc).into_iter().find(|f| f.name == "Name").unwrap().value, ["Ada"]);
+    }
+}

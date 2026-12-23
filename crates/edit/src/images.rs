@@ -2571,9 +2571,15 @@ pub fn change_image(doc: &mut Document, page: usize, index: usize, change: &Imag
                     "grouped Form artwork can be moved, resized, rotated, flipped or deleted; replacing it with a bitmap is not supported".into(),
                 ));
             }
-            let name = format!("PCImg{}", r.num);
             let mut res = p.dict.get(b"Resources").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
             let mut xo = res.get(b"XObject").map(|x| doc.resolve(x)).and_then(|x| x.as_dict().cloned()).unwrap_or_default();
+            // A name that already draws something else stays that thing's (upstream report #7763).
+            let mut name = format!("PCImg{}", r.num);
+            let mut n = 1u32;
+            while xo.get(name.as_bytes()).is_some_and(|o| o.as_ref() != Some(*r)) {
+                n = n.saturating_add(1);
+                name = format!("PCImg{}_{n}", r.num);
+            }
             xo.set(name.clone().into_bytes(), Object::Ref(*r));
             res.set(b"XObject".to_vec(), Object::Dict(xo));
             resources = Some(res);

@@ -376,7 +376,10 @@ fn import_into(doc: &mut Document, bytes: &[u8]) -> Result<Report, DataError> {
     let report = if bytes.starts_with(b"%FDF") {
         import_fdf(doc, bytes)?
     } else {
-        let text = String::from_utf8_lossy(bytes);
+        // Repairing the text would write `\u{fffd}` into the document in place of what was meant
+        // (upstream report #5242).
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| DataError::Malformed(format!("it isn't UTF-8 text (the bytes at {} can't be read)", e.valid_up_to())))?;
         let t = text.trim_start_matches('\u{feff}').trim_start();
         if t.starts_with("<?xml") || t.starts_with("<xfdf") || t.starts_with('<') {
             match import_xfdf(doc, t) {
@@ -384,7 +387,7 @@ fn import_into(doc: &mut Document, bytes: &[u8]) -> Result<Report, DataError> {
                 other => other?,
             }
         } else {
-            import_table(doc, &text)?
+            import_table(doc, text)?
         }
     };
     if report.comments == 0 && report.fields == 0 && report.rejected.is_empty() {

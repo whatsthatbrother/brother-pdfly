@@ -1741,3 +1741,21 @@ fn checked_rtf_reports_omitted_pictures_once_per_page_without_dropping_text() {
     assert!(output.contains("Surviving last-page text"));
     assert_eq!(output, crate::rtf_with_title(&pages, "Partial"));
 }
+
+/// A paragraph that only shares the table's left margin is no row of it; a band right above is (#7304).
+#[test]
+fn a_paragraph_far_from_a_table_is_not_a_row_of_it() {
+    let rows_with = |top: f64| {
+        let mut blocks = vec![block("A line that is wider than one column", 72.0, top, 300.0, top + 12.0)];
+        for row in 0..4 {
+            let y = 200.0 + 14.0 * f64::from(row);
+            for (x, t) in [(72.0, "Pin"), (180.0, "Name"), (290.0, "Function")] {
+                blocks.push(block(t, x, y, x + 40.0, y + 12.0));
+            }
+        }
+        let page = Page { width: 612.0, height: 792.0, blocks, ..page() };
+        docx_tables(&docx(&[page], "t")).iter().map(|t| t.rows.len()).collect::<Vec<_>>()
+    };
+    assert_eq!(rows_with(150.0), [4], "38 points above");
+    assert_eq!(rows_with(186.0), [5], "right above, as close as the rows are");
+}

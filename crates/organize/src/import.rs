@@ -409,6 +409,7 @@ fn import_pages_copied(
         register_fields(dst, &copier.fields)?;
     }
     register_layers(dst, src, &copier.ocgs)?;
+    carry_named_destinations(dst, src, &copier.pages)?;
     let at = at.min(existing.len());
     let inserted: Vec<(ObjRef, Dict)> = new_pages.iter().map(|r| (*r, Dict::new())).collect();
     existing.splice(at..at, inserted);
@@ -464,6 +465,66 @@ fn resources_with_ancestors(src: &Document, page: &Dict) -> Option<Object> {
         }
     }
     merged.filter(|_| added).map(Object::Dict)
+}
+
+/// The most destination names read from a source or kept in a result.
+const MAX_NAMED_DESTINATIONS: usize = 100_000;
+
+/// Gives `dst` the names by which `src` calls places on the pages copied (`pages`, source to copy), so
+/// a link from outside, `file.pdf#nameddest=…` or another PDF's, still lands (upstream report #7983).
+/// A name `dst` already has keeps the place it leads to.
+fn carry_named_destinations(dst: &mut Document, src: &Document, pages: &HashMap<ObjRef, ObjRef>) -> Result<(), OrganizeError> {
+    let catalog = |doc: &Document| doc.root().and_then(|r| doc.get(r).as_dict().cloned()).unwrap_or_default();
+    let named = |doc: &Document, legacy: bool| -> Vec<(Vec<u8>, Object)> {
+        let catalog = catalog(doc);
+        let mut out = Vec::new();
+        if legacy && let Some(dests) = catalog.get(b"Dests").map(|d| doc.resolve(d)) {
+            out.extend(dests.as_dict().into_iter().flat_map(|d| d.iter().map(|(k, v)| (k.to_vec(), v.clone())).collect::<Vec<_>>()));
+        }
+        let tree = catalog.get(b"Names").map(|n| doc.resolve(n)).and_then(|n| n.as_dict().and_then(|n| n.get(b"Dests").cloned()));
+        if let Some(tree) = tree {
+            name_tree_entries(doc, &tree, 0, &mut HashSet::new(), &mut out);
+        }
+        out
+    };
+    let mut new = Vec::new();
+    for (name, value) in named(src, true).into_iter().take(MAX_NAMED_DESTINATIONS) {
+        let value = src.resolve(&value);
+        // An array, or a dictionary with the array under `/D` (ISO 32000-2 12.3.2.4).
+        let place = match value.as_dict().and_then(|d| d.get(b"D")) {
+            Some(d) => src.resolve(d),
+            None => value,
+        };
+        let Some(place) = place.as_array() else { continue };
+        let Some(page) = place.first().and_then(Object::as_ref).and_then(|r| pages.get(&r)) else { continue };
+        // What follows the page is a fit and its numbers.
+        let rest = place
+            .iter()
+            .skip(1)
+            .take(8)
+            .map(|o| src.resolve(o).as_ref().clone())
+            .filter(|o| matches!(o, Object::Name(_) | Object::Null) || o.as_f64().is_some());
+        new.push((name, Object::Array(std::iter::once(Object::Ref(*page)).chain(rest).collect())));
+    }
+    if new.is_empty() {
+        return Ok(());
+    }
+    let taken: HashSet<Vec<u8>> = named(dst, true).into_iter().map(|(name, _)| name).collect();
+    let mut entries = named(dst, false);
+    let before = entries.len();
+    entries.extend(new.into_iter().filter(|(name, _)| !taken.contains(name)));
+    if entries.len() == before || entries.len() > MAX_NAMED_DESTINATIONS {
+        return Ok(());
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.dedup_by(|a, b| a.0 == b.0);
+    let list = entries.into_iter().flat_map(|(name, place)| [Object::String(pdfcraft_cos::PdfString::literal(name)), place]).collect();
+    let tree = dst.add(Object::Dict(Dict::from_iter([(b"Names".to_vec(), Object::Array(list))])));
+    let Some(root) = dst.root() else { return Ok(()) };
+    let mut names = catalog(dst).get(b"Names").map(|n| dst.resolve(n)).and_then(|n| n.as_dict().cloned()).unwrap_or_default();
+    names.set(b"Dests".to_vec(), Object::Ref(tree));
+    dst.update_dict(root, |c| c.set(b"Names".to_vec(), Object::Dict(names)))?;
+    Ok(())
 }
 
 /// Look up a named destination in the source (`/Dests` dictionary or `/Names /Dests` tree).

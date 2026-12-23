@@ -2508,6 +2508,8 @@ fn split_dialog_writes_one_file_per_part() {
     let dir = temp_path("split-count");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // A file the folder already has under a part's name stays as it is (#7997).
+    std::fs::write(dir.join("doc (page 1).pdf"), b"mine").unwrap();
     let mut h = organize(3);
     queue_pick(&[dir.as_path()]);
     h.get_all_by_label("Split").last().unwrap().click();
@@ -2515,7 +2517,8 @@ fn split_dialog_writes_one_file_per_part() {
     h.get_by_label_contains("Creates 3 files from 3 pages");
     h.get_all_by_label("Split").last().unwrap().click();
     h.run_steps(3);
-    let names = ["doc (page 1).pdf", "doc (page 2).pdf", "doc (page 3).pdf"];
+    let names = ["doc (page 1) (2).pdf", "doc (page 2).pdf", "doc (page 3).pdf"];
+    assert_eq!(std::fs::read(dir.join("doc (page 1).pdf")).unwrap(), b"mine");
     for name in names {
         let info = pdfcraft_render::inspect(std::sync::Arc::new(saved_file(&dir.join(name))), None).unwrap();
         assert_eq!(info.pages.len(), 1);

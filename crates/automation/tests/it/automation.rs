@@ -1588,6 +1588,12 @@ fn combine_extract_and_split() {
     for f in files {
         assert!(Path::new(f["path"].as_str().unwrap()).starts_with(dir.canonicalize().unwrap()));
     }
+    // A second split into the same folder replaces nothing (#7997).
+    let first = files[0]["path"].as_str().unwrap().to_owned();
+    std::fs::write(&first, b"mine").unwrap();
+    let again = ok(&mut a, "doc_split", json!({ "doc": doc, "every": 2, "out_dir": "parts" }));
+    assert!(again["files"].as_array().unwrap().iter().all(|f| !files.contains(f)), "{again}");
+    assert_eq!(std::fs::read(&first).unwrap(), b"mine");
 }
 
 #[test]

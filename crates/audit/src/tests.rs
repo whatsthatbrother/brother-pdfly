@@ -551,6 +551,20 @@ fn background_before_text_is_not_flagged() {
     assert!(findings.is_empty(), "{findings:?}");
 }
 
+/// Grey and coloured text under a black box is as hidden as black text (#4770); drawn on the box
+/// afterwards, it is a label anyone can read.
+#[test]
+fn coloured_text_under_a_dark_box_is_found() {
+    for color in ["0.53 g", "0.1 0.43 0.88 rg", "1 g"] {
+        let text = format!("{color}\nBT /F1 24 Tf 100 700 Td (SECRET DATA 123) Tj ET\n");
+        let cover = "0 g\n100 688 220 32 re f\n";
+        let under = audit_redactions(&open(one_page(format!("{text}{cover}").as_bytes(), ""))).unwrap();
+        assert_eq!(under.len(), 1, "{color}: {under:?}");
+        let label = audit_redactions(&open(one_page(format!("{cover}{text}").as_bytes(), ""))).unwrap();
+        assert!(label.is_empty(), "{color}: {label:?}");
+    }
+}
+
 #[test]
 fn light_shading_after_text_is_not_flagged() {
     // Light table-style shading painted after the text leaves it readable: not a cover.

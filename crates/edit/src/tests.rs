@@ -7103,6 +7103,35 @@ fn deleting_one_page_image_preserves_shared_inherited_resources_used_by_sibling_
     assert!(xobject(&saved, 1, b"Im0").is_some());
 }
 
+/// The name a replacement would take can already draw another picture, which stays (#7763).
+#[test]
+fn replacing_an_image_leaves_one_that_already_has_the_new_name() {
+    let mut doc = image_page();
+    let new = doc.add(Object::Stream(identifiable_test_image(b"REPLACEMENT")));
+    let other = doc.add(Object::Stream(identifiable_test_image(b"OTHER")));
+    let taken = format!("PCImg{}", new.num);
+    let page = pdfcraft_model::pages(&doc).swap_remove(0);
+    let mut res = doc.resolve(page.dict.get(b"Resources").unwrap()).as_dict().cloned().unwrap();
+    let mut xo = doc.resolve(res.get(b"XObject").unwrap()).as_dict().cloned().unwrap();
+    xo.set(taken.clone().into_bytes(), Object::Ref(other));
+    res.set(b"XObject".to_vec(), Object::Dict(xo));
+    let more = doc.add(Object::Stream(Stream::from_raw(Dict::new(), format!("q 10 0 0 10 5 5 cm /{taken} Do Q").into_bytes())));
+    doc.update_dict(page.obj, |d| {
+        let mut contents = match d.get(b"Contents").cloned() {
+            Some(Object::Array(a)) => a,
+            Some(one) => vec![one],
+            None => Vec::new(),
+        };
+        contents.push(Object::Ref(more));
+        d.set(b"Contents".to_vec(), Object::Array(contents));
+        d.set(b"Resources".to_vec(), Object::Dict(res));
+    })
+    .unwrap();
+    images::change_image(&mut doc, 0, 0, &images::ImageChange::Replace(new)).unwrap();
+    let drawn: Vec<_> = images::page_images(&doc, 0).unwrap().iter().filter_map(|i| i.object).collect();
+    assert!(drawn.contains(&new) && drawn.contains(&other), "{drawn:?}");
+}
+
 #[test]
 fn replacing_an_image_with_the_same_object_keeps_the_replacement_reachable() {
     const SAME: &[u8] = b"SAME_IMAGE_OBJECT";

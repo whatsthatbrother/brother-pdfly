@@ -3537,6 +3537,30 @@ fn a_typed_password_is_in_no_file_once_its_field_is_gone() {
     }
 }
 
+/// Flattening a form that leaves its drawing to the viewer keeps what the page showed, the value,
+/// not a stored appearance that is out of date (#7863).
+#[test]
+fn flattening_draws_the_value_the_page_showed() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /NeedAppearances true /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (a) /V (CHARLIE DELTA) /Rect [20 250 280 270] /P 3 0 R /AP << /N 5 0 R >> >>",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 260 20] /Resources << /Font << /Helv 6 0 R >> >> /Length 41 >>\nstream\nBT /Helv 12 Tf 0 g 2 5 Td (STALE) Tj ET   \nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for (i, o) in objects.iter().enumerate() {
+        bytes.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    bytes.extend_from_slice(b"trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n");
+    let mut s = Session::new();
+    let id = s.open("form.pdf", None, Arc::new(bytes), None).unwrap();
+    s.apply(id, Edit::Flatten { comments: false, fields: true }).unwrap();
+    let text = page_texts(&s, id).remove(0);
+    assert!(text.contains("CHARLIE DELTA") && !text.contains("STALE"), "{text:?}");
+}
+
 /// #3943 review: recording a save rebases editing on the saved file, which carries no Password
 /// value; the typed value stays in the open document all the same, and a later save still omits it.
 #[test]

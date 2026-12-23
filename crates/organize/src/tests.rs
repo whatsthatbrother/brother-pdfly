@@ -1957,6 +1957,22 @@ fn named_destinations_are_resolved_to_the_copies() {
     assert!(!annots(&alone, 0)[0].contains(b"Dest"));
 }
 
+/// The names other files and links call the pages by come along, for the pages that do (#7983).
+#[test]
+fn named_destinations_stay_named_in_the_copy() {
+    let dest = |doc: &Document| -> Option<ObjRef> {
+        let names = doc.resolve(catalog(doc).get(b"Names")?);
+        let tree = doc.resolve(names.as_dict()?.get(b"Dests")?);
+        let list = doc.resolve(tree.as_dict()?.get(b"Names")?);
+        let at = list.as_array()?.iter().position(|o| o.as_string().is_some_and(|s| s.bytes == b"chap2"))?;
+        list.as_array()?.get(at + 1)?.as_array()?.first()?.as_ref()
+    };
+    let out = full_roundtrip(&extract_pages(&doc_c(), &[0, 1]).unwrap());
+    assert_eq!(dest(&out), Some(pages(&out).unwrap()[1].obj));
+    let alone = full_roundtrip(&extract_pages(&doc_c(), &[0]).unwrap());
+    assert_eq!(dest(&alone), None, "the page it names was left behind");
+}
+
 #[test]
 fn layers_are_registered_with_their_default_state() {
     let out = full_roundtrip(&extract_pages(&doc_c(), &[1]).unwrap());

@@ -156,6 +156,18 @@ pub(crate) fn dropped_name(f: &OsFile) -> String {
     if f.name.is_empty() { "dropped.pdf".into() } else { f.name.clone() }
 }
 
+/// `name` in `dir`, or the first of "name (2)", "name (3)", … that no file there has.
+#[cfg(not(target_arch = "wasm32"))]
+fn free_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let mut path = dir.join(name);
+    let mut n = 1u32;
+    while path.exists() && n < u32::MAX {
+        n += 1;
+        path = dir.join(format!("{} ({n}).pdf", name.trim_end_matches(".pdf")));
+    }
+    path
+}
+
 impl PdfCraftApp {
     /// Ask for files to add to the Combine files list (its Add files… button).
     pub fn combine_dialog(&mut self) {
@@ -536,7 +548,7 @@ impl PdfCraftApp {
                 }
             };
             #[cfg(not(target_arch = "wasm32"))]
-            self.write_files_then(named, tl!("Choose a folder for the extracted pages"), Some(id), delete);
+            self.write_files_then(named, tl!("Choose a folder for the extracted pages"), Some(id), true, delete);
             // The web has no folder to ask for: the files download now, and the pages go with them.
             #[cfg(target_arch = "wasm32")]
             if self.download_files(&named) {
@@ -584,7 +596,7 @@ impl PdfCraftApp {
     /// Mark-of-the-Web `from` recorded when it opened from an attachment (#7888).
     pub(crate) fn write_files_from(&mut self, from: Option<DocId>, named: &[(String, Arc<Vec<u8>>)], title: &str) {
         #[cfg(not(target_arch = "wasm32"))]
-        self.write_files_then(named.to_vec(), title, from, |_, _| {});
+        self.write_files_then(named.to_vec(), title, from, true, |_, _| {});
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (from, title);
@@ -595,13 +607,15 @@ impl PdfCraftApp {
     /// [`Self::write_files_from`], then `after` once every file is written, on the later frame
     /// when the user chooses the folder. `after` never runs when writing fails or is cancelled.
     /// Every name must be a plain file name ([`is_plain_file_name`]); otherwise nothing is written
-    /// and no folder is asked for.
+    /// and no folder is asked for. Without `replace`, a name already taken in the folder gets
+    /// (2), (3), … rather than replace the file that has it.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn write_files_then(
         &mut self,
         named: Vec<(String, Arc<Vec<u8>>)>,
         title: &str,
         from: Option<DocId>,
+        replace: bool,
         after: impl FnOnce(&mut Self, &egui::Context) + 'static,
     ) {
         if !self.plain_file_names(&named) {
@@ -624,7 +638,7 @@ impl PdfCraftApp {
                     app.remember_export_folder_of(id, doc_path, dir.clone());
                 }
                 for (name, bytes) in &named {
-                    let path = dir.join(name);
+                    let path = if replace { dir.join(name) } else { free_path(&dir, name) };
                     match app.host.files().write(&path, bytes, WriteIntent::SaveAs) {
                         Ok(taken_by_host) => {
                             if let Some(zone) = zone.as_deref().filter(|_| !taken_by_host) {
@@ -739,6 +753,9 @@ impl PdfCraftApp {
                 (unique, bytes)
             })
             .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.write_files_then(named, "Choose a folder for the split files", Some(id), false, |_, _| {});
+        #[cfg(target_arch = "wasm32")]
         self.write_files_from(Some(id), &named, "Choose a folder for the split files");
     }
 

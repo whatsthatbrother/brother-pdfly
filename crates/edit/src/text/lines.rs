@@ -34,6 +34,11 @@ impl TextLine {
         (self.stream, self.ops.iter().min().copied().unwrap_or(0))
     }
 
+    /// Where the line's last run is painted: anything painted after it lies on top of the whole line.
+    pub fn last_paint_pos(&self) -> (usize, usize) {
+        (self.stream, self.ops.iter().max().copied().unwrap_or(0))
+    }
+
     /// Whether all the line's drawing operators are inside one text object in the joined
     /// page stream. A line can join runs from several text objects.
     pub fn drawn_within(&self, operators: &std::ops::Range<usize>) -> bool {

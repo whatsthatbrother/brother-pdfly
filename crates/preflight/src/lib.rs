@@ -505,6 +505,28 @@ fn drawing_fonts(doc: &Document, objs: &[(ObjRef, std::sync::Arc<Object>)]) -> s
     out
 }
 
+/// The fonts written directly in a resource dictionary, which are no objects of their own, so the
+/// check of each object doesn't meet them (upstream report #6843: text added to a page used one).
+fn check_inline_fonts(
+    doc: &Document,
+    objs: &[(ObjRef, std::sync::Arc<Object>)],
+    issue: &mut impl FnMut(&'static str, &'static str, Option<String>, Option<usize>, bool),
+) {
+    let mut seen = std::collections::HashSet::new();
+    for (_, o) in objs {
+        let Some(resources) = dict_of(o).and_then(|d| d.get(b"Resources")).map(|r| doc.resolve(r)) else { continue };
+        let Some(fonts) = resources.as_dict().and_then(|r| r.get(b"Font")).map(|f| doc.resolve(f)) else { continue };
+        for (_, font) in fonts.as_dict().into_iter().flat_map(|f| f.iter()) {
+            // Many pages can hold the same one: it is reported once.
+            if let Object::Dict(font) = font
+                && seen.insert(font.name(b"BaseFont").map(<[u8]>::to_vec))
+            {
+                check_font(doc, font, issue);
+            }
+        }
+    }
+}
+
 /// How many references [`font_object`] follows, as the document's own `resolve` does.
 const MAX_REFERENCE_HOPS: usize = 32;
 
@@ -705,6 +727,7 @@ pub fn verify(doc: &Document, level: Level) -> Vec<Issue> {
     check_transparency(doc, &pages, &mut issue);
     let drawing = drawing_fonts(doc, &objs);
     check_objects(doc, level, &objs, &drawing, &page_of, &mut issue);
+    check_inline_fonts(doc, &objs, &mut issue);
     check_limits(doc, &objs, &pages, &mut issue);
     check_spots(doc, &objs, &mut issue);
     check_graphics_states(doc, &mut issue);

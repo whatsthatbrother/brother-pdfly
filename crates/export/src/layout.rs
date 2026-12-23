@@ -574,12 +574,26 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
             i += 1;
         }
         let end = i; // run = rows[start..end]
+        // A band or a totals row is as close to the table as its rows are to each other; body
+        // text that only shares the table's margin is further away (upstream report #7304).
+        let span = |row: &[(usize, usize)]| -> Option<(f64, f64)> {
+            row.iter().filter_map(|(_, bi)| blocks.get(*bi)).map(|b| (b.rect[1], b.rect[3])).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        let gap = |a: usize, b: usize| -> f64 {
+            match (rows.get(a).and_then(|r| span(r)), rows.get(b).and_then(|r| span(r))) {
+                (Some(a), Some(b)) => (a.0 - b.1).max(b.0 - a.1).max(0.0),
+                _ => f64::INFINITY,
+            }
+        };
+        let height = rows[start..end].iter().filter_map(|r| span(r)).map(|(low, high)| high - low).fold(0.0, f64::max);
+        let near = (start + 1..end).map(|r| gap(r - 1, r)).fold(0.0, f64::max) + height;
         let mut pieces: Vec<Vec<(usize, usize)>> = Vec::new();
-        if start > 0 && rows[start - 1].len() == 1 && spans_run(&run_edges(&rows[start..end]), rows[start - 1][0].1) {
+        if start > 0 && rows[start - 1].len() == 1 && gap(start - 1, start) <= near && spans_run(&run_edges(&rows[start..end]), rows[start - 1][0].1)
+        {
             pieces.push(rows[start - 1].clone());
         }
         pieces.extend(rows[start..end].iter().cloned());
-        if end < rows.len() && rows[end].len() == 1 && spans_run(&run_edges(&rows[start..end]), rows[end][0].1) {
+        if end < rows.len() && rows[end].len() == 1 && gap(end - 1, end) <= near && spans_run(&run_edges(&rows[start..end]), rows[end][0].1) {
             pieces.push(rows[end].clone());
         }
         flush(&mut pieces, &mut out, &mut consumed, &mut budget);

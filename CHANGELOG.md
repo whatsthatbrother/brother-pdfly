@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Flatten form fields** keeps what the page shows when the form leaves its drawing to the viewer.
+- **Split** never replaces a file the folder already has: the new one gets a free name.
+- **Replace image** no longer changes another picture on the page that happened to have the new one's name.
+- **Extract, split and combine** keep the names that links and other files call the pages by.
+- **Audit redactions** finds grey, coloured and white text under a dark box, not only black text.
+- **PDF/A check** also finds fonts that are not embedded when they are written directly in a page's resources.
+- **Export to Word and Excel** no longer takes a paragraph far from a table for a row of it.
+- Importing form data that is not UTF-8 is refused instead of writing damaged letters into the form.
+
 ## Brother Pdfly 0.23.3 (2026-12-23)
 
 ### Fixed

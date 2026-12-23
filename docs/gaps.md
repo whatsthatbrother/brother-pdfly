@@ -166,7 +166,7 @@ update the numbers.
   unapplied redaction mark over it, audit as a cover instead of a clean bill (#2662). The rest of
   the backlog is untriaged.
 - **Brother Pdfly, 2026-12-23:** upstream has 2,863 open issues, 656 of them labelled as bugs. Read so far: the
-  95 critical ones and 22 high-priority ones about wrong results; most were already fixed or name no file to
+  95 critical ones and 64 high-priority ones about wrong results; most were already fixed or name no file to
   test. Fixed here, each with a test unless said otherwise: text in a soft mask or on a hidden layer that
   redaction missed (#7884, #3646), removed fields, comments and images kept by a form action, a Hide action or a
   tag (#7885), clip text taken for hidden (#3644), a typed password saved after its field was flattened or
@@ -175,11 +175,23 @@ update the numbers.
   ended the app (#7381), links lost on duplicated pages (#7276), a combo box's Validate script (#7383), and on
   Windows a printer driver that crashes ending the app (#3966, #4939, #5067, #5661; the Windows check prints a
   page through the helper, the crash itself has no test).
+- **Round 2, day 1 (2026-12-23), each with a test:** Replace Image drawing over another image's name (#7763), form
+  data that is not UTF-8 (#5242), a far paragraph taken into an exported table (#7304), coloured text under a dark
+  cover (#4770), flattening fields the viewer draws (#7863), Split replacing files (#7997), named destinations lost
+  by extract, split and combine (#7983), fonts written directly in resources missed by the PDF/A check (#6843).
 - **Still open, read and not fixed:** a signing certificate's own Windows provider can crash the app when the
   certificates are listed (#7118, #9906); redacting a line set solid takes glyphs of the line below (#5255);
   scans over 2^28 pixels are blank (#6846) and small hostile image data can ask for gigabytes (#7282), both in
   the shared libraries; a comment typed in an open pop-up note is not counted as unsaved; text editing keeps no
   kerning (#6157) and can write letters its font lacks (#6149), which belong to gap 3.
+- **Read on day 1 and left:** #7385 and #6401 are in the shared libraries; a page tree kid without its parent
+  (#7979); mixed radio marks (#6682); XFA packets nothing uses (#5155) and unbound XFA data (#5337); images and forms
+  as covers in the redaction audit (#3117, #3218); hidden layers' text in Office export (#3211); italic runs as
+  paragraphs of their own in Word (#4158); a tag's replacement text ignored when reading text (#3660). Not checked
+  against our code, for want of a file or time: images dropped by extract (#5031, #5011), selection across
+  columns (#3682), an XFA number's picture (#5820), a first signature judged invalid after a second (#4817), hidden
+  CAD layers still drawn (#2986), text lost in an 821-page book (#3170), and files that vanish on a network
+  share (#5001).
 - **Fix verified (2026-10-14):** raw-deflate fallback returns a decoding-limit error instead of
   accepting an empty partial stream when a misleading zlib header triggers a retry. Synthetic
   filter and COS stream regressions cover refusal at the limit and decoding within it.
