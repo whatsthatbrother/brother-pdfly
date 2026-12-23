@@ -689,6 +689,8 @@ pub struct PdfCraftApp {
     pub pdfa: standards_ui::PdfaState,
     /// Compare files: the chosen older document and the last result.
     pub compare_old: Option<DocId>,
+    pub(crate) compare_run: Option<compare_ui::CompareRun>,
+    pub(crate) compares: Queue<(), compare_ui::Compared>,
     /// The Compare Files dialog's Pages field: the new file's pages to compare, empty for all.
     pub compare_pages: String,
     pub compare: Option<compare_ui::CompareState>,

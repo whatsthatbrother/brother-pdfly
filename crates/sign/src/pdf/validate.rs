@@ -446,7 +446,10 @@ fn finish_validation(context: SignatureValidation<'_>, verified: VerifiedSignatu
                     None if candidates.iter().any(|(f, v)| locked_fields(doc, &old, f, v) != Locked::Kept) => Locked::Unchecked,
                     None => Locked::Kept,
                 };
-                match classify_changes(doc, Some(old), info.certify) {
+                // The whole document is held to the strictest of the certification and the level this
+                // signature's own lock states (#6865).
+                let level = bound.and_then(|_| super::locks::level(&old, field, v)).into_iter().chain(info.certify).min();
+                match classify_changes(doc, Some(old), level) {
                     Modification::Allowed(_) if locks == Locked::Changed => Modification::Disallowed(vec![kind::LOCKED_FIELD]),
                     Modification::Disallowed(mut kinds) if locks == Locked::Changed => {
                         kinds.push(kind::LOCKED_FIELD);

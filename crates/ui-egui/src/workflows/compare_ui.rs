@@ -2,6 +2,8 @@
 //! (replaced blue, inserted green, deleted red), shades them on the newer document's pages, and
 //! offers a report or the differences as comments.
 
+use std::sync::Arc;
+
 use craft::behavior::{IconId, Selection, keyed};
 use craft::pages::ui::{Lead, PageRangeField, SyncedViews, SyncedViewsState};
 use craft::pages::{format_pages, parse_pages};
@@ -19,13 +21,33 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::sections::Section;
 use craft::ui::style::DataColor;
 use egui::Color32;
-use pdfcraft_engine::DocId;
-use pdfcraft_engine::compare::{Comparison, Kind};
+use pdfcraft_engine::compare::{Comparison, Kind, VisualPage};
+use pdfcraft_engine::{DocId, EditError};
 
+use super::job_count::JobCount;
+use crate::notices::{self, ProgressKey, ProgressNotice};
 use crate::{PdfCraftApp, RightPanel};
 
 /// The key the Compare Files dialog files its answer under.
 const DIALOG_KEY: &str = "compare";
+
+/// A comparison of at most this many steps (pages read or looked at) runs at once, on the frame.
+const QUICK_STEPS: usize = 12;
+/// How finely pages are drawn to be compared.
+const VISUAL_DPI: f32 = 72.0;
+
+/// What a comparison gives: the text differences, and each page looked at.
+pub(crate) type Compared = Result<(Comparison, Vec<VisualPage>), EditError>;
+
+/// A running comparison: the files, the pages, both files' edit counts when it began, and the count
+/// the job and the progress card share.
+pub(crate) struct CompareRun {
+    old: DocId,
+    new: DocId,
+    pages: Vec<usize>,
+    edits: [Option<u64>; 2],
+    progress: Arc<JobCount>,
+}
 
 /// The last comparison.
 pub struct CompareState {
@@ -280,44 +302,122 @@ impl PdfCraftApp {
             Ok(pages) => pages,
             Err(e) => return self.notify_error(e.to_string()),
         };
-        match self.session.compare_pages(old, new, &pages) {
-            Ok(result) => {
-                let scored = self.session.compare_visual_pages(old, new, 72.0, &pages).unwrap_or_default();
-                let visual: Vec<(usize, [f64; 4])> = scored.iter().flat_map(|p| p.regions.iter().map(move |r| (p.page, *r))).collect();
-                let similarity: Vec<(usize, f64)> =
-                    scored.iter().filter_map(|p| p.similarity.filter(|s| s.is_finite()).map(|s| (p.page, s))).collect();
-                let old_pages = self.session.get(old).map_or(0, |d| d.info.pages.len());
-                let expected = if pages.is_empty() { old_pages.max(count) } else { pages.len() };
-                let unscored = expected.saturating_sub(similarity.len());
-                let n = result.changes.len();
-                // Side by side when the old version is open in a tab and the window has the room.
-                let side_by_side = self.views.iter().any(|v| v.id == old) && ctx.content_rect().width() >= 1000.0;
-                self.compare = Some(crate::compare_ui::CompareState {
-                    old,
-                    new,
-                    result,
-                    pages,
-                    visual,
-                    similarity,
-                    unscored,
-                    selected: None,
-                    side_by_side,
-                    views: Default::default(),
-                    show_text: true,
-                    show_visual: true,
-                });
-                self.shade_compare(i);
-                self.set_right(Some(RightPanel::Compare));
-                self.notify(if n == 0 {
-                    tl!("The text is the same").to_string()
-                } else if n == 1 {
-                    tl!("1 difference found").to_string()
-                } else {
-                    crate::i18n::fmt(tl!("{n} differences found"), &[("n", &n.to_string())])
-                });
-            }
-            Err(e) => self.notify_error(e),
+        if self.compare_run.is_some() {
+            self.notify_tr("Files are already being compared");
+            return;
         }
+        let job = match self.session.compare_job(old, new, &pages) {
+            Ok(job) => job,
+            Err(e) => return self.notify_error(e),
+        };
+        let run = CompareRun { old, new, pages, edits: self.compared_edits(old, new), progress: Arc::new(JobCount::default()) };
+        // A few pages take less than a moment: no card for them.
+        if job.total() <= QUICK_STEPS {
+            return self.land_compare(ctx, run, job.run(VISUAL_DPI, |_, _| true));
+        }
+        run.progress.set(0, job.total());
+        let (count, wake) = (run.progress.clone(), self.wake.clone());
+        self.compares.submit((), Default::default(), move |_| {
+            pdfcraft_engine::guard(|| {
+                job.run(VISUAL_DPI, |done, total| {
+                    count.set(done, total);
+                    wake.wake();
+                    !count.cancelled()
+                })
+            })
+            .unwrap_or_else(|message| Err(EditError::Invalid(message)))
+        });
+        self.compare_run = Some(run);
+        self.post_compare_progress();
+    }
+
+    /// Both documents' edit counts, which tell whether either changed while they were compared.
+    fn compared_edits(&self, old: DocId, new: DocId) -> [Option<u64>; 2] {
+        [old, new].map(|id| self.session.get(id).map(|d| d.edit_generation()))
+    }
+
+    /// Stop a running comparison (nothing is shown).
+    pub(crate) fn cancel_compare(&mut self) {
+        let Some(run) = &self.compare_run else { return };
+        run.progress.cancel();
+        self.post_compare_progress();
+    }
+
+    fn post_compare_progress(&mut self) {
+        let Some(run) = &self.compare_run else { return };
+        let (done, total) = run.progress.read();
+        let cancelling = run.progress.cancelled();
+        let percent = done.min(total).saturating_mul(100).checked_div(total).unwrap_or(100);
+        let label = if cancelling {
+            tl!("Cancelling…").to_string()
+        } else {
+            crate::i18n::fmt(tl!("Comparing files… {n}%"), &[("n", &percent.to_string())])
+        };
+        notices::set_progress(self, ProgressKey::Compare, ProgressNotice { label, fraction: percent as f32 / 100.0, cancellable: !cancelling });
+    }
+
+    /// Show how far a comparison is; show its result once it is done.
+    pub(crate) fn poll_compare(&mut self, ctx: &egui::Context) {
+        let Some(run) = self.compare_run.as_ref() else { return };
+        let Some(finished) = self.compares.try_recv() else {
+            if run.progress.take_change().is_some() {
+                self.post_compare_progress();
+            }
+            return;
+        };
+        notices::end_progress(self, ProgressKey::Compare);
+        if let Some(run) = self.compare_run.take() {
+            self.land_compare(ctx, run, finished.result);
+        }
+    }
+
+    fn land_compare(&mut self, ctx: &egui::Context, run: CompareRun, compared: Compared) {
+        let CompareRun { old, new, pages, edits, .. } = run;
+        let (result, scored) = match compared {
+            Ok(compared) => compared,
+            Err(EditError::Cancelled) => return self.notify_tr("Comparing the files was cancelled"),
+            Err(e) => return self.notify_error(e),
+        };
+        // The new file's tab was closed meanwhile: there is nowhere to show it.
+        let Some(i) = self.views.iter().position(|v| v.id == new) else { return };
+        if self.compared_edits(old, new) != edits {
+            return self.notify_tr("A file changed while it was compared. Compare the files again.");
+        }
+        let count = self.views.get(i).map_or(0, |v| v.page_count());
+        let visual: Vec<(usize, [f64; 4])> = scored.iter().flat_map(|p| p.regions.iter().map(move |r| (p.page, *r))).collect();
+        let similarity: Vec<(usize, f64)> = scored.iter().filter_map(|p| p.similarity.filter(|s| s.is_finite()).map(|s| (p.page, s))).collect();
+        let old_pages = self.session.get(old).map_or(0, |d| d.info.pages.len());
+        let expected = if pages.is_empty() { old_pages.max(count) } else { pages.len() };
+        let unscored = expected.saturating_sub(similarity.len());
+        let n = result.changes.len();
+        // Side by side when the old version is open in a tab and the window has the room.
+        let side_by_side = self.views.iter().any(|v| v.id == old) && ctx.content_rect().width() >= 1000.0;
+        self.compare = Some(crate::compare_ui::CompareState {
+            old,
+            new,
+            result,
+            pages,
+            visual,
+            similarity,
+            unscored,
+            selected: None,
+            side_by_side,
+            views: Default::default(),
+            show_text: true,
+            show_visual: true,
+        });
+        self.shade_compare(i);
+        // The panel belongs to the active file; another tab may be in front by now.
+        if self.active_ids().is_some_and(|(_, id)| id == new) {
+            self.set_right(Some(RightPanel::Compare));
+        }
+        self.notify(if n == 0 {
+            tl!("The text is the same").to_string()
+        } else if n == 1 {
+            tl!("1 difference found").to_string()
+        } else {
+            crate::i18n::fmt(tl!("{n} differences found"), &[("n", &n.to_string())])
+        });
     }
 
     pub(crate) fn compare_action(&mut self, ctx: &egui::Context, index: usize, a: PanelAction) {

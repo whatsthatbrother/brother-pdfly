@@ -5,7 +5,8 @@
 //! Binding is the default "normal" one: a field's data node is named after the field and nested
 //! under nodes named after its named ancestor subforms, repeated instances as repeated sibling
 //! elements. Areas are named in SOM expressions but are not data scopes, so their contents bind
-//! under the area's parent ([`data_path`]). Explicit `bind ref` expressions are not followed.
+//! under the area's parent ([`data_path`]). An explicit data reference (`bind ref`) names another
+//! node ([`bind`] says which are followed).
 
 use std::collections::HashMap;
 
@@ -15,6 +16,7 @@ use crate::XfaError;
 use crate::model::{Field, Node, SomIndices, Template, Ui};
 use crate::packets::{Encoding, encode};
 
+mod bind;
 mod build;
 mod dates;
 mod import;
@@ -25,6 +27,7 @@ mod times;
 mod values;
 mod write;
 
+pub(crate) use bind::{any_data_ref, instances_in_data, parse_data_ref};
 use build::MAX_INDEX;
 pub use build::build_data;
 #[cfg(test)]

@@ -122,17 +122,131 @@ impl crate::Document {
     /// [`Self::words`] of the 0-based `pages` only (every page when empty): pages not
     /// selected are skipped before any text is extracted from them.
     pub fn words_on_pages(&self, pages: &[usize]) -> Vec<pdfcraft_compare::Word> {
+        CompareSide::of(self).words(pages, &mut || true)
+    }
+}
+
+/// One of the two documents of a [`CompareJob`], as it was when the job was made.
+struct CompareSide {
+    bytes: Arc<Vec<u8>>,
+    password: Option<String>,
+    pages: Vec<pdfcraft_render::PageInfo>,
+}
+
+impl CompareSide {
+    fn of(d: &crate::Document) -> Self {
+        Self { bytes: d.bytes.clone(), password: d.password.clone(), pages: d.info.pages.clone() }
+    }
+
+    fn renderer(&self) -> pdfcraft_render::PageRenderer {
         let config = pdfcraft_render::RenderConfig { password: self.password.as_deref().map(Arc::from), ..Default::default() };
-        let mut r = pdfcraft_render::PageRenderer::new(self.bytes.clone(), config);
+        pdfcraft_render::PageRenderer::new(self.bytes.clone(), config)
+    }
+
+    /// The words of the 0-based `pages` (every page when empty). `step` is called before each page
+    /// is read, and stops the reading when it gives `false`.
+    fn words(&self, pages: &[usize], step: &mut dyn FnMut() -> bool) -> Vec<pdfcraft_compare::Word> {
+        let mut r = self.renderer();
         let mut out = Vec::new();
-        for (page, info) in self.info.pages.iter().enumerate() {
+        for (page, info) in self.pages.iter().enumerate() {
             if !pages.is_empty() && !pages.contains(&page) {
                 continue;
+            }
+            if !step() {
+                break;
             }
             let res = r.render(pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() });
             if let Some(t) = res.text {
                 out.extend(crate::js::page_words(&t, info).into_iter().map(|(text, rect)| pdfcraft_compare::Word { text, page, rect }));
             }
+        }
+        out
+    }
+}
+
+/// A comparison to run away from the documents, on another thread ([`Session::compare_job`]): what
+/// [`Session::compare_pages`] and [`Session::compare_visual_pages`] give.
+pub struct CompareJob {
+    old: CompareSide,
+    new: CompareSide,
+    pages: Vec<usize>,
+}
+
+impl CompareJob {
+    /// The steps [`CompareJob::run`] takes: each page read in both documents, and each looked at.
+    pub fn total(&self) -> usize {
+        let chosen = |n: usize| if self.pages.is_empty() { n } else { self.pages.iter().filter(|p| **p < n).count() };
+        let (old, new) = (self.old.pages.len(), self.new.pages.len());
+        chosen(old).saturating_add(chosen(new)).saturating_add(chosen(old.min(new)))
+    }
+
+    /// Compare the text, then how the pages look at `dpi`. `step` is told how many steps are done
+    /// of the total; when it gives `false`, the comparison stops and is [`EditError::Cancelled`].
+    pub fn run(&self, dpi: f32, mut step: impl FnMut(usize, usize) -> bool) -> Result<(Comparison, Vec<VisualPage>), EditError> {
+        let total = self.total();
+        let (mut done, mut going) = (0usize, true);
+        let mut next = || {
+            going = going && step(done, total);
+            done = done.saturating_add(1);
+            going
+        };
+        let text = self.text(&mut next);
+        let visual = self.visual(dpi, true, &mut next);
+        if going { Ok((text, visual)) } else { Err(EditError::Cancelled) }
+    }
+
+    fn text(&self, step: &mut dyn FnMut() -> bool) -> Comparison {
+        let (old_words, new_words) = (self.old.words(&self.pages, step), self.new.words(&self.pages, step));
+        let mut c = pdfcraft_compare::compare(&old_words, &new_words);
+        let new_pages = self.new.pages.len();
+        for ch in &mut c.changes {
+            // A deletion keeps the newer document's own anchor when it has one. Otherwise it goes
+            // on the old page when the newer document has that page, or else on the newer
+            // document's last page, at its top left.
+            if ch.new.rects.is_empty() && ch.new.near.is_none() {
+                let page = ch.old.page.min(new_pages.saturating_sub(1));
+                ch.new.page = page;
+                ch.new.near = if ch.old.page == page { ch.old.rects.first().copied() } else { None };
+                if ch.new.near.is_none() {
+                    ch.new.near = self.new.pages.get(page).map(|info| info.crop.map(f64::from));
+                }
+            }
+            if ch.old.rects.is_empty() {
+                ch.old.page = ch.new.page;
+                if ch.old.near.is_none() {
+                    ch.old.near = ch.new.rects.first().copied();
+                }
+            }
+        }
+        c
+    }
+
+    /// The visual compare, scoring each page's similarity only when `score` is set.
+    fn visual(&self, dpi: f32, score: bool, step: &mut dyn FnMut() -> bool) -> Vec<VisualPage> {
+        let (mut ra, mut rb) = (self.old.renderer(), self.new.renderer());
+        let scale = dpi.clamp(18.0, 150.0) / 72.0;
+        let mut out = Vec::new();
+        for (page, info) in self.new.pages.iter().enumerate().take(self.old.pages.len()) {
+            if !self.pages.is_empty() && !self.pages.contains(&page) {
+                continue;
+            }
+            if !step() {
+                break;
+            }
+            let req = pdfcraft_render::RenderRequest { page, scale, ..Default::default() };
+            let (x, y) = (ra.render(req), rb.render(req));
+            let mut entry = VisualPage { page, regions: Vec::new(), similarity: None };
+            if x.error.is_none() && y.error.is_none() {
+                let (x, y) = ((&x.rgba[..], x.width, x.height), (&y.rgba[..], y.width, y.height));
+                entry.similarity = if score { pdfcraft_compare::structural_similarity(x, y) } else { None };
+                let s = y.1 as f32 / info.width.max(1e-3);
+                for r in pdfcraft_compare::visual_regions(y, x, 24) {
+                    let p = info.view_to_user(r[0] as f32 / s, r[1] as f32 / s);
+                    let q = info.view_to_user(r[2] as f32 / s, r[3] as f32 / s);
+                    entry.regions.push([p[0].min(q[0]) as f64, p[1].min(q[1]) as f64, p[0].max(q[0]) as f64, p[1].max(q[1]) as f64]);
+                }
+            }
+            out.push(entry);
         }
         out
     }
@@ -148,33 +262,17 @@ impl Session {
     /// [`Session::compare`], restricted to the 0-based `pages` (every page when empty):
     /// words on other pages take no part in the diff.
     pub fn compare_pages(&self, old: DocId, new: DocId, pages: &[usize]) -> Result<Comparison, EditError> {
+        Ok(self.compare_job(old, new, pages)?.text(&mut || true))
+    }
+
+    /// The comparison of `old` with `new` on the 0-based `pages` (every page when empty), to be run
+    /// elsewhere. Its result carries both documents' text, so both must allow copying it.
+    pub fn compare_job(&self, old: DocId, new: DocId, pages: &[usize]) -> Result<CompareJob, EditError> {
         let a = self.get(old).ok_or(EditError::NoDocument)?;
         let b = self.get(new).ok_or(EditError::NoDocument)?;
         a.check_copying()?;
         b.check_copying()?;
-        let (old_words, new_words) = (a.words_on_pages(pages), b.words_on_pages(pages));
-        let mut c = pdfcraft_compare::compare(&old_words, &new_words);
-        let new_pages = b.info.pages.len();
-        for ch in &mut c.changes {
-            // A deletion keeps the newer document's own anchor when it has one. Otherwise it goes
-            // on the old page when the newer document has that page, or else on the newer
-            // document's last page, at its top left.
-            if ch.new.rects.is_empty() && ch.new.near.is_none() {
-                let page = ch.old.page.min(new_pages.saturating_sub(1));
-                ch.new.page = page;
-                ch.new.near = if ch.old.page == page { ch.old.rects.first().copied() } else { None };
-                if ch.new.near.is_none() {
-                    ch.new.near = b.info.pages.get(page).map(|info| info.crop.map(f64::from));
-                }
-            }
-            if ch.old.rects.is_empty() {
-                ch.old.page = ch.new.page;
-                if ch.old.near.is_none() {
-                    ch.old.near = ch.new.rects.first().copied();
-                }
-            }
-        }
-        Ok(c)
+        Ok(CompareJob { old: CompareSide::of(a), new: CompareSide::of(b), pages: pages.to_vec() })
     }
 
     /// Visual compare: regions where page n of `new` looks different from page n of `old`
@@ -201,35 +299,8 @@ impl Session {
     fn visual_pages(&self, old: DocId, new: DocId, dpi: f32, pages: &[usize], score: bool) -> Result<Vec<VisualPage>, EditError> {
         let a = self.get(old).ok_or(EditError::NoDocument)?;
         let b = self.get(new).ok_or(EditError::NoDocument)?;
-        let renderer = |d: &crate::Document| {
-            pdfcraft_render::PageRenderer::new(
-                d.bytes.clone(),
-                pdfcraft_render::RenderConfig { password: d.password.as_deref().map(Arc::from), ..Default::default() },
-            )
-        };
-        let (mut ra, mut rb) = (renderer(a), renderer(b));
-        let scale = dpi.clamp(18.0, 150.0) / 72.0;
-        let mut out = Vec::new();
-        for (page, info) in b.info.pages.iter().enumerate().take(a.info.pages.len()) {
-            if !pages.is_empty() && !pages.contains(&page) {
-                continue;
-            }
-            let req = pdfcraft_render::RenderRequest { page, scale, ..Default::default() };
-            let (x, y) = (ra.render(req), rb.render(req));
-            let mut entry = VisualPage { page, regions: Vec::new(), similarity: None };
-            if x.error.is_none() && y.error.is_none() {
-                let (x, y) = ((&x.rgba[..], x.width, x.height), (&y.rgba[..], y.width, y.height));
-                entry.similarity = if score { pdfcraft_compare::structural_similarity(x, y) } else { None };
-                let s = y.1 as f32 / info.width.max(1e-3);
-                for r in pdfcraft_compare::visual_regions(y, x, 24) {
-                    let p = info.view_to_user(r[0] as f32 / s, r[1] as f32 / s);
-                    let q = info.view_to_user(r[2] as f32 / s, r[3] as f32 / s);
-                    entry.regions.push([p[0].min(q[0]) as f64, p[1].min(q[1]) as f64, p[0].max(q[0]) as f64, p[1].max(q[1]) as f64]);
-                }
-            }
-            out.push(entry);
-        }
-        Ok(out)
+        let job = CompareJob { old: CompareSide::of(a), new: CompareSide::of(b), pages: pages.to_vec() };
+        Ok(job.visual(dpi, score, &mut || true))
     }
 
     /// The compare report as a new PDF (not opened).

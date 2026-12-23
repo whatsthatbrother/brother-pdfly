@@ -887,6 +887,7 @@ fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
         data_shared: child(n, "bind")
             .is_some_and(|b| b.attribute("match").is_some_and(|m| m.trim() == "global") || b.attribute("ref").is_some_and(|r| !r.trim().is_empty())),
         data_unbound: is_data_unbound(n),
+        data_ref: data_ref_of(n),
         scripts,
         calculate: child(n, "calculate").and_then(|c| child(c, "script")).map(|s| parse_script(s, "calculate")),
         validate: validate_el.and_then(|v| child(v, "script")).map(|s| parse_script(s, "validate")),
@@ -1038,6 +1039,13 @@ fn is_data_unbound(n: XmlNode) -> bool {
     child(n, "bind").and_then(|b| b.attribute("match")).is_some_and(|m| m.trim() == "none")
 }
 
+/// The data reference `n` binds through (`<bind match="dataRef" ref="…"/>`), if it is one that is
+/// followed.
+fn data_ref_of(n: XmlNode) -> Option<crate::model::DataRef> {
+    let bind = child(n, "bind").filter(|b| b.attribute("match").is_some_and(|m| m.trim() == "dataRef"))?;
+    crate::data::parse_data_ref(bind.attribute("ref")?)
+}
+
 /// A `subform` element: its own attributes, its page set if it has one, and the nodes it holds,
 /// `depth` levels down (for the nesting limit). `set_layout` is the layout a `subformSet` takes
 /// on from its container, in place of its own.
@@ -1095,6 +1103,7 @@ fn parse_subform(n: XmlNode, warnings: &mut Vec<String>, depth: usize, set_layou
         common,
         layout,
         data_unbound: is_data_unbound(n),
+        data_ref: data_ref_of(n),
         locale: own_locale(n),
         children: children_out,
         scripts: parse_events(n),
@@ -1148,6 +1157,7 @@ fn parse_node(c: XmlNode, warnings: &mut Vec<String>, depth: usize, parent: Layo
             fields: children(c, "field").map(|f| parse_field(f, warnings)).collect(),
             tooltip: child(c, "assist").and_then(|a| child(a, "toolTip")).map(text_of).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
             scripts: parse_events(c),
+            data_ref: data_ref_of(c),
             required: must_be_filled(child(c, "validate")),
         })),
         _ => return None,
@@ -1456,6 +1466,7 @@ pub fn parse(xml: &str) -> Result<(Template, Vec<String>), XfaError> {
         embedded,
         embedded_paths: Default::default(),
         drawn_paths: Default::default(),
+        data_refs: crate::data::any_data_ref(&root_node, 0),
         cache: Default::default(),
     };
     let mut paths = std::collections::BTreeSet::new();

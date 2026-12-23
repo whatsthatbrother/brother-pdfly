@@ -263,3 +263,26 @@ fn an_unreadable_lock_leaves_a_later_fill_unknown() {
     let s = approval(&edit_after(&bytes, fill(AMOUNT, "999999")), &trust);
     assert_eq!(s.status, Status::Unknown, "{:?}", s.details);
 }
+
+/// "Lock document after signing" (`/P 1`) allows no change at all: signing again is refused, and a
+/// signature another program adds is a change that breaks the first one (#6865).
+#[test]
+fn a_locked_document_takes_no_second_signature() {
+    let sign_again = |bytes: &[u8]| {
+        let id = pkcs12::open(&data("rsa-aes.p12"), "test").unwrap();
+        let opts = SignOptions { date: "D:20261003120000+01'00'".into(), ..SignOptions::default() };
+        pdfcraft_sign::sign(&open(bytes), &id, &opts)
+    };
+    let (locked, trust) = signed("/Lock << /Type /SigFieldLock /Action /Include /Fields [(amount)] /P 1 >>");
+    assert_eq!(approval(&locked, &trust).status, Status::Valid);
+    let refused = sign_again(&locked).unwrap_err().to_string();
+    assert!(refused.contains("locked by a signature"), "signing would invalidate the first signature: {refused}");
+    let filled = approval(&edit_after(&locked, fill(NOTE, "changed")), &trust);
+    assert_eq!(filled.status, Status::Invalid, "{:?}", filled.details);
+    // Without the level, or with one that allows signing, a second signature is welcome.
+    for lock in [INCLUDE_AMOUNT, "/Lock << /Type /SigFieldLock /Action /Include /Fields [(amount)] /P 2 >>"] {
+        let (open_to_more, trust) = signed(lock);
+        let twice = sign_again(&open_to_more).unwrap();
+        assert_eq!(approval(&twice, &trust).status, Status::Valid, "{lock}");
+    }
+}

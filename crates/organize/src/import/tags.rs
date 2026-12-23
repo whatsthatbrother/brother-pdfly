@@ -1,6 +1,7 @@
 //! The structure trees (tags, ISO 32000-2 §14.7) of the files Combine Files puts together: one
 //! tree in the result, holding each file's under a common Document element, so a document
-//! assembled from accessible parts stays accessible (upstream report #7025).
+//! assembled from accessible parts stays accessible (upstream report #7025). Extract Pages and
+//! Split keep the part of the tree that is on their pages.
 //!
 //! The elements are copied, not the source's parent tree: that is built again from the marked
 //! content and objects the copied elements list, which numbers it without collisions.
@@ -17,6 +18,10 @@ const MAX_ELEMENTS: usize = 1_000_000;
 const MAX_DEPTH: usize = 200;
 /// The highest marked-content number a page's list in the parent tree is written for.
 const MAX_MCID: usize = 100_000;
+
+/// Lists longer than this are not looked through for empty elements (the blank cells of a row)
+/// when it is known which elements are on the pages.
+const MAX_EMPTY_SIBLINGS: usize = 1_000;
 
 /// Text that stands for all of an element's content. An element that lost some of it to pages left
 /// behind must not keep it: it would tell what those pages say.
@@ -56,6 +61,8 @@ struct Source<'a> {
     made: Vec<ObjRef>,
     /// Only some of the file's pages were copied.
     partial: bool,
+    /// The elements with content on those pages and the ones above them, when known.
+    reach: Option<HashSet<ObjRef>>,
     renamed_roles: HashMap<Vec<u8>, Vec<u8>>,
     renamed_classes: HashMap<Vec<u8>, Vec<u8>>,
     /// Put after each element's ID, when another file has one of them.
@@ -78,6 +85,20 @@ enum Kept {
 impl Tags {
     /// Take in the tags of `src`, whose pages `imported` brought into `dst`; `whole`: all of them.
     pub(super) fn add(&mut self, dst: &mut Document, src: &Document, imported: &Imported, whole: bool) -> Result<(), OrganizeError> {
+        self.add_reached(dst, src, imported, whole, None)
+    }
+
+    /// [`Tags::add`], looking only at the elements among `reach` ([`Reach::of`]) and, in short
+    /// lists, at the empty ones beside them: a file split into hundreds of parts isn't read whole
+    /// for each.
+    pub(super) fn add_reached(
+        &mut self,
+        dst: &mut Document,
+        src: &Document,
+        imported: &Imported,
+        whole: bool,
+        reach: Option<HashSet<ObjRef>>,
+    ) -> Result<(), OrganizeError> {
         self.files = self.files.saturating_add(1);
         let catalog = src.root().and_then(|r| src.get(r).as_dict().cloned()).unwrap_or_default();
         let lang = catalog.get(b"Lang").and_then(|l| src.resolve(l).as_string().cloned()).filter(|l| !l.bytes.is_empty());
@@ -107,6 +128,7 @@ impl Tags {
             gone: HashSet::new(),
             made: Vec::new(),
             partial: !whole,
+            reach,
             renamed_roles: HashMap::new(),
             renamed_classes: HashMap::new(),
             id_suffix: Vec::new(),
@@ -286,6 +308,64 @@ impl Tags {
     }
 }
 
+/// A file's parent tree, read once: which elements are on which page, form or annotation.
+pub(super) struct Reach {
+    entries: HashMap<i64, Object>,
+}
+
+impl Reach {
+    /// `None` for a file without a parent tree to go by.
+    pub(super) fn of(src: &Document) -> Option<Self> {
+        let catalog = src.root().and_then(|r| src.get(r).as_dict().cloned())?;
+        let root = src.dict(catalog.get(b"StructTreeRoot")?)?;
+        let mut entries = HashMap::new();
+        let mut seen = HashSet::new();
+        let mut pending = vec![root.get(b"ParentTree")?.clone()];
+        while let Some(node) = pending.pop() {
+            if node.as_ref().is_some_and(|r| !seen.insert(r)) || entries.len() > MAX_ELEMENTS {
+                continue;
+            }
+            let Some(node) = src.dict(&node) else { continue };
+            if let Some(nums) = node.get(b"Nums").map(|n| src.resolve(n)) {
+                for pair in nums.as_array().map_or(&[][..], |a| a.as_chunks::<2>().0) {
+                    if let Some(key) = pair[0].as_int() {
+                        entries.entry(key).or_insert_with(|| pair[1].clone());
+                    }
+                }
+            }
+            if let Some(kids) = node.get(b"Kids").map(|k| src.resolve(k)) {
+                pending.extend(kids.as_array().into_iter().flatten().cloned());
+            }
+        }
+        (!entries.is_empty()).then_some(Self { entries })
+    }
+
+    /// The elements with content on the pages, forms and annotations `imported` copied, and every
+    /// element above one.
+    pub(super) fn on(&self, src: &Document, imported: &Imported) -> HashSet<ObjRef> {
+        let mut out = HashSet::new();
+        for r in imported.page_map.keys().chain(imported.objects.keys()) {
+            let object = src.get(*r);
+            let Some(d) = object.as_dict() else { continue };
+            for key in [&b"StructParents"[..], b"StructParent"] {
+                let Some(entry) = d.int(key).and_then(|n| self.entries.get(&n)) else { continue };
+                let mut elements: Vec<ObjRef> = entry.as_ref().into_iter().collect();
+                if let Some(list) = src.resolve(entry).as_array() {
+                    elements = list.iter().filter_map(Object::as_ref).collect();
+                }
+                for element in elements {
+                    let mut at = Some(element);
+                    // Up the tree until an element met before, with all above it.
+                    while let Some(r) = at.filter(|r| out.insert(*r)) {
+                        at = src.get(r).as_dict().and_then(|d| d.reference(b"P"));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 /// The tree has more elements, or nests them deeper, than is followed.
 struct TooLarge;
 
@@ -315,6 +395,10 @@ impl Source<'_> {
         let mut out: Vec<Object> = Vec::with_capacity(list.len());
         let (mut full, mut lost) = (false, false);
         for kid in list {
+            if list.len() > MAX_EMPTY_SIBLINGS && self.reach.as_ref().is_some_and(|known| kid.as_ref().is_some_and(|r| !known.contains(&r))) {
+                lost = true;
+                continue;
+            }
             let resolved = self.src.resolve(kid);
             let kept = match &*resolved {
                 Object::Int(n) => self.content(*n, own_page, None, new).then_some(Object::Int(*n)),
@@ -323,6 +407,10 @@ impl Source<'_> {
                     self.marked_content(k, own_page, new)
                 }
                 Object::Dict(k) if k.name(b"Type") == Some(b"OBJR") || (k.contains(b"Obj") && !k.contains(b"S")) => self.object(k, new),
+                // Not on these pages, unless it is on none.
+                Object::Dict(k) if k.contains(b"K") && self.reach.as_ref().is_some_and(|known| kid.as_ref().is_some_and(|r| !known.contains(&r))) => {
+                    None
+                }
                 Object::Dict(_) => match self.element(dst, kid, own_page, depth + 1)? {
                     Kept::Full { element, lost: below } => {
                         lost |= below;

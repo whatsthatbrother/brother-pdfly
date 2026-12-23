@@ -5904,3 +5904,22 @@ fn combining_some_pages_keeps_only_their_tags() {
     assert!(!tags[3].1.contains(b"Alt"), "it speaks of the page left behind");
     assert!(!catalog(&out).contains(b"MarkInfo"));
 }
+
+/// Extract and Split keep the tags of their pages, found by the tree or by its parent tree.
+#[test]
+fn extracted_pages_keep_their_tags() {
+    let src = tagged("P", "en");
+    let parts = crate::split(&src, &crate::SplitBy::PageCount(1)).unwrap();
+    let mut first = vec![extract_pages(&src, &[0]).unwrap()];
+    let [one, two] = <[Document; 2]>::try_from(parts).ok().unwrap();
+    first.push(one);
+    for part in first {
+        let part = full_roundtrip(&part);
+        let tags = tag_list(&part);
+        assert_eq!(tag_names(&tags), ["0 Document", "1 P", "1 Table", "2 TD", "2 TD"]);
+        assert!(!tags[2].1.contains(b"Alt"), "it speaks of the other page");
+        assert!(catalog(&part).contains(b"MarkInfo"));
+    }
+    let two = full_roundtrip(&two);
+    assert_eq!(tag_names(&tag_list(&two)), ["0 Document", "1 Table", "2 TH", "2 TD", "1 Link"]);
+}

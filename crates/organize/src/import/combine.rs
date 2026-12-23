@@ -6,6 +6,29 @@ use super::{Dict, Document, FieldConflicts, HashMap, HashSet, ObjRef, Object, Or
 /// source declares (PDF/X: its output intents and identification, #263), and the bookmarks that
 /// go to the copied pages.
 pub fn extract_pages(src: &Document, pages: &[usize]) -> Result<Document, OrganizeError> {
+    extract_with(src, pages, None)
+}
+
+/// Extracts many parts of one document ([`extract_pages`]), reading only once what each needs to
+/// know of the whole.
+pub struct Extractor<'a> {
+    src: &'a Document,
+    reach: Option<super::tags::Reach>,
+}
+
+impl<'a> Extractor<'a> {
+    pub fn new(src: &'a Document) -> Self {
+        Self { src, reach: super::tags::Reach::of(src) }
+    }
+
+    /// [`extract_pages`] of the document.
+    pub fn pages(&self, pages: &[usize]) -> Result<Document, OrganizeError> {
+        extract_with(self.src, pages, self.reach.as_ref())
+    }
+}
+
+/// [`extract_pages`]; `reach`: what `src` says of its tags, read once for many parts.
+fn extract_with(src: &Document, pages: &[usize], reach: Option<&super::tags::Reach>) -> Result<Document, OrganizeError> {
     let mut out = Document::new_empty();
     let mut labels = Vec::new();
     let mut has_labels = false;
@@ -13,6 +36,11 @@ pub fn extract_pages(src: &Document, pages: &[usize]) -> Result<Document, Organi
     // One source: nothing to deduplicate. Its fields keep their names (a source with two
     // same-named field roots stays one field, as it was), so Extract and Split never rename.
     let imported = import_pages_mapped(&mut out, src, pages, 0, FieldConflicts::Merge)?;
+    let whole = pages.iter().collect::<HashSet<_>>().len() == crate::page_count(src)?;
+    let mut tags = super::tags::Tags::default();
+    let on_pages = reach.map(|reach| reach.on(src, &imported));
+    tags.add_reached(&mut out, src, &imported, whole, on_pages)?;
+    tags.finish(&mut out)?;
     crate::labels::finish_page_labels(&mut out, &labels, has_labels)?;
     // The bookmarks of these pages come along, mapped to the copies (#4020).
     let outline = kept_bookmarks(source_outline(src, imported.page_map));
@@ -71,7 +99,8 @@ pub fn split_ranges(page_count: usize, by: &SplitBy) -> Vec<std::ops::Range<usiz
 /// Split a document into several new documents.
 pub fn split(src: &Document, by: &SplitBy) -> Result<Vec<Document>, OrganizeError> {
     let n = crate::page_count(src)?;
-    split_ranges(n, by).into_iter().map(|r| extract_pages(src, &r.collect::<Vec<_>>())).collect()
+    let parts = Extractor::new(src);
+    split_ranges(n, by).into_iter().map(|r| parts.pages(&r.collect::<Vec<_>>())).collect()
 }
 
 /// What combining produced, beyond the document: the fields renamed to keep colliding names

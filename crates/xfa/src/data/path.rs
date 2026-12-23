@@ -1,4 +1,4 @@
-use super::{DataNode, DataPath, Field, MAX_DEPTH, MAX_NODES, Node, SomIndices, Template, XFA_DATA_NS};
+use super::{DataNode, DataPath, Field, MAX_DEPTH, MAX_NODES, Node, SomIndices, Template, XFA_DATA_NS, bind};
 
 fn to_node(n: crate::xml::Node, depth: usize) -> DataNode {
     let name = n.tag_name().name().to_string();
@@ -87,6 +87,9 @@ pub fn data_path(tpl: &Template, som: &str) -> DataPath {
     // The instance of that subform: its second one holds the second node of a name.
     let mut instance = 0usize;
     let segments = som_to_path(som);
+    if let Some(r) = page_area_object(tpl, &segments).flatten().and_then(bind::data_ref) {
+        return bind::resolve(r, tpl, &[], 0);
+    }
     let page_area_index = page_area_index(tpl, &segments);
     for (i, (name, index)) in segments.into_iter().enumerate() {
         // A page area's SOM index is the page made from it; see [`page_area_index`].
@@ -111,6 +114,22 @@ pub fn data_path(tpl: &Template, som: &str) -> DataPath {
                 _ => None,
             },
         };
+        // A data reference names the node in place of the object's name, whatever scope it is in.
+        let object = if tpl.data_refs { level.and_then(|nodes| named_at(nodes, &name, own, 0)) } else { None };
+        if let Some((node, r)) = object.and_then(|n| Some((n, bind::data_ref(n)?))) {
+            let repeats = matches!(node, Node::Subform(sf) if sf.occur.max != Some(1));
+            out = bind::resolve(r, tpl, &out, if repeats { own } else { 0 });
+            level = match node {
+                Node::Subform(sf) => {
+                    scope = &sf.children;
+                    unbound = false;
+                    instance = 0;
+                    Some(&sf.children)
+                }
+                _ => None,
+            };
+            continue;
+        }
         match found {
             Some(Container::Area(children)) => level = Some(children),
             Some(Container::Children(children)) => {
@@ -137,13 +156,20 @@ pub fn data_path(tpl: &Template, som: &str) -> DataPath {
 /// on all of them (XFA 3.3, "Page Background": a page-background field binds only through an
 /// explicit data reference).
 fn page_area_index(tpl: &Template, segments: &[(String, usize)]) -> Option<usize> {
-    let ((first, instance), rest) = segments.split_first()?;
+    let (_, instance) = segments.first()?;
+    let shared = matches!(page_area_object(tpl, segments)?, Some(Node::Field(f)) if f.data_shared);
+    Some(if shared { 0 } else { *instance })
+}
+
+/// The object in a page area's own content that a SOM path starting at the page area names (`None`
+/// inside for the page area itself); `None` for a path that names nothing in a page area.
+fn page_area_object<'a>(tpl: &'a Template, segments: &[(String, usize)]) -> Option<Option<&'a Node>> {
+    let ((first, _), rest) = segments.split_first()?;
     if tpl.root.common.name.as_deref() == Some(first.as_str()) {
         return None;
     }
     let areas = tpl.root.page_set.as_ref()?;
     let area = areas.areas.iter().find(|a| a.name.as_deref() == Some(first.as_str()))?;
-    // The object the rest of the path names, inside the page area's own content.
     let mut nodes: &[Node] = &area.items;
     let mut target = None;
     for (name, index) in rest {
@@ -155,8 +181,7 @@ fn page_area_index(tpl: &Template, segments: &[(String, usize)]) -> Option<usize
             _ => &[],
         };
     }
-    let shared = matches!(target, Some(Node::Field(f)) if f.data_shared);
-    Some(if shared { 0 } else { *instance })
+    Some(target)
 }
 
 enum Container<'a> {

@@ -545,6 +545,8 @@ pub struct Subform {
     pub set: bool,
     /// `<bind match="none">`: no data scope of its own, so what it holds binds under its parent.
     pub data_unbound: bool,
+    /// The data node an explicit data reference binds it to, in place of the one of its name.
+    pub data_ref: Option<DataRef>,
     /// The `locale` it names for what it holds.
     pub locale: Option<String>,
     /// Tables: the width of each column.
@@ -584,6 +586,8 @@ pub struct ExclGroup {
     pub fields: Vec<Field>,
     pub tooltip: Option<String>,
     pub scripts: Vec<Script>,
+    /// The data node an explicit data reference binds it to, in place of the one of its name.
+    pub data_ref: Option<DataRef>,
     /// One of the buttons must be chosen (`<validate nullTest="error">` on the group).
     pub required: bool,
 }
@@ -691,6 +695,8 @@ pub struct Field {
     /// `<bind match="none">`: the field takes no part in data binding, so no data node fills it
     /// (XFA 3.3 p. 194).
     pub data_unbound: bool,
+    /// The data node an explicit data reference binds it to, in place of the one of its name.
+    pub data_ref: Option<DataRef>,
     /// `<keep intact="contentArea">` or `"pageArea"`: a page break doesn't split the field (XFA 3.3
     /// p. 292). A field's default is `none`.
     pub keep_intact: bool,
@@ -931,8 +937,31 @@ pub struct Template {
     /// The data paths of fields whose data the page draws as text, not in a widget
     /// ([`Field::draws_data_as_text`]), by name alone: a write there changes text on the page.
     pub drawn_paths: std::collections::BTreeSet<Vec<String>>,
+    /// Whether anything in it binds through a data reference.
+    pub data_refs: bool,
     /// What a user of the template keeps for as long as it lives (see [`TemplateCache`]).
     pub cache: TemplateCache,
+}
+
+/// An explicit data reference (`<bind ref="$.ORDER.ITEM[*]"/>`), as far as it is followed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataRef {
+    pub base: DataRefBase,
+    /// The names below the base, each with its index.
+    pub path: Vec<(String, usize)>,
+    /// The last name has an index of its own, so the object's repeats all bind to that node.
+    pub indexed: bool,
+}
+
+/// Where a [`DataRef`] starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataRefBase {
+    /// The data node of the container the object is in (`$`).
+    Here,
+    /// The record (`$record`): the form's own data group.
+    Record,
+    /// The whole data (`$data`).
+    Data,
 }
 
 /// Room for one value a user of a template keeps alongside it for as long as the template

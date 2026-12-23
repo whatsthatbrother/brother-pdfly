@@ -142,6 +142,23 @@ fn rules(old: &Document, field: &Field, value: &Dict) -> Result<Vec<Rule>, ()> {
     Ok(out)
 }
 
+/// The level of changes the signature in `field` (signed with `value`) leaves to the whole document
+/// after it, from the `/P` of its field's `/Lock` and of its FieldMDP parameters (ISO 32000-2
+/// Tables 236 and 259; 1 to 3 as DocMDP's): the strictest, or `None` when none states one. "Lock
+/// document after signing" writes 1, no changes at all (#6865).
+pub(super) fn level(doc: &Document, field: &Field, value: &Dict) -> Option<u8> {
+    let stated =
+        |d: &Dict| d.get(b"P").map(|p| doc.resolve(p)).and_then(|p| p.as_int()).and_then(|p| u8::try_from(p).ok()).filter(|p| (1..=3).contains(p));
+    let lock = field.dict.get(b"Lock").map(|l| doc.resolve(l)).and_then(|l| stated(l.as_dict()?));
+    let refs = value.get(b"Reference").map(|r| doc.resolve(r)).and_then(|r| r.as_array().cloned()).unwrap_or_default();
+    let transforms = refs.iter().take(MAX_RULES).filter_map(|r| {
+        let r = doc.resolve(r);
+        let r = r.as_dict().filter(|r| r.name(b"TransformMethod") == Some(b"FieldMDP"))?;
+        stated(doc.resolve(r.get(b"TransformParams")?).as_dict()?)
+    });
+    lock.into_iter().chain(transforms).min()
+}
+
 /// Whether any field the signature in `field` (signed with `value`) locks in the signed revision
 /// `old` is different in `doc`, the document as it is now. The signature's own field is one of
 /// them when its lock covers it: its value is the signature, which is checked anyway, but its

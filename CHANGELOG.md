@@ -10,7 +10,11 @@
 ### Fixed
 
 - **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
-- **Combine Files** keeps the tags of tagged files, so screen readers still read the result in order.
+- **Combine Files, Extract and Split** keep the tags of tagged files, so screen readers still read the result in order.
+- **Compare Files** no longer freezes the window: longer files are compared in the background, with progress and Cancel.
+- **Signatures:** a document locked by "Lock document after signing" is not signed again, which would have made the first
+  signature invalid, and later changes to it are reported.
+- **XFA forms:** fields and repeating rows that name their data by a path (`$.ORDER.NUMBER`) show it. They were empty.
 - **XFA forms** show numbers through their format (`$1,234.50`), not as they are stored (`1234.50000000`).
 - **Export to Word, HTML, RTF and PowerPoint** leaves out text and pictures on layers that are switched off.
 - **XFA forms:** answers in sections without a data group of their own show, and the buttons that add or remove a table

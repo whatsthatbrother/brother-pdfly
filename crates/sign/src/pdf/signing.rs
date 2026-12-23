@@ -90,6 +90,12 @@ pub struct SignOptions {
     pub graphic: Option<crate::graphic::Graphic>,
 }
 
+/// The level of changes the signature `value` of `field` leaves to the document: its DocMDP level or
+/// the one its lock states ([`super::locks::level`]), the stricter.
+fn allowed_after(doc: &Document, field: &super::listing::Field, value: &Dict) -> Option<u8> {
+    super::validate::docmdp_reference(doc, value).into_iter().chain(super::locks::level(doc, field, value)).min()
+}
+
 /// A document certified "no changes" (DocMDP `/P 1`, ISO 32000-2 §12.8.2.2, Table 257) permits no
 /// further signature, so signing it would make a document that reads as modified. The level is
 /// the certification signature's own, read from the revision that signature covers as the
@@ -116,14 +122,14 @@ fn check_certification(doc: &Document) -> Result<(), SignError> {
                 }
                 let old_signature = old_field.signature(&old)?;
                 let matches_revision = nums(&old, &old_signature, b"ByteRange").is_some_and(|r| r.len() == 4 && r[2] + r[3] == covered as f64);
-                matches_revision.then(|| super::validate::docmdp_reference(&old, &old_signature))
+                matches_revision.then(|| allowed_after(&old, old_field, &old_signature))
             })
         });
         // A signature whose signed revision is readable has the level that revision states; one
         // whose revision is unreadable keeps the level it states now.
         match signed {
             Some(level) => level == Some(1),
-            None => super::validate::docmdp_reference(doc, &signature) == Some(1),
+            None => allowed_after(doc, field, &signature) == Some(1),
         }
     });
     // A rewritten range, a changed level or a removed field or signature can hide the
@@ -135,15 +141,15 @@ fn check_certification(doc: &Document) -> Result<(), SignError> {
                 return false;
             }
             let Some(old) = cache.revision(doc, bytes, end) else { return false };
-            sig_fields(&old).iter().filter_map(|f| f.signature(&old)).any(|s| {
+            sig_fields(&old).iter().filter_map(|f| f.signature(&old).map(|s| (f, s))).any(|(f, s)| {
                 nums(&old, &s, b"ByteRange")
                     .is_some_and(|r| r.len() == 4 && r.iter().all(|n| n.is_finite() && *n >= 0.0) && r[2] + r[3] == end as f64)
-                    && super::validate::docmdp_reference(&old, &s) == Some(1)
+                    && allowed_after(&old, f, &s) == Some(1)
             })
         });
     if certified {
         return Err(SignError::Pdf(
-            "the document was certified with no changes allowed, so it can't be signed again; ask its author for an uncertified copy".into(),
+            "the document was certified with no changes allowed, or locked by a signature, so it can't be signed again; ask its author for an uncertified copy".into(),
         ));
     }
     Ok(())

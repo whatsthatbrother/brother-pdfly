@@ -391,3 +391,32 @@ fn pages_only_in_an_older_file_without_a_tab_count_as_not_scored() {
     let c = app.compare.as_ref().unwrap();
     assert!(c.unscored >= 1, "the older file's extra pages are not scored ({} scored, {} not)", c.similarity.len(), c.unscored);
 }
+
+/// Longer files are compared in the background: the window goes on, and the result shows when done.
+#[test]
+fn long_files_are_compared_in_the_background() {
+    let s = Session::new();
+    let text = |days: &str| {
+        let mut lines: Vec<String> = (1..=400).map(|n| format!("Clause {n} of the agreement stands.")).collect();
+        lines.push(format!("Delivery within {days} days."));
+        lines.join("\n")
+    };
+    let (v1, v2) = (s.create_from_text("t", &text("five")).unwrap().to_vec(), s.create_from_text("t", &text("three")).unwrap().to_vec());
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "v1.pdf", None, v1.clone()).unwrap();
+        app.open_bytes(&egui::Context::default(), "v2.pdf", None, v2.clone()).unwrap();
+        app
+    });
+    h.run_steps(4);
+    let ctx = h.ctx.clone();
+    let app = h.state_mut();
+    app.compare_old = app.views.first().map(|v| v.id);
+    app.run_compare(&ctx);
+    assert!(app.compare.is_none(), "the call returns before the files are compared");
+    crate::support::wait_until(&mut h, "the comparison", |app| app.compare.is_some());
+    assert_eq!(h.state().compare.as_ref().unwrap().result.changes.len(), 1);
+    assert_eq!(crate::support::right(h.state()), Some(RightPanel::Compare));
+}

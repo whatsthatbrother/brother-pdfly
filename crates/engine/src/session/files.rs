@@ -623,10 +623,11 @@ impl Session {
             return Err(EditError::NotPermitted("splitting the document"));
         }
         let n = pdfcraft_organize::page_count(src)?;
+        let parts = pdfcraft_organize::Extractor::new(src);
         pdfcraft_organize::split_ranges(n, by)
             .into_iter()
             .map(|r| {
-                let doc = pdfcraft_organize::extract_pages(src, &r.clone().collect::<Vec<_>>())?;
+                let doc = parts.pages(&r.clone().collect::<Vec<_>>())?;
                 Ok((r.start + 1, r.end, self.write_new(&doc)?))
             })
             .collect()
@@ -643,8 +644,9 @@ impl Session {
         let n = pdfcraft_organize::page_count(src)?;
         let mut cuts = Vec::new();
         let mut used = 0usize;
+        let parts = pdfcraft_organize::Extractor::new(src);
         for p in 0..n {
-            let size = self.write_unchecked(&pdfcraft_organize::extract_pages(src, &[p])?)?.len();
+            let size = self.write_unchecked(&parts.pages(&[p])?)?.len();
             if used > 0 && used + size > max_bytes {
                 cuts.push(p);
                 used = 0;
