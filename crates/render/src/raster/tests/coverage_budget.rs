@@ -213,3 +213,15 @@ fn shared_raster_options_enforces_max_coverage() {
     let blue = |px: &[u8]| px.as_chunks::<4>().0.iter().filter(|p| p[2] > 200 && p[0] < 50).count();
     assert!(blue(&kept) > 10_000, "circles drawn before the limit stay: {}", blue(&kept));
 }
+
+/// One curve 10^18 units wide asked for 20 GB of points, and the failed allocation ended the
+/// process (#7381). It is drawn, and what is painted after it too.
+#[test]
+fn a_curve_of_absurd_size_is_drawn_without_absurd_memory() {
+    let huge = "0 1 0 rg 0 0 m 1000000000000000000 1000000000000000000 -1000000000000000000 1000000000000000000 200 0 c f";
+    let bytes = Arc::new(doubling_forms_then(0, huge, "1 0 0 rg 0 0 50 50 re f"));
+    let page = PageRenderer::new(bytes, RenderConfig::default()).render(RenderRequest { page: 0, scale: 1.0, ..RenderRequest::default() });
+    assert_eq!(page.error, None);
+    let at = |x: usize, y: usize| &page.rgba[(y * page.width as usize + x) * 4..][..3];
+    assert_eq!(at(10, 190), [255, 0, 0], "the square painted last");
+}

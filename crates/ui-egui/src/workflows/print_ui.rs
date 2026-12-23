@@ -614,7 +614,7 @@ impl PdfCraftApp {
                 let bytes = pdfcraft_engine::spooler::spooler_copy(bytes, &mut job, flatten);
                 match &spooler {
                     Some(submit) => submit(&bytes, &job),
-                    None => spool::submit_with_progress(&bytes, &job, &mut |sent, sheets| {
+                    None => spool::submit_with_progress(&bytes, &job, move |sent, sheets| {
                         progress.set(sent, sheets);
                         wake.wake();
                     })

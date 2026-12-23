@@ -511,7 +511,7 @@ fn a_submitted_job_reaches_lp_named() {
         let job = Job { title: "memo.pdf".into(), ..Job::default() };
         let sent = match way.as_str() {
             "submit" => spool::submit(b"%PDF-1.7", &job),
-            _ => spool::submit_with_progress(b"%PDF-1.7", &job, &mut |_, _| {}),
+            _ => spool::submit_with_progress(b"%PDF-1.7", &job, |_, _| {}),
         };
         assert!(sent.is_ok(), "{sent:?}");
         return;
@@ -1870,9 +1870,11 @@ fn printing_without_the_print_dlls_is_refused_before_the_spooler() {
         _ => false,
     };
     assert!(named(submit(b"not a PDF", &job)), "submit names the missing DLL");
-    let mut called = false;
-    assert!(named(submit_with_progress(b"not a PDF", &job, &mut |_, _| called = true)), "submit_with_progress names it");
-    assert!(!called, "no sheet reached a spooler");
+    let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let sheet = called.clone();
+    let progress = move |_, _| sheet.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(named(submit_with_progress(b"not a PDF", &job, progress)), "submit_with_progress names it");
+    assert!(!called.load(std::sync::atomic::Ordering::Relaxed), "no sheet reached a spooler");
     // Not only an empty list, which a machine without printers gives anyway: the backend wasn't asked.
     PRINTER_BACKEND_CALLS.with(|c| c.set(0));
     assert!(printers().is_empty(), "no printers are listed");

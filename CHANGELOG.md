@@ -1,5 +1,27 @@
 # Changelog
 
+## Brother Pdfly 0.23.3
+
+### Fixed
+
+- **Redaction** also removes text shown through a transparency mask, finds words on layers that are switched off,
+  and leaves no copy of a removed field, comment or picture that a button, a link or a tag still names.
+- **Remove hidden information** keeps a title that is drawn by painting through its letters.
+- A password typed into a form is no longer in the saved file after the form is flattened or the field deleted.
+- Undoing a saved change of protection and saving again writes a file that opens and reads as before.
+- Closing or reloading a document asks when a comment or reply is still being typed, and Save keeps it.
+- Flattened form fields show in viewers that skipped some of them.
+- Duplicated pages keep their links to other pages.
+- Picking from a drop-down list runs the form's own check, as typing does.
+- **Windows:** each print job runs in a process of its own, so a printer driver that crashes no longer closes the app.
+- A page with one absurdly large curve no longer closes the app.
+
+### Changed
+
+- The original project's work of 20 to 23 December: Undo and Redo in the toolbar, Escape leaves a tool one step at
+  a time, several form fields move together, a plain click no longer selects a whole scan, exports start in the
+  document's folder, and many smaller fixes.
+
 ## Brother Pdfly 0.23.2 (2026-12-23)
 
 ### New

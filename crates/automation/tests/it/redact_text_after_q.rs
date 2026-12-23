@@ -75,3 +75,21 @@ fn find_and_redact_removes_text_after_a_q_q_inside_its_text_object() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// The word on a layer that opens hidden is in the file, so it is marked too, once where a visible
+/// layer shows it already (upstream report #3646).
+#[test]
+fn find_and_redact_reaches_a_layer_that_opens_hidden() {
+    let content = "BT /F1 12 Tf 72 700 Td (SECRET shown) Tj ET /OC /L1 BDC BT /F1 12 Tf 72 600 Td (SECRET hidden) Tj ET EMC";
+    let file = String::from_utf8(pdf(content))
+        .unwrap()
+        .replace("/Type /Catalog", "/Type /Catalog /OCProperties << /OCGs [5 0 R] /D << /OFF [5 0 R] >> >>")
+        .replace("/Resources <<", "/Resources << /Properties << /L1 5 0 R >>")
+        .replace("xref\n0 5", "5 0 obj\n<< /Type /OCG /Name (Notes) >>\nendobj\nxref\n0 5");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("in.pdf"), file).unwrap();
+    let mut a = Automation::new().with_root(dir.path()).unwrap();
+    let doc = ok(&mut a, "doc_open", json!({ "path": "in.pdf" }))["doc"].clone();
+    assert!(!text(&mut a, &doc).contains("hidden"), "the layer opens hidden");
+    assert_eq!(ok(&mut a, "redact_mark", json!({ "doc": doc, "find": "SECRET" }))["marked"], 2);
+}

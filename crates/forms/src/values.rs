@@ -315,8 +315,40 @@ pub(crate) fn write_value(doc: &mut Document, f: &Field, value: &FieldValue, scr
     write_value_impl(doc, f, value, scripts, false)
 }
 
-/// Persist a value according to the field kind. A reset bypasses custom input validation and defers text and choice appearances.
+/// What `value` picks in the combo box `f`, as the value a script sees (the option's export value,
+/// or the text typed in an editable one); `None` when it picks nothing or isn't one the box takes.
+fn combo_pick(f: &Field, value: &FieldValue) -> Option<String> {
+    let text = match value {
+        FieldValue::ChoiceIndices(at) => return f.options.get(*at.first().filter(|_| at.len() == 1)?).map(|(export, _)| export.clone()),
+        FieldValue::Choice(v) => v.first().filter(|_| v.len() == 1)?,
+        FieldValue::Text(t) if !t.is_empty() => t,
+        _ => return None,
+    };
+    match option_named(f, text) {
+        Some(i) => f.options.get(i).map(|(export, _)| export.clone()),
+        None => (f.has(flags::EDIT) || f.options.is_empty()).then(|| text.clone()),
+    }
+}
+
+/// [`write_value_as`], after a combo box's own scripts accepted the pick: Acrobat runs its
+/// Keystroke (on commit) and Validate actions as it does a text field's (upstream report #7383).
 fn write_value_impl(doc: &mut Document, f: &Field, value: &FieldValue, scripts: &mut dyn Scripts, resetting: bool) -> Result<(), FormError> {
+    let scripted = f.actions.scripts.keystroke.is_some() || f.actions.scripts.validate.is_some();
+    if f.kind != FieldKind::Combo || resetting || !scripted {
+        return write_value_as(doc, f, value, scripts, resetting);
+    }
+    let Some(picked) = combo_pick(f, value) else { return write_value_as(doc, f, value, scripts, resetting) };
+    let (accepted, refresh_field) = scripting::accept(doc, f, &picked, scripts)?;
+    // The script can give the box other items.
+    let current = refresh_field.then(|| fields(doc).into_iter().find(|current| current.obj == f.obj)).flatten();
+    let f = current.as_ref().unwrap_or(f);
+    // Two options can share an export value: the one picked stays unless the script changed it.
+    let changed = (accepted != picked || refresh_field).then_some(FieldValue::Text(accepted));
+    write_value_as(doc, f, changed.as_ref().unwrap_or(value), scripts, resetting)
+}
+
+/// Persist a value according to the field kind. A reset bypasses custom input validation and defers text and choice appearances.
+fn write_value_as(doc: &mut Document, f: &Field, value: &FieldValue, scripts: &mut dyn Scripts, resetting: bool) -> Result<(), FormError> {
     match (f.kind, value) {
         (FieldKind::Text, FieldValue::Text(t)) => {
             if let Some(max) = f.max_len
@@ -830,7 +862,32 @@ pub(crate) fn has_password_flag(doc: &Document) -> bool {
 
 /// Whether any text field with the Password flag holds a value in `doc`.
 pub fn has_password_values(doc: &Document) -> bool {
-    !password_fields(doc).is_empty()
+    !password_fields(doc).is_empty() || !unlinked_password_values(doc).is_empty()
+}
+
+/// Password fields whose typed value a save would still write although the form no longer lists
+/// them: a field that was filled in and then flattened or deleted is a changed object, and an
+/// incremental save writes those whether or not anything refers to them (upstream report #7891).
+fn unlinked_password_values(doc: &Document) -> Vec<ObjRef> {
+    let changed: Vec<ObjRef> = doc
+        .modified_objects()
+        .into_iter()
+        .map(|number| ObjRef::new(number, doc.generation(number)))
+        .filter(|r| doc.get(*r).as_dict().is_some_and(|d| d.get(b"V").is_some() && d.get(b"V") != d.get(b"DV")))
+        .filter(|r| {
+            let chain = field_chain(doc, *r);
+            let own = |read: &dyn Fn(&Dict) -> Option<bool>| chain.iter().find_map(|c| doc.get(*c).as_dict().and_then(read)).unwrap_or(false);
+            own(&|d| d.get(b"FT").map(|t| doc.resolve(t).as_name() == Some(b"Tx")))
+                && own(&|d| field_flags(doc, d).map(|ff| ff & flags::PASSWORD != 0))
+        })
+        .collect();
+    if changed.is_empty() {
+        return changed;
+    }
+    // One the form still lists is cleared with its appearance, which is drawn again.
+    let listed: std::collections::HashSet<ObjRef> =
+        fields(doc).iter().flat_map(|f| f.widgets.iter().map(|w| w.obj).chain(field_chain(doc, f.obj)).collect::<Vec<_>>()).collect();
+    changed.into_iter().filter(|r| !listed.contains(r)).collect()
 }
 
 /// The typed values of the text fields with the Password flag, as (name, text) pairs, for
@@ -886,9 +943,18 @@ fn field_chain(doc: &Document, r: ObjRef) -> Vec<ObjRef> {
 /// password field gets an empty value of its own so it no longer inherits it. Returns how many
 /// fields were cleared.
 pub fn clear_password_values(doc: &mut Document) -> Result<usize, FormError> {
+    let unlinked = unlinked_password_values(doc);
+    for r in &unlinked {
+        doc.update_dict(*r, |d| match d.get(b"DV").cloned() {
+            Some(default) => d.set(b"V".to_vec(), default),
+            None => {
+                d.remove(b"V");
+            }
+        })?;
+    }
     let targets = password_fields(doc);
     if targets.is_empty() {
-        return Ok(0);
+        return Ok(unlinked.len());
     }
     let is_password = |f: &Field| f.kind == FieldKind::Text && f.has(flags::PASSWORD);
     // Each field's ancestors, found once: only values change below, never `/Parent` (#3943
@@ -928,7 +994,7 @@ pub fn clear_password_values(doc: &mut Document) -> Result<usize, FormError> {
         }
         redraw(doc, f, &restored, &mut NoScripts)?;
     }
-    Ok(targets.len())
+    Ok(targets.len() + unlinked.len())
 }
 
 /// Whether `field`'s `key` (`/V` or `/DV`, its own or inherited) is a stream with data, which

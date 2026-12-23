@@ -12792,3 +12792,22 @@ fn a_modified_click_away_from_a_cropped_picture_applies_its_crop() {
         assert!(keep.iter().zip(visible).all(|(a, b)| (a - b).abs() < 0.5), "{mods:?}: the crop is applied: {visible:?}");
     }
 }
+
+/// A comment typed and not posted is work like any other: closing asks, and Save keeps it (#3918).
+#[test]
+fn closing_with_a_comment_being_typed_asks_and_save_posts_it() {
+    let out = temp_path("typed-comment.pdf");
+    let mut h = organize(2);
+    queue_save(&out);
+    let ctx_h = h.ctx.clone();
+    h.state_mut().views[0].session.comments.panel.new_comment = "Please check this page".into();
+    h.state_mut().request_close_tab(&ctx_h, 0);
+    h.run_steps(2);
+    assert_eq!(h.state().views.len(), 1, "the tab waits for an answer");
+    h.query_all_by_label(save_answer()).last().expect("the prompt's Save button").click();
+    h.run_steps(3);
+    assert!(h.state().views.is_empty());
+    let saved = pdfcraft_render::inspect(std::sync::Arc::new(saved_file(&out)), None).unwrap();
+    assert!(saved.annotations.iter().any(|a| a.contents.as_deref() == Some("Please check this page")));
+    let _ = std::fs::remove_file(out);
+}

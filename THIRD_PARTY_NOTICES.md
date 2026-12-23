@@ -73,6 +73,8 @@ changes against the upstream commit above are:
   title bar, the menus and the modes on two rows, a status bar, the All tools list in groups.
 - `vendor/craft-update` takes updates from Brother Pdfly's own releases by their checksum, and `vendor/egui-wgpu-0.37`
   draws faster on Windows' software renderer (vendor/README.md lists the changes in both).
+- Fixes for bugs reported to the original project (redaction, saving, forms, comments, printing in a process of its
+  own on Windows; `docs/gaps.md` gap 6 lists them) and a limit on the lines of one curve in `vendor/vello_common`.
 - On screen, small upright text is fitted to the rows of pixels (`vendor/hayro/src/screen_text.rs`).
 - The menus no longer rebuild their model on frames whose only input is pointer movement, and
   command lookups use an index (`pdfcraft_engine::commands::command`).

@@ -520,6 +520,14 @@ fn flatten_in(doc: &mut Document, pages: &[usize], which: Which) -> Result<usize
                     if d.contains(b"OC") {
                         content.push_str("EMC\n");
                     }
+                    // Some writers leave an appearance's type out, which readers infer. As an XObject of
+                    // the page it must be there: Poppler draws nothing without it (upstream report #7612).
+                    if form.get(b"Subtype").is_none_or(|t| doc.resolve(t).as_name() != Some(b"Form")) {
+                        doc.update_dict(ap, |d| {
+                            d.set(b"Type".to_vec(), Object::name("XObject"));
+                            d.set(b"Subtype".to_vec(), Object::name("Form"));
+                        })?;
+                    }
                     xobjects.set(name.into_bytes(), Object::Ref(ap));
                     drawn += 1;
                     drew = true;

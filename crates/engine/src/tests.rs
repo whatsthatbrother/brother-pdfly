@@ -2272,6 +2272,44 @@ fn remove_security_from_a_file_with_its_encrypt_dictionary_in_the_trailer() {
     assert!(pdfcraft_cos::Document::open(plain).unwrap().security().is_none(), "security removed");
 }
 
+/// Undoing past a save that added or removed the protection, then saving again, writes a file that
+/// opens the way that state says, with its text readable (#3276).
+#[test]
+fn undoing_a_saved_change_of_protection_saves_a_readable_file() {
+    let save = |s: &mut Session, id| {
+        let bytes = s.save_bytes(id).unwrap();
+        s.check_save(id, &bytes).unwrap();
+        s.mark_saved(id, bytes.clone(), None).unwrap();
+        bytes
+    };
+    // The content of page 1, which is noise when the objects don't match the file's `/Encrypt`.
+    let content = |bytes: Arc<Vec<u8>>, password: Option<&str>| {
+        let doc = pdfcraft_cos::Document::open_with_password(bytes, password).unwrap();
+        let page = pdfcraft_model::pages(&doc).swap_remove(0);
+        let contents = doc.resolve(page.dict.get(b"Contents").unwrap());
+        match &*contents {
+            pdfcraft_cos::Object::Stream(s) => (doc.security().is_some(), s.decoded().unwrap()),
+            other => panic!("{other:?}"),
+        }
+    };
+    let locked = protected("user", "owner", -1);
+    let (_, text) = content(locked.clone(), Some("owner"));
+    let mut s = Session::new();
+    let id = s.open("locked.pdf", None, locked, Some("owner")).unwrap();
+    s.apply(id, Edit::RemoveProtection).unwrap();
+    assert_eq!(content(save(&mut s, id), None), (false, text.clone()));
+    s.undo(id).unwrap();
+    assert_eq!(content(save(&mut s, id), Some("owner")), (true, text));
+
+    let plain = Arc::new(fixture(1));
+    let (_, text) = content(plain.clone(), None);
+    let id = s.open("plain.pdf", None, plain, None).unwrap();
+    s.apply(id, Edit::Protect(protection(Some("secret"), None))).unwrap();
+    save(&mut s, id);
+    s.undo(id).unwrap();
+    assert_eq!(content(save(&mut s, id), None), (false, text));
+}
+
 #[test]
 fn unlocking_needs_the_permissions_password_not_the_open_password() {
     let mut s = Session::new();
@@ -3482,6 +3520,21 @@ fn password_field_values_are_kept_in_memory_but_written_to_no_file() {
     let mut t = Session::new();
     let reopened = t.open("saved.pdf", None, saved, None).unwrap();
     assert!(t.get(reopened).unwrap().form.iter().find(|f| f.name == "name").unwrap().value.iter().all(|v| v.is_empty()));
+}
+
+/// Flattening the form or deleting the field unlinks it, but the changed object would still go into
+/// the update an incremental save appends (#7891).
+#[test]
+fn a_typed_password_is_in_no_file_once_its_field_is_gone() {
+    let fixture = String::from_utf8(form_fixture()).unwrap().replace("/T (name)", "/T (name) /Ff 8192");
+    let gone = [Edit::Flatten { comments: false, fields: true }, Edit::DeleteField { name: "name".into() }];
+    for edit in gone {
+        let mut s = Session::new().with_clock(|| 1_700_000_000);
+        let id = s.open("form.pdf", None, Arc::new(fixture.clone().into_bytes()), None).unwrap();
+        s.apply(id, Edit::SetFieldValue { name: "name".into(), value: FieldValue::Text("hunter2".into()) }).unwrap();
+        s.apply(id, edit.clone()).unwrap();
+        assert!(!appears_in_pdf(&s.save_bytes(id).unwrap(), "hunter2"), "{edit:?}");
+    }
 }
 
 /// #3943 review: recording a save rebases editing on the saved file, which carries no Password
@@ -7557,6 +7610,26 @@ fn scripted_form_with(helpers: &str) -> Vec<u8> {
     }
     out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
     out
+}
+
+/// Picking in a combo box runs its Validate script, which can fill in another field or refuse the
+/// pick, as typing in a text field does (#7383).
+#[test]
+fn a_combo_boxs_validate_script_runs_on_a_pick() {
+    let script = "if (event.value == 'c') { event.rc = false; } else { this.getField('out').value = 'picked ' + event.value; }";
+    let base = String::from_utf8(form_fixture()).unwrap();
+    let field = base.lines().find(|l| l.contains("/T (name)")).unwrap();
+    let combo = field
+        .replace("/FT /Tx", "/FT /Ch /Ff 131072 /Opt [(a) (b) (c)]")
+        .replace("/T (name)", &format!("/T (pick) /AA << /V << /S /JavaScript /JS ({}) >> >>", script.replace('(', "\\(").replace(')', "\\)")));
+    let bytes = base.replace(field, &combo).replace("/FT /Btn /T (ok) /V /Off /AS /Off", "/FT /Tx /T (out)").into_bytes();
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("form.pdf", None, Arc::new(bytes), None).unwrap();
+    let value = |s: &Session, n: &str| s.get(id).unwrap().form.iter().find(|f| f.name == n).unwrap().value.clone();
+    s.apply(id, Edit::SetFieldValue { name: "pick".into(), value: FieldValue::Choice(vec!["b".into()]) }).unwrap();
+    assert_eq!((value(&s, "pick"), value(&s, "out")), (vec!["b".to_string()], vec!["picked b".to_string()]));
+    s.apply(id, Edit::SetFieldValue { name: "pick".into(), value: FieldValue::ChoiceIndices(vec![2]) }).unwrap_err();
+    assert_eq!(value(&s, "pick"), ["b"], "a refused pick leaves the value");
 }
 
 /// AcroForm field scripts validate, calculate and format through edits, and a button script's

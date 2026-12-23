@@ -31,6 +31,13 @@ impl Session {
                 write_incremental(&cos, &opts)
             } else {
                 let mut base = pdfcraft_cos::Document::open_with_password(editor.saved.clone(), editor.saved_keys.reopen.as_deref())?;
+                // Undone past a save that changed the protection: the last saved file encrypts its
+                // objects another way, or not at all, so the state is written on the file it came
+                // from instead (upstream report #3276).
+                let protection = |d: &pdfcraft_cos::Document| d.trailer().get(b"Encrypt").map(|e| d.resolve(e));
+                if protection(&base) != protection(&cos) {
+                    return write_incremental(&cos, &opts);
+                }
                 base.overlay_changes_from(&cos)?;
                 write_incremental(&base, &opts)
             }

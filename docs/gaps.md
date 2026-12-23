@@ -165,6 +165,21 @@ update the numbers.
   when a figure is marked decorative (#1324). A black box over one word of a long line, and an
   unapplied redaction mark over it, audit as a cover instead of a clean bill (#2662). The rest of
   the backlog is untriaged.
+- **Brother Pdfly, 2026-12-23:** upstream has 2,863 open issues, 656 of them labelled as bugs. Read so far: the
+  95 critical ones and 22 high-priority ones about wrong results; most were already fixed or name no file to
+  test. Fixed here, each with a test unless said otherwise: text in a soft mask or on a hidden layer that
+  redaction missed (#7884, #3646), removed fields, comments and images kept by a form action, a Hide action or a
+  tag (#7885), clip text taken for hidden (#3644), a typed password saved after its field was flattened or
+  deleted (#7891), a save after undoing a saved change of protection (#3276), comments being typed that closing
+  lost (#3918), appearances without a type that other viewers skip once flattened (#7612), one huge curve that
+  ended the app (#7381), links lost on duplicated pages (#7276), a combo box's Validate script (#7383), and on
+  Windows a printer driver that crashes ending the app (#3966, #4939, #5067, #5661; the Windows check prints a
+  page through the helper, the crash itself has no test).
+- **Still open, read and not fixed:** a signing certificate's own Windows provider can crash the app when the
+  certificates are listed (#7118, #9906); redacting a line set solid takes glyphs of the line below (#5255);
+  scans over 2^28 pixels are blank (#6846) and small hostile image data can ask for gigabytes (#7282), both in
+  the shared libraries; a comment typed in an open pop-up note is not counted as unsaved; text editing keeps no
+  kerning (#6157) and can write letters its font lacks (#6149), which belong to gap 3.
 - **Fix verified (2026-10-14):** raw-deflate fallback returns a decoding-limit error instead of
   accepting an empty partial stream when a misleading zlib header triggers a retry. Synthetic
   filter and COS stream regressions cover refusal at the limit and decoding within it.
@@ -440,6 +455,7 @@ update the numbers.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-23 | minor | Gap 6: the critical reports of the upstream project read, twelve groups of wrong results or crashes fixed, and what stays open listed. |
 | 2026-11-27 | minor | Gap 3: a row distinctly smaller than the one above, opening rows of its own size at their own leading, starts a new paragraph, so editing a heading no longer rewrites the body under it (#1756). A title block at one even step stays one region. Estimates unchanged. |
 | 2026-11-11 | minor | Gap 8: known residual risk for the LibreOffice sidecar (Impress has no link-update setting; the soffice process isn't network-sandboxed). Sandboxing tracked in #6953. Estimates unchanged. |
 | 2026-10-26 | minor | Gap 8: the LibreOffice profile never updates Writer or Calc linked content on load; Impress has no such setting and the process's network access isn't sandboxed. Estimates unchanged. |

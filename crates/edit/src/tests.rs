@@ -1026,6 +1026,26 @@ fn flattening_keeps_a_no_rotate_widget_upright_on_a_rotated_page() {
     }
 }
 
+/// An appearance stream written without its type becomes an XObject of the page, which must say it
+/// is a form: Poppler draws nothing without it (upstream report #7612).
+#[test]
+fn flattening_types_an_appearance_that_has_no_type() {
+    let mut doc = build(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << >> /Contents 5 0 R /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (a) /V (x) /Rect [100 500 200 550] /AP << /N 6 0 R >> >>",
+        &stream("", " "),
+        "<< /BBox [0 0 100 50] /Length 15 >>\nstream\n0 0 100 50 re f\nendstream",
+    ]);
+    assert_eq!(flatten(&mut doc, &[0], false, true).unwrap(), 1);
+    let doc = reopen(&doc);
+    let resources = doc.resolve(pdfcraft_model::pages(&doc)[0].dict.get(b"Resources").unwrap());
+    let xobjects = doc.resolve(resources.as_dict().unwrap().get(b"XObject").unwrap());
+    let drawn = doc.resolve(xobjects.as_dict().unwrap().get(b"PCFl0").unwrap());
+    assert_eq!(drawn.as_dict().unwrap().name(b"Subtype"), Some(&b"Form"[..]));
+}
+
 /// #1317: a cloudy square this builder cannot draw stays on the page. A solid square, a hidden
 /// cloudy square and a cloudy square that already has an appearance keep their previous results.
 #[test]

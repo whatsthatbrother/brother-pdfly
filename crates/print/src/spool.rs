@@ -445,12 +445,50 @@ pub fn submit(pdf: &[u8], job: &Job) -> Result<String, crate::PrintError> {
     #[cfg(windows)]
     let job = resolved.as_ref();
     let pdf = spooled_pdf(pdf, crate::font_names::RENAME_FOR_SPOOLER);
+    #[cfg(windows)]
+    if HELPER_READY.load(std::sync::atomic::Ordering::Relaxed) {
+        // The helper has its own provider: another job can ask a driver meanwhile.
+        drop(_provider);
+        return submit_apart(pdf.into_owned(), spooled(job), |_, _| {});
+    }
     craft_print::submit(&pdf, &spooled(job)).map_err(|e| crate::PrintError::Spool(e.to_string()))
+}
+
+/// Windows: whether this program answers as its own print helper ([`helper_main`]).
+#[cfg(windows)]
+static HELPER_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Windows: a program that prints calls this first in `main` and exits with the code it gets.
+/// Started again as the print helper, it sends the one job it was handed; started by the user, it
+/// gets `None`, and its jobs go through such a helper from then on. A printer driver runs inside
+/// the program that prints, so one that crashed took the app and every open document with it
+/// (upstream reports #3966, #4939, #5067, #5661); now it ends the helper, and the app says that the
+/// job wasn't printed. `None` elsewhere: CUPS prints in a process of its own.
+pub fn helper_main() -> Option<i32> {
+    #[cfg(windows)]
+    {
+        let code = craft_print::spool::helper_main();
+        HELPER_READY.store(code.is_none(), std::sync::atomic::Ordering::Relaxed);
+        code
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Sends a job through the print helper and waits for its answer.
+#[cfg(windows)]
+fn submit_apart(pdf: Vec<u8>, job: Job, progress: impl FnMut(usize, usize) + Send + 'static) -> Result<String, crate::PrintError> {
+    let spool = craft_print::spool::Spool::new(std::sync::Arc::new(craft_host::InlineJobs));
+    match spool.submit_tracked(pdf, job, progress).outcome.recv() {
+        Ok(Ok(receipt)) => Ok(receipt.message),
+        Ok(Err(failure)) => Err(crate::PrintError::Spool(failure.to_string())),
+        Err(_) => Err(crate::PrintError::Spool("the print job ended without an answer".into())),
+    }
 }
 
 /// [`submit`], told `(sent, sheets)` as each sheet reaches the spooler (Windows; CUPS takes the
 /// whole PDF at once and reports nothing).
-pub fn submit_with_progress(pdf: &[u8], job: &Job, progress: &mut dyn FnMut(usize, usize)) -> Result<String, crate::PrintError> {
+pub fn submit_with_progress(pdf: &[u8], job: &Job, mut progress: impl FnMut(usize, usize) + Send + 'static) -> Result<String, crate::PrintError> {
     if let Some(dll) = missing_print_dll() {
         return Err(unavailable(dll));
     }
@@ -461,7 +499,12 @@ pub fn submit_with_progress(pdf: &[u8], job: &Job, progress: &mut dyn FnMut(usiz
     #[cfg(windows)]
     let job = resolved.as_ref();
     let pdf = spooled_pdf(pdf, crate::font_names::RENAME_FOR_SPOOLER);
-    craft_print::submit_with_progress(&pdf, &spooled(job), progress).map_err(|e| crate::PrintError::Spool(e.to_string()))
+    #[cfg(windows)]
+    if HELPER_READY.load(std::sync::atomic::Ordering::Relaxed) {
+        drop(_provider);
+        return submit_apart(pdf.into_owned(), spooled(job), progress);
+    }
+    craft_print::submit_with_progress(&pdf, &spooled(job), &mut progress).map_err(|e| crate::PrintError::Spool(e.to_string()))
 }
 
 /// The PDF as the system spooler takes it: with `rename` (Windows), its embedded TrueType and

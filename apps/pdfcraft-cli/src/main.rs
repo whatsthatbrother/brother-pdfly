@@ -108,6 +108,10 @@ report a problem: https://github.com/whatsthatbrother/brother-pdfly/issues"
 );
 
 fn main() -> ExitCode {
+    // Windows: started again to send one print job (`spool::helper_main`).
+    if let Some(code) = pdfcraft_engine::print::spool::helper_main() {
+        std::process::exit(code);
+    }
     // Before anything uses aws-lc: an `OPENSSL_ia32cap` naming a CPU feature this processor lacks
     // would stop it, so the CLI runs again without it (#2916, `pdfcraft_platform::crypto_env`).
     if let Some(code) = pdfcraft_platform::crypto_env::run_without_cpu_override() {

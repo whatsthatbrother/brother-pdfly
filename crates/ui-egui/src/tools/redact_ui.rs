@@ -228,7 +228,7 @@ impl PdfCraftApp {
         let author = self.comment_prefs.author.clone();
         for (page, page_info) in doc.info.pages.iter().enumerate() {
             let request = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() };
-            let texts: Vec<_> = readers.iter_mut().filter_map(|r| r.render(request.clone()).text).collect();
+            let texts: Vec<_> = readers.iter_mut().filter_map(|r| r.render(request).text).collect();
             let readings: Vec<&pdfcraft_render::PageText> = texts.iter().map(|t| &**t).collect();
             let hits = pdfcraft_engine::redaction_matches(page_info, &readings, |text| {
                 let found = match d.mode {

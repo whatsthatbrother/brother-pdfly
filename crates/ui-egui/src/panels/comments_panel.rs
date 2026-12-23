@@ -248,6 +248,68 @@ fn now_seconds() -> i64 {
     crate::platform::wall_time().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok()).unwrap_or(0)
 }
 
+/// The edit that adds what was typed in "Add a comment" as a note on the current page.
+fn new_note(view: &DocView, info: &DocInfo, prefs: &CommentPrefs, text: &str) -> Option<Edit> {
+    let page = view.current().min(info.pages.len().saturating_sub(1));
+    let p = info.pages.get(page)?;
+    let at = p.view_to_user(p.width - NOTE_FROM_RIGHT, NOTE_FROM_TOP);
+    Some(Edit::AddAnnotation(pdfcraft_engine::NewAnnotation {
+        page,
+        shape: Shape::Note { at: [at[0] as f64, at[1] as f64], icon: NoteIcon::Comment },
+        style: prefs.style(CommentTool::Note),
+        contents: text.trim().to_string(),
+        author: prefs.author.clone(),
+    }))
+}
+
+/// Whether a comment, a reply or a changed comment is typed and not posted yet, in the panel or in
+/// the card on the page: work that closing the document would lose (upstream report #3918).
+pub(crate) fn has_draft(doc: &pdfcraft_engine::Document, view: &DocView, prefs: &CommentPrefs) -> bool {
+    let panel = &view.session.comments.panel;
+    crate::comments::composer_has_draft(view, &doc.info)
+        || !panel.reply.trim().is_empty()
+        || !panel.new_comment.trim().is_empty()
+        || panel.editing.is_some() && edited_message(doc, view, prefs).is_some()
+}
+
+/// The comment the panel's inline editor changes, and its new text; `None` when it is as it was.
+fn edited_message(doc: &pdfcraft_engine::Document, view: &DocView, prefs: &CommentPrefs) -> Option<Edit> {
+    let (thread, index, text) = view.session.comments.panel.editing.as_ref()?;
+    let key = threads(doc, prefs).1.key(*thread, *index)?;
+    let current = annotation_at(&doc.info, key).and_then(|a| a.contents.as_deref()).unwrap_or_default();
+    (current != text).then(|| Edit::SetAnnotationContents { page: key.0, index: key.1, text: text.clone() })
+}
+
+/// Posts what [`has_draft`] finds, for a save: the edits to apply, changed comments first because
+/// a new one can move the others. The boxes they were typed in are emptied.
+pub(crate) fn post_drafts(doc: &pdfcraft_engine::Document, view: &mut DocView, prefs: &CommentPrefs) -> Vec<Edit> {
+    let mut edits: Vec<Edit> = edited_message(doc, view, prefs).into_iter().collect();
+    if !edits.is_empty() {
+        view.session.comments.panel.editing = None;
+    }
+    let mut added = Vec::new();
+    if crate::comments::composer_has_draft(view, &doc.info)
+        && let Some(c) = &view.session.comments.composer
+    {
+        let changes = matches!(c.kind, crate::comments::ComposerKind::Edit(_));
+        let text = c.text.clone();
+        let edit = crate::comments::post_composer(view, &doc.info, prefs, text);
+        if changes { edits.extend(edit) } else { added.extend(edit) }
+    }
+    if !view.session.comments.panel.reply.trim().is_empty()
+        && let Some((page, index)) = view.session.comments.panel.selected.lead.and_then(|lead| threads(doc, prefs).1.key(lead, 0))
+    {
+        let text = std::mem::take(&mut view.session.comments.panel.reply);
+        edits.push(Edit::ReplyToAnnotation { page, index, text: text.trim().to_string(), author: prefs.author.clone() });
+    }
+    if !view.session.comments.panel.new_comment.trim().is_empty() {
+        let text = std::mem::take(&mut view.session.comments.panel.new_comment);
+        added.extend(new_note(view, &doc.info, prefs, &text));
+    }
+    edits.extend(added);
+    edits
+}
+
 /// Draw the panel. Returns an edit to apply (posting, replying, deleting…).
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -327,17 +389,7 @@ pub(crate) fn show(
     for e in output.edits {
         match e {
             CommentEdit::Add { text, .. } => {
-                let page = view.current().min(info.pages.len().saturating_sub(1));
-                if let Some(p) = info.pages.get(page) {
-                    let at = p.view_to_user(p.width - NOTE_FROM_RIGHT, NOTE_FROM_TOP);
-                    applied.push(Edit::AddAnnotation(pdfcraft_engine::NewAnnotation {
-                        page,
-                        shape: Shape::Note { at: [at[0] as f64, at[1] as f64], icon: NoteIcon::Comment },
-                        style: prefs.style(CommentTool::Note),
-                        contents: text.trim().to_string(),
-                        author: prefs.author.clone(),
-                    }));
-                }
+                applied.extend(new_note(view, info, prefs, &text));
             }
             CommentEdit::Reply { thread, text, .. } => {
                 if let Some((page, index)) = map.key(thread, 0) {

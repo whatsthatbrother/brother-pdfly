@@ -63,7 +63,13 @@ pub(crate) fn composer(ui: &mut egui::Ui, view: &mut DocView, info: &DocInfo, pr
         return None;
     }
     let text = output.posted?;
+    posted(view, info, prefs, text)
+}
+
+/// Takes the open composer card with its `text`: the edit that adds or changes its comment.
+pub(crate) fn posted(view: &mut DocView, info: &DocInfo, prefs: &CommentPrefs, text: String) -> Option<Edit> {
     let c = view.session.comments.composer.take()?;
+    let page = c.page;
     match c.kind {
         ComposerKind::Edit(index) => {
             info.annotations.iter().any(|a| a.page == page && a.index == index).then_some(Edit::SetAnnotationContents { page, index, text })
@@ -117,6 +123,16 @@ pub(crate) fn composer(ui: &mut egui::Ui, view: &mut DocView, info: &DocInfo, pr
             Some(new_comment(page, prefs, CommentTool::Caret, Shape::Caret { rect: [x - half, y - size, x + half, y] }, text))
         }
     }
+}
+
+/// Whether the composer card holds text its comment doesn't have yet.
+pub(crate) fn has_draft(view: &DocView, info: &DocInfo) -> bool {
+    view.session.comments.composer.as_ref().is_some_and(|c| match c.kind {
+        ComposerKind::Edit(index) => {
+            info.annotations.iter().any(|a| a.page == c.page && a.index == index && a.contents.as_deref().unwrap_or_default() != c.text)
+        }
+        _ => !c.text.trim().is_empty(),
+    })
 }
 
 /// Whether comment `index` on the composer's page is at least partly inside `viewport`, as drawn.

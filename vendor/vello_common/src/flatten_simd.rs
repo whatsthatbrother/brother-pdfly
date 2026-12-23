@@ -156,7 +156,8 @@ pub(crate) fn flatten<S: Simd>(
                 } else {
                     let q = QuadBez::new(p0, p1, p2);
                     let params = q.estimate_subdiv(SQRT_TOL);
-                    let n = ((0.5 / SQRT_TOL * params.val).ceil() as usize).max(1);
+                    // Brother Pdfly patch (5): see `MAX_LINES`.
+                    let n = ((0.5 / SQRT_TOL * params.val).ceil() as usize).clamp(1, MAX_LINES);
                     let step = 1.0 / (n as f64);
                     for i in 1..n {
                         let u = (i as f64) * step;
@@ -583,6 +584,12 @@ fn output_lines_simd<S: Simd>(
     }
 }
 
+/// Brother Pdfly patch (5): the most lines one curve is flattened into. Their number grows with the
+/// square root of the curve's size, so a curve 10^18 pixels wide asked for tens of gigabytes, and a
+/// failed allocation ends the process (upstream report #7381). A curve as large as any canvas
+/// (65,535 pixels) takes a few hundred.
+const MAX_LINES: usize = 1 << 16;
+
 #[inline(always)]
 fn flatten_cubic_simd<S: Simd>(simd: S, c: CubicBez, ctx: &mut FlattenCtx) -> usize {
     let n_quads = estimate_num_quads(c, TOL as f32);
@@ -591,7 +598,8 @@ fn flatten_cubic_simd<S: Simd>(simd: S, c: CubicBez, ctx: &mut FlattenCtx) -> us
     let sqrt_tol = tol.sqrt();
     estimate_subdiv_simd(simd, sqrt_tol, ctx);
     let sum: f32 = ctx.val[..n_quads].iter().sum();
-    let n = ((0.5 * sum / sqrt_tol).ceil() as usize).max(1);
+    // Brother Pdfly patch (5): see `MAX_LINES`.
+    let n = ((0.5 * sum / sqrt_tol).ceil() as usize).clamp(1, MAX_LINES);
     let target_len = n + 4;
     if target_len > ctx.flattened_cubics.len() {
         ctx.flattened_cubics.resize(target_len, Point32::default());

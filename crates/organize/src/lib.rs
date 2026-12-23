@@ -683,7 +683,59 @@ pub fn duplicate_pages(doc: &mut Document, indices: &[usize], at: Option<usize>)
     order.sort_unstable();
     order.dedup();
     let src = doc.clone();
-    import_pages(doc, &src, &order, at.unwrap_or(last + 1)).map(|_| ())
+    let copies = import_pages(doc, &src, &order, at.unwrap_or(last + 1))?;
+    let pages = walk(&src)?;
+    for (index, copy) in order.iter().zip(copies) {
+        if let Some((original, _)) = pages.get(*index) {
+            keep_links(doc, *original, copy)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives the links of the page `copy` back the places in this document that those of `original`
+/// lead to. An import drops a link to a page it doesn't bring, but here that page is in the
+/// document already (upstream report #7276).
+fn keep_links(doc: &mut Document, original: ObjRef, copy: ObjRef) -> Result<(), OrganizeError> {
+    let annots = |doc: &Document, page: ObjRef| -> Vec<Object> {
+        let list = doc.get(page).as_dict().and_then(|d| d.get(b"Annots").map(|a| doc.resolve(a)));
+        list.and_then(|a| a.as_array().cloned()).unwrap_or_default()
+    };
+    let link = |doc: &Document, annot: &Object| doc.resolve(annot).as_dict().filter(|d| d.name(b"Subtype") == Some(b"Link")).cloned();
+    let mut from: Vec<Dict> = annots(doc, original).iter().filter_map(|a| link(doc, a)).collect();
+    if from.is_empty() {
+        return Ok(());
+    }
+    let mut list = annots(doc, copy);
+    let mut inline = false;
+    for entry in &mut list {
+        let Some(mut dict) = link(doc, entry) else { continue };
+        // The copy has the original's links in their order, but one that couldn't be read may be missing.
+        let rect = |d: &Dict| d.get(b"Rect").map(|r| doc.resolve(r));
+        let Some(at) = from.iter().position(|d| rect(d) == rect(&dict)) else { continue };
+        let source = from.remove(at);
+        if dict.contains(b"Dest") || dict.contains(b"A") {
+            continue;
+        }
+        let goes = |action: &Object| doc.resolve(action).as_dict().is_some_and(|a| a.name(b"S") == Some(b"GoTo") && !a.contains(b"Next"));
+        let (key, target) = match (source.get(b"Dest"), source.get(b"A").filter(|a| goes(a))) {
+            (Some(dest), _) => (b"Dest".to_vec(), dest.clone()),
+            (None, Some(action)) => (b"A".to_vec(), action.clone()),
+            (None, None) => continue,
+        };
+        dict.set(key, target);
+        match entry.as_ref() {
+            Some(r) => doc.set_existing(r, Object::Dict(dict))?,
+            None => {
+                *entry = Object::Dict(dict);
+                inline = true;
+            }
+        }
+    }
+    if inline {
+        doc.update_dict(copy, |d| d.set(b"Annots".to_vec(), Object::Array(list)))?;
+    }
+    Ok(())
 }
 
 /// Replace Pages: the content of `targets` (in order) is replaced by that of `src_pages` of

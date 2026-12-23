@@ -1749,6 +1749,7 @@ impl PdfCraftApp {
                 || v.session.content.draft.is_some()
                 || v.session.line_editor.as_ref().is_some_and(|ed| ed.has_changes())
                 || v.session.fill_text.as_ref().is_some_and(|t| !t.text.trim().is_empty())
+                || self.session.get(id).is_some_and(|doc| crate::panels::comments_panel::has_draft(doc, v, &self.comment_prefs))
         });
         if self.active != Some(i) {
             if !typing {
@@ -1756,7 +1757,30 @@ impl PdfCraftApp {
             }
             self.active = Some(i);
         }
-        self.commit_form_typing(ctx) && self.commit_open_fill_text(ctx, i, id) && self.commit_open_text_edits(ctx, i, id)
+        self.commit_form_typing(ctx)
+            && self.commit_open_fill_text(ctx, i, id)
+            && self.commit_open_text_edits(ctx, i, id)
+            && self.commit_comment_drafts(ctx, i, id)
+    }
+
+    /// Posts the comments typed in tab `i` and not posted yet (#3918). `false` when the document
+    /// refuses one: the boxes then keep what was typed.
+    fn commit_comment_drafts(&mut self, ctx: &egui::Context, i: usize, id: pdfcraft_engine::DocId) -> bool {
+        let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i)) else { return true };
+        if !crate::panels::comments_panel::has_draft(doc, view, &self.comment_prefs) {
+            return true;
+        }
+        let typed = (view.session.comments.composer.clone(), view.session.comments.panel.clone(), view.session.comments.replace.clone());
+        let edits = crate::panels::comments_panel::post_drafts(doc, view, &self.comment_prefs);
+        let posted = match <[Edit; 1]>::try_from(edits) {
+            Ok([edit]) => self.apply_edit(ctx, edit),
+            Err(edits) if edits.is_empty() => true,
+            Err(edits) => self.apply_edit(ctx, Edit::Batch { label: "Add comments".into(), edits }),
+        };
+        if !posted && let Some(view) = self.views.get_mut(i) {
+            (view.session.comments.composer, view.session.comments.panel, view.session.comments.replace) = typed;
+        }
+        posted
     }
 
     /// The Edit a PDF ▸ Text boxes (new text, and a paragraph open for editing) commit on
@@ -1865,6 +1889,7 @@ impl PdfCraftApp {
             || v.session.fill_text.as_ref().is_some_and(|t| !t.text.trim().is_empty())
             || new_text_typed(v)
             || v.session.line_editor.as_ref().map_or_else(|| false, |ed| ed.has_unsaved_text())
+            || crate::panels::comments_panel::has_draft(doc, v, &self.comment_prefs)
     }
 }
 

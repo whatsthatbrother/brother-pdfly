@@ -41,6 +41,12 @@ jobs:
             Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$file" -OutFile "build/$file"
             Write-Output "downloaded $file, $((Get-Item "build/$file").Length) bytes"
           }
+      - name: Print a page
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
+          pwsh -NoProfile -File packaging/windows/check-printing.ps1 -Portable $zip.FullName
       - name: Install, start and remove
         timeout-minutes: 8
         shell: pwsh

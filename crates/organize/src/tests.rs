@@ -3302,6 +3302,32 @@ fn duplicate_pages_inserts_copies_after_the_last() {
     assert_eq!(labels(&doc), ["Page 1", "Page 2", "Page 1", "Page 2", "Page 3"]);
 }
 
+/// A duplicated page's links go where the original's do: their targets are in this document (#7276).
+#[test]
+fn a_duplicated_page_keeps_its_links_to_other_pages() {
+    let mut doc = doc_c();
+    let second = pages(&doc).unwrap()[1].obj;
+    let first = pages(&doc).unwrap()[0].obj;
+    let explicit = "<< /Type /Annot /Subtype /Link /Rect [20 0 30 10] >>";
+    let mut link = open(build(&[explicit.into()], "/Root 1 0 R")).get(ObjRef::new(1, 0)).as_dict().cloned().unwrap();
+    link.set(b"Dest".to_vec(), Object::Array(vec![Object::Ref(second), Object::name("Fit")]));
+    let link = doc.add(Object::Dict(link));
+    doc.update_dict(first, |d| {
+        let mut annots = d.get(b"Annots").and_then(Object::as_array).cloned().unwrap();
+        annots.push(Object::Ref(link));
+        d.set(b"Annots".to_vec(), Object::Array(annots));
+    })
+    .unwrap();
+    let dests = |doc: &Document, page: usize| -> Vec<Option<Object>> {
+        let page = doc.get(pages(doc).unwrap()[page].obj).as_dict().cloned().unwrap();
+        let annots = doc.resolve(page.get(b"Annots").unwrap()).as_array().cloned().unwrap();
+        annots.iter().map(|a| doc.resolve(a).as_dict().and_then(|d| d.get(b"Dest").cloned())).collect()
+    };
+    duplicate_pages(&mut doc, &[0], None).unwrap();
+    assert_eq!(dests(&doc, 0).len(), 2);
+    assert_eq!(dests(&doc, 1), dests(&doc, 0));
+}
+
 #[test]
 fn duplicate_pages_at_inserts_the_copies_there() {
     let mut doc = open(fixture());
