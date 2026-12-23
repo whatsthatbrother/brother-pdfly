@@ -59,6 +59,8 @@ struct Pruner<'a> {
     /// Owners of resources that content not read whole drew against, whose every form was read
     /// as drawn ([`Pruner::unread`]): once is enough.
     partly_read: HashSet<Owner>,
+    /// Owners whose patterns and graphics states were read ([`Pruner::paint_resources`]).
+    paints_read: HashSet<Owner>,
 }
 
 impl Pruner<'_> {
@@ -147,25 +149,81 @@ impl Pruner<'_> {
             if self.glyph_budget_exhausted {
                 return;
             }
-            let font_ref = font.as_ref();
-            let resolved = self.doc.resolve(font);
-            let Some(font) = resolved.as_dict().filter(|f| f.name(b"Subtype") == Some(b"Type3")) else { continue };
-            if let Some(glyph_resources) = font.get(b"Resources") {
-                if let Some(r) = font_ref
-                    && !self.glyph_fonts.insert(r)
-                {
-                    continue;
+            self.protect_type3_font(font, resources, owner);
+        }
+    }
+
+    /// Keep what the glyphs of `font` can draw when it is a Type 3 font used with `resources`.
+    fn protect_type3_font(&mut self, font: &Object, resources: &Dict, owner: Owner) {
+        let font_ref = font.as_ref();
+        let resolved = self.doc.resolve(font);
+        let Some(font) = resolved.as_dict().filter(|f| self.is_subtype(f, b"Type3")) else { return };
+        if let Some(glyph_resources) = font.get(b"Resources") {
+            if font_ref.is_some_and(|r| !self.glyph_fonts.insert(r)) {
+                return;
+            }
+            self.protect_glyph_object(glyph_resources);
+        } else {
+            self.distrust(resources, owner);
+            // This root dictionary is already owned by the content caller. Only its
+            // referenced descendants can share additional owners elsewhere in the file.
+            for (_, value) in resources.iter() {
+                self.protect_glyph_object(value);
+                if self.glyph_budget_exhausted {
+                    return;
                 }
-                self.protect_glyph_object(glyph_resources);
-            } else {
-                self.distrust(resources, owner);
-                // This root dictionary is already owned by the content caller. Only its
-                // referenced descendants can share additional owners elsewhere in the file.
-                for (_, value) in resources.iter() {
-                    self.protect_glyph_object(value);
-                    if self.glyph_budget_exhausted {
-                        return;
-                    }
+            }
+        }
+    }
+
+    /// Whether `/Subtype` is `name`, written there or given by reference, as the renderer reads it.
+    fn is_subtype(&self, dict: &Dict, name: &[u8]) -> bool {
+        dict.get(b"Subtype").is_some_and(|s| self.doc.resolve(s).as_name() == Some(name))
+    }
+
+    /// Read what the tiling patterns and graphics states of `resources` draw, as if every one were
+    /// used: a pattern cell, a soft mask's group and a Type 3 font can draw through resources a
+    /// page shares.
+    fn paint_resources(&mut self, resources: &Dict, owner: Owner, depth: u8) {
+        if !self.paints_read.insert(owner) {
+            return;
+        }
+        let entries = |key: &[u8]| -> Vec<Object> {
+            let list = resources.get(key).map(|o| self.doc.resolve(o));
+            list.as_ref().and_then(|o| o.as_dict()).map(|d| d.iter().map(|(_, v)| v.clone()).collect()).unwrap_or_default()
+        };
+        let (patterns, states) = (entries(b"Pattern"), entries(b"ExtGState"));
+        for r in patterns.iter().filter_map(Object::as_ref) {
+            self.paint(r, resources, owner, depth);
+        }
+        for state in states {
+            let state = self.doc.resolve(&state);
+            let Some(state) = state.as_dict() else { continue };
+            let mask = state.get(b"SMask").map(|m| self.doc.resolve(m));
+            if let Some(group) = mask.as_ref().and_then(|m| m.as_dict()).and_then(|m| m.get(b"G")).and_then(Object::as_ref) {
+                self.paint(group, resources, owner, depth);
+            }
+            let font = state.get(b"Font").map(|f| self.doc.resolve(f));
+            if let Some(font) = font.as_ref().and_then(|f| f.as_array()).and_then(|f| f.first()) {
+                self.protect_type3_font(font, resources, owner);
+            }
+        }
+    }
+
+    /// Read what every appearance of a page's annotations draws, the ones not showing now too.
+    fn appearances(&mut self, page: &Dict) {
+        let Some(annots) = page.get(b"Annots").map(|a| self.doc.resolve(a)) else { return };
+        for annot in annots.as_array().into_iter().flatten() {
+            let annot = self.doc.resolve(annot);
+            let Some(ap) = annot.as_dict().and_then(|a| a.get(b"AP")).map(|a| self.doc.resolve(a)) else { continue };
+            for (_, look) in ap.as_dict().into_iter().flat_map(|d| d.iter()) {
+                let resolved = self.doc.resolve(look);
+                let streams: Vec<ObjRef> = match &*resolved {
+                    Object::Dict(states) => states.iter().filter_map(|(_, v)| v.as_ref()).collect(),
+                    _ => look.as_ref().into_iter().collect(),
+                };
+                for r in streams {
+                    self.paint(r, &Dict::new(), Owner::Resources(r), 0);
                 }
             }
         }
@@ -187,6 +245,7 @@ impl Pruner<'_> {
     /// Record every XObject name `data` draws with `Do`, descending into form XObjects.
     fn content(&mut self, data: &[u8], resources: &Dict, owner: Owner, depth: u8) {
         self.protect_type3_resources(resources, owner);
+        self.paint_resources(resources, owner, depth);
         let Some((xobjects, key)) = self.xobjects(resources, owner) else {
             return;
         };
@@ -210,6 +269,7 @@ impl Pruner<'_> {
     /// resources are shared keeps what it draws from them too.
     fn unread(&mut self, resources: &Dict, owner: Owner, depth: u8) {
         self.protect_type3_resources(resources, owner);
+        self.paint_resources(resources, owner, depth);
         let Some((xobjects, key)) = self.xobjects(resources, owner) else { return };
         self.unsure.insert(key);
         if depth > MAX_FORM_DEPTH {
@@ -229,10 +289,18 @@ impl Pruner<'_> {
     fn form(&mut self, xobjects: &Dict, name: &[u8], resources: &Dict, owner: Owner, depth: u8) {
         let Some(r) = xobjects.get(name).and_then(Object::as_ref) else { return };
         let Object::Stream(s) = &*self.doc.get(r) else { return };
-        // A `/Subtype` given by reference reads as no form here, as wherever the workspace tells
-        // forms from images (redaction, edit and Optimize among them): resolving it is a change
-        // across all of them.
-        if s.dict.name(b"Subtype") != Some(b"Form") {
+        if self.is_subtype(&s.dict, b"Form") {
+            self.paint(r, resources, owner, depth);
+        }
+    }
+
+    /// Record what the content stream `r` draws: a form, a pattern cell, a soft mask's group or an
+    /// annotation's appearance, used where `resources` are current.
+    fn paint(&mut self, r: ObjRef, resources: &Dict, owner: Owner, depth: u8) {
+        let object = self.doc.get(r);
+        let Object::Stream(s) = &*object else { return };
+        if depth > MAX_FORM_DEPTH {
+            self.too_deep = true;
             return;
         }
         let (inner, inner_owner) = match s.dict.get(b"Resources") {
@@ -354,8 +422,12 @@ pub(crate) fn prune_unused_xobjects(doc: &mut Document) -> Result<usize, Organiz
         glyph_fonts: HashSet::new(),
         forms_seen: HashSet::new(),
         partly_read: HashSet::new(),
+        paints_read: HashSet::new(),
     };
     for (page, attrs) in &pages {
+        if let Some(pd) = pruner.doc.get(*page).as_dict() {
+            pruner.appearances(pd);
+        }
         let Some(res) = attrs.get(b"Resources") else { continue };
         let Some((res_dict, owner)) = resolve_resources(pruner.doc, res, *page) else { continue };
         let Some(pd) = pruner.doc.get(*page).as_dict().cloned() else { continue };

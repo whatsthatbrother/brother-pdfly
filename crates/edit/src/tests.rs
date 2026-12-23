@@ -9618,7 +9618,8 @@ fn hebrew_letters_the_page_font_lacks_use_the_hebrew_face() {
 }
 
 /// #2013: the dialog asks `first_undrawable` before offering OK, so it must refuse exactly what
-/// applying refuses: a Cyrillic footer was previewed (in the interface font) and then failed.
+/// applying refuses: a footer was previewed (in the interface font) and then failed. Letters the
+/// bundled Inter face has are drawn (#5174).
 #[test]
 fn header_and_watermark_drawability_matches_what_applying_refuses() {
     let footer = |t: &str| HeaderFooter {
@@ -9626,12 +9627,15 @@ fn header_and_watermark_drawability_matches_what_applying_refuses() {
         ..HeaderFooter::default()
     };
     for (text, refused) in [
-        ("Страница <<1>> из 1 / Page <<1>> of 1", Some('С')),
+        ("第 <<1>> 页 / Page <<1>> of 1", Some('第')),
+        ("Страница <<1>> из 1 / Page <<1>> of 1", None),
+        ("Ćiro Đurđić <<1>>", None),
         ("TEST-001 <<Page 1 of n>>", None),
         ("Café — 5€ ™ <<Bates Number#6#1#ACME-#>>", None),
         ("Left\r\nRight", None),
         ("A\rB", Some('\r')),
-        ("line one\nΕλληνικά", Some('Ε')),
+        ("line one\nΕλληνικά", None),
+        ("line one\nΕλληνικά 中", Some('中')),
     ] {
         let hf = footer(text);
         assert_eq!(hf.first_undrawable(), refused, "{text:?}");
@@ -9639,7 +9643,10 @@ fn header_and_watermark_drawability_matches_what_applying_refuses() {
         let applied = add_header_footer(&mut doc, &[0], &hf, false, &cx());
         match refused {
             Some(c) => assert_eq!(applied.unwrap_err().to_string(), undrawable_message(c), "{text:?}"),
-            None => applied.unwrap(),
+            None => {
+                applied.unwrap();
+                assert!(!streams(&doc, 0).concat().contains('?'), "{text:?}");
+            }
         }
         let wm = Watermark { text: text.into(), ..Watermark::default() };
         assert_eq!(wm.first_undrawable(), refused, "{text:?}");
@@ -9707,10 +9714,10 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let err = add_content(&mut doc, 0, &Content::Text(text)).unwrap_err().to_string();
     assert!(err.contains("\"日\" (U+65E5)"), "{err}");
     let hf = HeaderFooter {
-        text: ["Ελληνικά".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
+        text: ["页眉".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
         ..HeaderFooter::default()
     };
-    assert!(add_header_footer(&mut doc, &[0, 1], &hf, true, &cx()).unwrap_err().to_string().contains("U+0395"));
+    assert!(add_header_footer(&mut doc, &[0, 1], &hf, true, &cx()).unwrap_err().to_string().contains("U+9875"));
     let wm = Watermark { text: "机密".into(), ..Watermark::default() };
     assert!(add_watermark(&mut doc, &[0], &wm, true).unwrap_err().to_string().contains("U+673A"));
     let after: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();

@@ -41,6 +41,9 @@
   <SetProperty Id="INSTALLFOLDER" Action="CraftRestoreMachineFolder" Value="[CRAFT_MACHINE_DIR]" Before="CraftRestoreUserFolder" Sequence="both" Condition="NOT INSTALLFOLDER AND ALLUSERS = 1 AND CRAFT_MACHINE_DIR" />
   <Launch Condition="Installed OR ALLUSERS &lt;&gt; 1 OR NOT CRAFT_USER_DIR" Message="This app is already installed for your account. Choose Only for me to update it, or uninstall that copy before changing who it is installed for." />
   <Launch Condition="Installed OR ALLUSERS = 1 OR NOT CRAFT_MACHINE_DIR" Message="This app is already installed for everyone. Choose Everyone to update it, or pass ALLUSERS=1 to msiexec. Uninstall that copy before changing who it is installed for." />
+  <!-- A management tool (Intune, an RMM agent) runs msiexec as the system account: a copy for that account's
+       profile would be reported as installed and reach nobody (upstream report #5879). -->
+  <Launch Condition="Installed OR ALLUSERS = 1 OR UserSID &lt;&gt; &quot;S-1-5-18&quot;" Message="The system account can only install this app for everyone. Pass ALLUSERS=1 to msiexec." />
   <UI>
     <TextStyle Id="CraftScopeText" FaceName="Segoe UI" Size="9" />
     <TextStyle Id="CraftScopeTitle" FaceName="Segoe UI" Size="12" Bold="yes" />

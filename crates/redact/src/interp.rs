@@ -28,6 +28,7 @@ use pdfcraft_fonts::pdf::Metrics;
 
 mod layers;
 mod masks;
+mod paths;
 mod prune;
 
 use layers::strip_hidden_layers;
@@ -652,6 +653,8 @@ struct Walk {
     /// The current path: its operators, its bounding box in user space, and whether it clips.
     path: Vec<Op>,
     path_box: Option<[f64; 4]>,
+    /// The box of each operator of `path` in user space.
+    path_boxes: Vec<Option<[f64; 4]>>,
     clip: bool,
     /// Line-state operators (`w`, `M`, `j`, `J`, `d`, `gs`) met while a path is open: they apply to
     /// the stroke that ends it, so the path stays whole for the hit test, and they are written
@@ -671,6 +674,23 @@ struct Walk {
 }
 
 impl Walk {
+    /// What stays of a path under a mark, as painting operators of their own: its parts
+    /// ([`paths::parts`]) that the marks don't reach. Empty when the path can't be taken apart.
+    fn parts_outside(&self, scope: &Scope<'_>, body: &[Op], boxes: &[Option<[f64; 4]>], paint: &Op) -> Vec<Op> {
+        let o = paint.op.as_slice();
+        let strokes = matches!(o, b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*");
+        let mut kept = Vec::new();
+        let painted = |range: std::ops::Range<usize>, b| if strokes { self.stroke_box(b, body.get(range).unwrap_or_default()) } else { b };
+        for part in paths::parts(body, boxes, o, painted) {
+            if scope.hits(part.reach) {
+                continue;
+            }
+            kept.extend(part.ranges.iter().filter_map(|r| body.get(r.clone())).flatten().cloned());
+            kept.push(if part.last { paint.clone() } else { Op::new(paths::left_open(o), vec![]) });
+        }
+        kept
+    }
+
     fn new(doc: &Document, resources: &Dict, gs: Gs) -> Self {
         Self {
             gs,
@@ -686,6 +706,7 @@ impl Walk {
             fallback: Rc::new(Metrics::fallback()),
             path: Vec::new(),
             path_box: None,
+            path_boxes: Vec::new(),
             clip: false,
             pending: Vec::new(),
             clipped: HashSet::new(),
@@ -726,7 +747,7 @@ impl Walk {
             // A path not ended by a painting operator: pass it through, unless it lies under a
             // mark, whose paint after it would then draw what the mark covers.
             if let Some(b) = self.path_box {
-                let b = self.stroke_box(b);
+                let b = self.stroke_box(b, &self.path);
                 if scope.hits(b) {
                     if scope.mode == Mode::Apply {
                         self.out.error.get_or_insert_with(|| {
@@ -740,6 +761,7 @@ impl Walk {
             piece.ops.append(&mut self.path);
             piece.ops.append(&mut self.pending);
             self.path_box = None;
+            self.path_boxes.clear();
             self.clip = false;
         }
         let kept = match o {
@@ -836,13 +858,9 @@ impl Walk {
             b"v" | b"y" => op.nums::<4>().map(|[x1, y1, x2, y2]| vec![(x1, y1), (x2, y2)]).unwrap_or_default(),
             _ => Vec::new(),
         };
-        for (x, y) in pts {
-            let (u, v) = self.gs.ctm.apply(x, y);
-            self.path_box = Some(match self.path_box {
-                None => [u, v, u, v],
-                Some(b) => [b[0].min(u), b[1].min(v), b[2].max(u), b[3].max(v)],
-            });
-        }
+        let own = pts.iter().map(|&(x, y)| self.gs.ctm.apply(x, y)).map(|(u, v)| [u, v, u, v]).reduce(paths::union);
+        self.path_box = [self.path_box, own].into_iter().flatten().reduce(paths::union);
+        self.path_boxes.push(own);
         self.clip |= matches!(o, b"W" | b"W*");
         self.path.push(op);
     }
@@ -855,11 +873,11 @@ impl Walk {
     /// √2 for a projecting square cap (its outer corner). Caps and joins never reach further, so
     /// a hit test on it is conservative, and a horizontal or vertical line no longer has a
     /// zero-area box.
-    fn stroke_box(&self, b: [f64; 4]) -> [f64; 4] {
+    fn stroke_box(&self, b: [f64; 4], path: &[Op]) -> [f64; 4] {
         let m = self.gs.ctm.0;
         let scale = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2] + m[3] * m[3]).sqrt();
-        let joins = self.path.iter().filter(|op| matches!(op.op.as_slice(), b"l" | b"c" | b"v" | b"y" | b"h" | b"re")).count() >= 2
-            || self.path.iter().any(|op| op.op.as_slice() == b"re");
+        let joins = path.iter().filter(|op| matches!(op.op.as_slice(), b"l" | b"c" | b"v" | b"y" | b"h" | b"re")).count() >= 2
+            || path.iter().any(|op| op.op.as_slice() == b"re");
         let miter = if joins && self.gs.line_join == 0 { self.gs.miter_limit.max(1.0) } else { 1.0 };
         let reach = if self.gs.line_cap == 2 { miter.max(std::f64::consts::SQRT_2) } else { miter };
         let pad = (self.gs.line_width.max(1.0) / 2.0 * scale).max(0.5) * reach;
@@ -872,8 +890,9 @@ impl Walk {
         // A `W`/`W*` makes the path as constructed the clip; the stroke expansion only describes
         // what the painting itself covers.
         let path_box = self.path_box.take();
-        let bbox = path_box.map(|b| if strokes { self.stroke_box(b) } else { b });
+        let bbox = path_box.map(|b| if strokes { self.stroke_box(b, &self.path) } else { b });
         let body = std::mem::take(&mut self.path);
+        let boxes = std::mem::take(&mut self.path_boxes);
         let clips = std::mem::replace(&mut self.clip, false);
         let pending = std::mem::take(&mut self.pending);
         let hit = scope.mode == Mode::Apply && op.op.as_slice() != b"n" && bbox.is_some_and(|b| scope.hits(b));
@@ -902,6 +921,15 @@ impl Walk {
             }
         } else {
             piece.ops.extend(pending);
+            // A table's lines or a page of outlined letters can be one path. The parts that lie
+            // wholly outside the marks are painted on their own; a part under a mark goes whole.
+            let kept = if clips { Vec::new() } else { self.parts_outside(scope, &body, &boxes, &op) };
+            if !kept.is_empty() {
+                let o = op.op.as_slice();
+                let fills = !matches!(o, b"S" | b"s");
+                uses_patterns(&mut self.out, &self.gs, fills, strokes);
+            }
+            piece.ops.extend(kept);
         }
         // Partial vector redaction must not retain underlying drawing commands
         // behind clipping (F-008). Refuse partial clip retention and remove the path.

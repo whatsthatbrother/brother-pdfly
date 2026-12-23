@@ -1487,6 +1487,47 @@ fn partially_covered_vector_paths_do_not_leak_drawing_commands() {
     assert!(c.contains("300 300 m\n350 350 l\nS"), "unaffected vector path must be kept: {c}");
 }
 
+/// A table's lines, or a page of outlined letters, can be drawn as one path. A mark takes the
+/// parts it touches, whole, and leaves the others (#7300); what can't be told apart still goes.
+#[test]
+fn a_mark_on_one_part_of_a_path_leaves_the_parts_it_does_not_touch() {
+    let marked = |path: &str| {
+        let mut doc = one_page(path.as_bytes(), "", vec![]);
+        mark(&mut doc, 0, &[[40.0, 95.0, 60.0, 105.0]], "");
+        assert_eq!(apply(&mut doc, None).unwrap().paths_removed, 1, "{path}");
+        content(&doc, 0)
+    };
+    // The rules of a table, stroked, and the same as thin rectangles. The upright one is met too.
+    let c = marked("10 100 m 200 100 l 10 150 m 200 150 l 10 10 m 10 200 l 50 10 m 50 200 l S");
+    assert!(c.contains("10 150 m") && c.contains("10 10 m"), "{c}");
+    assert!(!c.contains("10 100 m") && !c.contains("50 10 m"), "{c}");
+    let c = marked("10 100 190 1 re 10 150 190 1 re 10 10 1 190 re f");
+    assert!(c.contains("10 150 190 1 re") && c.contains("10 10 1 190 re"), "{c}");
+    assert!(!c.contains("10 100 190 1 re"), "{c}");
+    // A letter with a hole under the mark goes with its hole; the letter beside it stays with its own.
+    let ring = |x: i32| format!("{x} 80 m {} 80 l {} 120 l {x} 120 l h {} 85 m {} 90 l {} 90 l h ", x + 30, x + 30, x + 5, x + 5, x + 10);
+    let c = marked(&format!("{}{}f", ring(30), ring(100)));
+    assert!(!c.contains("30 80 m") && !c.contains("35 85 m"), "{c}");
+    assert!(c.contains("100 80 m") && c.contains("105 85 m"), "{c}");
+    // Rectangles that cut each other out, a clip, and a subpath going on from a rectangle.
+    for whole in
+        ["10 100 190 1 re 10 90 5 90 re f*", "10 100 190 1 re 10 110 5 -90 re f", "30 80 30 30 re 100 80 9 9 re W f", "30 80 30 30 re 100 80 l S"]
+    {
+        let c = marked(whole);
+        assert!(!c.contains("10 90 5") && !c.contains("10 110 5") && !c.contains("100 80"), "{whole}: {c}");
+    }
+}
+
+/// The last subpath is the only one `s` closes, whichever parts stay.
+#[test]
+fn a_part_that_stays_is_closed_only_when_it_was() {
+    let mut doc = one_page(b"10 10 m 20 10 l 20 20 l 40 95 m 60 105 l 100 10 m 120 10 l 120 20 l s", "", vec![]);
+    mark(&mut doc, 0, &[[40.0, 95.0, 60.0, 105.0]], "");
+    apply(&mut doc, None).unwrap();
+    let c = content(&doc, 0);
+    assert!(c.contains("20 20 l\nS") && c.contains("120 20 l\ns") && !c.contains("40 95 m"), "{c}");
+}
+
 #[test]
 fn a_covered_clip_and_paint_path_leaves_an_empty_clip_not_its_outline() {
     // The outline of a fully covered path that clips and paints is confidential geometry: only

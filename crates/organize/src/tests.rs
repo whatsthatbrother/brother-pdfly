@@ -4033,6 +4033,58 @@ fn extract_still_prunes_page_xobjects_when_type3_resources_are_separate() {
     assert!(xobjects.as_dict().unwrap().contains(b"ImB"), "the separate glyph resource survives the full rewrite");
 }
 
+/// Whether a form is one can be said by reference, and the renderer reads it there (#5031).
+#[test]
+fn extract_follows_a_subtype_given_by_reference() {
+    let mut src = doc_type3_shared_xobjects("5 0 R");
+    let kind = src.add(Object::name("Type3"));
+    src.update_dict(ObjRef::new(7, 0), |font| font.set(b"Subtype".to_vec(), Object::Ref(kind))).unwrap();
+    let part = full_roundtrip(&extract_pages(&src, &[0]).unwrap());
+    assert!(xobject_names(&part, 0).contains(&b"ImB".to_vec()), "a glyph draws it");
+
+    let whole = |data: &[u8]| pdfcraft_cos::Stream::from_raw(pdfcraft_cos::Dict::new(), data.to_vec());
+    let mut src = doc_shared_form_resources(whole(b"/Fm Do"), whole(b"/Nested Do"), whole(b"/ImA Do"));
+    let kind = src.add(Object::name("Form"));
+    for form in [7, 11] {
+        src.update_dict(ObjRef::new(form, 0), |form| form.set(b"Subtype".to_vec(), Object::Ref(kind))).unwrap();
+    }
+    let part = full_roundtrip(&extract_pages(&src, &[0, 1]).unwrap());
+    assert!(xobject_names(&part, 1).contains(&b"ImA".to_vec()), "a form in a form draws it");
+}
+
+/// Annotation appearances, pattern cells and soft masks draw through resources the page shares;
+/// what none of them draws still goes (#5011).
+#[test]
+fn extract_keeps_what_appearances_patterns_and_masks_draw() {
+    let form = |more: &str| {
+        let data = "/ImB Do";
+        format!("<< {more} /BBox [0 0 1 1] /Resources 5 0 R /Length {} >>\nstream\n{data}\nendstream", data.len())
+    };
+    let xobject = "/Type /XObject /Subtype /Form";
+    let cases = [
+        ("/Annots [<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /AP << /N 9 0 R >> >>]", "", form(xobject)),
+        ("/Annots [<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /AP << /D << /On 9 0 R >> >> >>]", "", form(xobject)),
+        ("", "/Pattern << /P 9 0 R >>", form("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /XStep 1 /YStep 1")),
+        ("", "/ExtGState << /G << /SMask << /S /Luminosity /G 9 0 R >> >> >>", form(&format!("{xobject} /Group << /S /Transparency >>"))),
+    ];
+    for (page, resources, drawn) in cases {
+        let objects: Vec<String> = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>".into(),
+            format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources 5 0 R {page} >>"),
+            raw("q 30 0 0 30 10 10 cm /ImA Do Q"),
+            format!("<< /XObject << /ImA 6 0 R /ImB 7 0 R /Unused 8 0 R >> {resources} >>"),
+            image(1, 1, 1),
+            image(1, 1, 1),
+            image(1, 1, 2000),
+            drawn,
+        ];
+        let src = open(build(&objects, "/Root 1 0 R"));
+        let part = full_roundtrip(&extract_pages(&src, &[0]).unwrap());
+        assert_eq!(xobject_names(&part, 0), [b"ImA".to_vec(), b"ImB".to_vec()], "{page}{resources}");
+    }
+}
+
 fn doc_type3_glyph_form_with_shared_resources(cycle: bool) -> Document {
     let mut doc = doc_type3_shared_xobjects("<< >>");
     let mut resources = pdfcraft_cos::Dict::new();

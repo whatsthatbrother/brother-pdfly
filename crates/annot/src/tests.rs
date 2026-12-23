@@ -3123,6 +3123,30 @@ fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     assert_eq!(text(&list(&doc, 0)[t], b"Contents"), "签名");
 }
 
+/// Letters Helvetica's encoding lacks but the bundled Inter face has (Croatian, Albanian names,
+/// Greek, Cyrillic) are drawn, in a text box and in Fill & Sign text, not shown as `?` (#5174).
+#[test]
+fn letters_the_bundled_face_has_are_drawn_in_text_boxes() {
+    let mut doc = fixture();
+    let shapes = [
+        Shape::TextBox { rect: [100.0, 600.0, 300.0, 650.0], font_size: 12.0 },
+        Shape::Typewriter { rect: [100.0, 700.0, 300.0, 716.0], font_size: 11.0 },
+    ];
+    for shape in shapes {
+        let new = NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: "Đurđić Ж Ω ë".into(), author: "Ada".into() };
+        let i = add_annotation(&mut doc, &new, &meta("x")).unwrap();
+        let d = list(&doc, 0)[i].clone();
+        assert_eq!(pdfcraft_fonts::undrawn_mark(&d), None);
+        let drawn = ap_content(&doc, &d);
+        assert!(!drawn.contains('?') && drawn.contains("(ur"), "{drawn}");
+    }
+    // What neither face has is still said.
+    let mut boxed = new(0, Shape::TextBox { rect: [100.0, 500.0, 300.0, 550.0], font_size: 12.0 });
+    boxed.contents = "Đurđić 签".into();
+    let i = add_annotation(&mut doc, &boxed, &meta("y")).unwrap();
+    assert_eq!(pdfcraft_fonts::undrawn_mark(&list(&doc, 0)[i]), Some('签'));
+}
+
 /// Content edits rebuild the display copy on every commit but leave annotations alone: the
 /// cached appearance is drawn once and reused after that, byte-identical.
 #[test]

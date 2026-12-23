@@ -166,7 +166,7 @@ update the numbers.
   unapplied redaction mark over it, audit as a cover instead of a clean bill (#2662). The rest of
   the backlog is untriaged.
 - **Brother Pdfly, 2026-12-23:** upstream has 2,863 open issues, 656 of them labelled as bugs. Read so far: the
-  95 critical ones and 64 high-priority ones about wrong results; most were already fixed or name no file to
+  95 critical ones and 110 high-priority ones about wrong results; most were already fixed or name no file to
   test. Fixed here, each with a test unless said otherwise: text in a soft mask or on a hidden layer that
   redaction missed (#7884, #3646), removed fields, comments and images kept by a form action, a Hide action or a
   tag (#7885), clip text taken for hidden (#3644), a typed password saved after its field was flattened or
@@ -184,6 +184,22 @@ update the numbers.
   scans over 2^28 pixels are blank (#6846) and small hostile image data can ask for gigabytes (#7282), both in
   the shared libraries; a comment typed in an open pop-up note is not counted as unsaved; text editing keeps no
   kerning (#6157) and can write letters its font lacks (#6149), which belong to gap 3.
+- **Round 2, day 2 (2026-12-23), each with a test unless said otherwise:** Extract and Split dropping images that
+  appearances, patterns, soft masks and Type 3 glyphs draw, also with an indirect `/Subtype` (#5011, #5031); 128 or
+  more overlapping rectangles around a page failing it (#5035, `vendor/vello_common`); a mark on one part of a path
+  taking the whole path (#7300, #5691: parts a mark does not touch stay, a line or fill under it still goes whole,
+  F-008); Latin, Greek and Cyrillic letters outside WinAnsi drawn as `?` in text boxes and Fill & Sign, and refused in
+  headers, footers and watermarks (#5174, #4014 and like reports); an MSI run as the system account installing only
+  for it (#5879, a launch condition, not yet built or tried on Windows).
+- **Tried on day 2 and not reproduced:** a first signature stays valid after a second (#4817); redacting a word on a
+  scan with an OCR layer keeps the rest of the scan (#5745). Already right in this code: a high-bit certificate
+  serial (#6861), `/Rows 0` scans (#2352).
+- **Read on day 2 and left:** an object header glued to `endobj` in a file whose table needs repair is lost
+  (reproduced, #7082) and Type 1 data declared as CFF is drawn wrong (#6990), both in the shared libraries; combining
+  tagged files drops their tags (#7025); a justified paragraph loses its alignment on the next edit (#2515, gap 3);
+  signature labels, stamp by-lines, line captions and redaction overlay text still draw only WinAnsi; Chinese,
+  Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?`; long work on the UI thread (#3920);
+  about 25 printing, startup and display reports name no file or cause to test.
 - **Read on day 1 and left:** #7385 and #6401 are in the shared libraries; a page tree kid without its parent
   (#7979); mixed radio marks (#6682); XFA packets nothing uses (#5155) and unbound XFA data (#5337); images and forms
   as covers in the redaction audit (#3117, #3218); hidden layers' text in Office export (#3211); italic runs as

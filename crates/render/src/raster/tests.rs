@@ -6096,6 +6096,22 @@ fn one_page_pdf(stream: &[u8], dict: &str) -> Vec<u8> {
     pdf
 }
 
+/// 200 rectangles around the page, one over the other, are more than the winding count of what
+/// lies outside the page held (#5035): the page is filled, and as many the other way empty it.
+#[test]
+fn many_rectangles_around_the_page_are_counted() {
+    let around = "-10 -10 m 50 -10 l 50 50 l -10 50 l h\n".repeat(200);
+    let back = "-10 -10 m -10 50 l 50 50 l 50 -10 l h\n".repeat(200);
+    for (path, black) in
+        [(format!("{around}f"), true), (format!("{back}f"), true), (format!("{around}{back}f"), false), (format!("{around}f*"), false)]
+    {
+        let mut renderer = PageRenderer::new(Arc::new(one_page_pdf(path.as_bytes(), "")), RenderConfig::default());
+        let page = renderer.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0, preview: false });
+        assert!(page.error.is_none(), "{:?}", page.error);
+        assert!(page.rgba.chunks_exact(4).all(|p| (p[0] < 128) == black), "{} {black}", path.len());
+    }
+}
+
 /// A document whose `pages` page dictionaries all live in one (uncompressed) object stream,
 /// found through a cross-reference stream: every page shows the content `0 0 1 rg 10 10 80 80
 /// re f` on a 100 pt square, except the last, which is 50 × 100 pt.

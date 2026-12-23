@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+### New
+
+- **Č, ć, đ, ğ, ş, Greek and Cyrillic letters** are drawn in text boxes, Fill & Sign text, headers, footers and
+  watermarks. They came out as question marks or were refused.
+
 ### Fixed
 
+- **Redaction** of part of a table drawn as one shape leaves the lines the mark does not touch. A line under the mark
+  still goes whole.
+- **Extract and split** keep pictures that a stamp, a pattern, a mask or a drawn font uses.
+- **Windows:** a management tool that installs as the system account is told to pass `ALLUSERS=1`, instead of
+  installing a copy nobody sees.
+- A page with 128 or more overlapping shapes around it is drawn instead of failing.
 - **Flatten form fields** keeps what the page shows when the form leaves its drawing to the viewer.
 - **Split** never replaces a file the folder already has: the new one gets a free name.
 - **Replace image** no longer changes another picture on the page that happened to have the new one's name.

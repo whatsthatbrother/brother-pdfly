@@ -5,6 +5,8 @@ The first setup page offers installation for everyone. Scope is selected before 
 checks and directory costing. An update uses the existing context's remembered exact folder;
 `INSTALLFOLDER` supplied explicitly is never replaced. It is a secure MSI property so the
 chosen folder reaches the elevated installer. Silent machine updates pass `ALLUSERS=1`.
+Deployment tools that run msiexec as the system account (Intune, RMM agents) must pass it too:
+without it the install is refused, as it would reach only that account's profile.
 A cross-context copy is refused; changing context means uninstalling the old copy first.
 
 App registration follows the selected context. Existing optional shortcuts and file-handler

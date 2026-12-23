@@ -447,6 +447,23 @@ pub fn first_undrawable_in_line(line: &str) -> Option<char> {
     line.chars().find(|c| if is_thai(*c) { thai_fails } else { !crate::win_ansi_encodable(*c) })
 }
 
+/// [`first_undrawable`] for text drawn with the bundled Inter face too
+/// ([`fallback_appearance_lines`] with `thai` and `latin`): `č`, `Ж` and `Ω` are drawn.
+pub fn first_undrawable_with_latin(s: &str) -> Option<char> {
+    s.split(['\n', '\r']).find_map(first_undrawable_with_latin_in_line)
+}
+
+/// [`first_undrawable_with_latin`] for one line drawn as it is: a line break in it counts.
+pub fn first_undrawable_with_latin_in_line(line: &str) -> Option<char> {
+    let fails = line.chars().any(needs_fallback) && fallback_pieces(line, true, true).is_err();
+    line.chars().find(|c| !crate::win_ansi_encodable(*c) && (fails || !needs_fallback(*c)))
+}
+
+/// Whether a bundled face draws `c` where the standard fonts can't: Thai, or [`latin_fallback`].
+pub fn needs_fallback(c: char) -> bool {
+    is_thai(c) || latin_fallback(c)
+}
+
 /// Why the Thai in `text` can't be drawn ([`thai_message`]): this build has no Thai face, or the
 /// face lacks a character. For tools that refuse such text rather than write `?`; `None` when all
 /// of its Thai draws, or it has none.
