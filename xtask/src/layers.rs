@@ -104,6 +104,8 @@ pub const STANDALONE_DEPS: &[(&str, &[&str])] = &[("cos", &["filters", "crypt", 
 pub const SIDEWAYS: &[(&str, &str)] = &[
     ("redact", "edit"),
     ("audit", "edit"),
+    // The audit reads a picture's pixels, to tell a black box pasted as a picture from a photo.
+    ("audit", "optimize"),
     ("a11y", "preflight"),
     ("prepress", "preflight"),
     ("export", "ocr"),

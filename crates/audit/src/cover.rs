@@ -15,14 +15,17 @@
 //! form bounds, and default-off optional-content groups. Rotated rectangles are conservatively
 //! bounded in user space. If only the source of a glyph clip is known, the audit excludes fills
 //! of that text object from its own cover findings and retains potential covers on independently
-//! drawn text. Form XObjects are followed read-only with a depth and decode budget. Other filled
-//! paths, slanted or bent strokes, shadings and patterns remain out of scope.
+//! drawn text. Form XObjects are followed read-only with a depth and decode budget. A picture
+//! (image, inline image or stencil) counts as the box it fills when it is all dark or all white
+//! (#3117). Other filled paths, slanted or bent strokes, shadings, patterns, Type 3 glyphs and
+//! pictures of mixed colours remain out of scope.
 //!
 //! Paint order: a page's content streams are one stream in pieces (ISO 32000-2 §7.8.2), so they
 //! are parsed joined and walked once with a single graphics state — state set in an earlier
 //! stream (a `cm`, a fill color) is still in force in the later ones. Each rectangle records the
 //! position of the fill operator that painted it, as `(content-stream index, operator index in
-//! the joined stream)`; rectangles inside a form XObject carry the `Do` operator's position.
+//! the joined stream)`; rectangles inside a form XObject carry the `Do` operator's position, and
+//! the operators below it ([`Inside`]).
 //! Positions compare lexicographically in paint order.
 
 use std::collections::{HashMap, HashSet};
@@ -31,7 +34,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use pdfcraft_content::{Matrix, Op, Pieces, ops};
-use pdfcraft_cos::{DecodeBudget, Dict, Document, ObjRef, Object};
+use pdfcraft_cos::{DecodeBudget, Dict, Document, ImageBudget, ObjRef, Object};
 
 use crate::AuditError;
 
@@ -52,8 +55,32 @@ pub struct FilledRect {
     /// Paint position: `(content-stream index, operator index in the joined stream)`.
     /// Rectangles inside a form XObject carry the `Do` operator's position.
     pub pos: (usize, usize),
-    /// Page operators of the text object whose own glyphs this paint fills.
+    /// Inside a form XObject: the operators from the page down to the paint, after the first `Do`.
+    pub inside: Option<Inside>,
+    /// Operators of the text object whose own glyphs this paint fills.
     pub glyph_source: Option<GlyphSource>,
+}
+
+/// Where in the forms a page draws a paint is: the `Do`s below the page's own (shared by all a form
+/// paints), and the paint's operator in the innermost form.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inside {
+    pub forms: Rc<[usize]>,
+    pub op: usize,
+}
+
+impl FilledRect {
+    /// Whether it is painted after the operator `op` of the form drawn at `at`: the `Do`s from the
+    /// page down ([`pdfcraft_edit::FormLine`]).
+    pub fn after(&self, at: &[usize], op: usize) -> bool {
+        let inside = self.inside.iter().flat_map(|i| i.forms.iter().copied().chain([i.op]));
+        std::iter::once(self.pos.1).chain(inside).gt(at.iter().copied().chain([op]))
+    }
+
+    /// The `Do`s from the page down to the form it is painted in.
+    pub fn form(&self) -> impl Iterator<Item = usize> {
+        self.inside.iter().flat_map(|i| std::iter::once(self.pos.1).chain(i.forms.iter().copied()))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -578,6 +605,10 @@ struct Walker<'a> {
     /// Decoded bytes and form entries left for the page, its forms included: spending either
     /// fails the audit.
     budget: DecodeBudget,
+    /// What decoding the page's pictures may still cost.
+    images: ImageBudget,
+    /// What each picture covers as ([`Walker::picture`]), by object: a page may draw one many times.
+    pictures: HashMap<ObjRef, Option<Picture>>,
     off_layers: HashSet<ObjRef>,
     blank_clips: &'a HashSet<usize>,
     /// Indexed lookup streams already decoded, by object: at most the bytes a table can use
@@ -590,8 +621,89 @@ struct Walker<'a> {
     other_paint: bool,
 }
 
+/// A picture that covers whatever is under it as a filled rectangle would.
+#[derive(Clone, Copy)]
+enum Picture {
+    /// Every pixel is dark, or every one white: this colour stands for them.
+    Solid([f64; 3]),
+    /// A stencil that paints its whole box in the fill colour.
+    Stencil,
+}
+
+/// Where the operators of a form being walked are.
+struct Within {
+    /// The position of the page's `Do`.
+    pos: (usize, usize),
+    /// The `Do`s below it.
+    forms: Rc<[usize]>,
+}
+
 /// Most bytes an Indexed lookup table uses: 256 entries of a four-component base.
 const MAX_INDEXED_TABLE: usize = 256 * 4;
+
+/// Where an operator paints: its position (in a form, the page's `Do`) and its place in the forms.
+struct Place {
+    pos: (usize, usize),
+    inside: Option<Inside>,
+}
+
+impl Place {
+    /// The form drawn here, for walking it.
+    fn form(&self) -> Within {
+        let forms = self.inside.as_ref().map_or_else(|| Rc::from([]), |i| i.forms.iter().copied().chain([i.op]).collect());
+        Within { pos: self.pos, forms }
+    }
+}
+
+/// An inline image as the image XObject it stands for (ISO 32000-2 Tables 91 to 93): its short
+/// names written out, and a colour space the resources name put in place.
+fn inline_image(dict: &Dict, data: &[u8], doc: &Document, resources: &Dict) -> pdfcraft_cos::Stream {
+    let long = |name: &[u8]| -> Vec<u8> {
+        let full: &[u8] = match name {
+            b"G" => b"DeviceGray",
+            b"RGB" => b"DeviceRGB",
+            b"CMYK" => b"DeviceCMYK",
+            b"I" => b"Indexed",
+            b"AHx" => b"ASCIIHexDecode",
+            b"A85" => b"ASCII85Decode",
+            b"LZW" => b"LZWDecode",
+            b"Fl" => b"FlateDecode",
+            b"RL" => b"RunLengthDecode",
+            b"CCF" => b"CCITTFaxDecode",
+            b"DCT" => b"DCTDecode",
+            other => other,
+        };
+        full.to_vec()
+    };
+    let mut out = Dict::new();
+    for (key, value) in dict.iter() {
+        let key: &[u8] = match key.as_slice() {
+            b"BPC" => b"BitsPerComponent",
+            b"CS" => b"ColorSpace",
+            b"D" => b"Decode",
+            b"DP" => b"DecodeParms",
+            b"F" => b"Filter",
+            b"H" => b"Height",
+            b"IM" => b"ImageMask",
+            b"W" => b"Width",
+            other => other,
+        };
+        let value = match value {
+            Object::Name(n) if key == b"ColorSpace" => {
+                let spaces = resources.get(b"ColorSpace").map(|o| doc.resolve(o));
+                let named = spaces.as_deref().and_then(Object::as_dict).and_then(|d| d.get(n)).cloned();
+                named.unwrap_or_else(|| Object::Name(long(n)))
+            }
+            Object::Name(n) => Object::Name(long(n)),
+            Object::Array(items) if key == b"Filter" => {
+                Object::Array(items.iter().map(|o| if let Object::Name(n) = o { Object::Name(long(n)) } else { o.clone() }).collect())
+            }
+            other => other.clone(),
+        };
+        out.set(key.to_vec(), value);
+    }
+    pdfcraft_cos::Stream::from_raw(out, data.to_vec())
+}
 
 /// An object read through [`held`]: borrowed when it is direct, shared when it was a reference.
 enum Held<'a> {
@@ -625,18 +737,18 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
-    fn push_cover(&mut self, rect: Option<[f64; 4]>, gs: &Gs, stroke: bool, pos: (usize, usize)) {
+    fn push_cover(&mut self, rect: Option<[f64; 4]>, gs: &Gs, stroke: bool, at: &Place) {
         let (alpha, rgb) = if stroke { (gs.stroke_alpha, gs.stroke) } else { (gs.alpha, gs.fill) };
         if alpha >= 1.0
             && let Some(rect) = rect.and_then(|rect| gs.clip.visible_rect(rect))
         {
-            self.out.push(FilledRect { rect, rgb, pos, glyph_source: gs.glyph_source.clone() });
+            self.out.push(FilledRect { rect, rgb, pos: at.pos, inside: at.inside.clone(), glyph_source: gs.glyph_source.clone() });
         }
     }
 
-    fn paint_path(&mut self, path: Path, operator: &[u8], gs: &Gs, pos: (usize, usize)) -> Result<(), AuditError> {
+    fn paint_path(&mut self, path: Path, operator: &[u8], gs: &Gs, at: &Place) -> Result<(), AuditError> {
         if matches!(operator, b"B" | b"B*" | b"b" | b"b*" | b"S" | b"s") {
-            self.push_cover(path.stroked_rect(gs), gs, true, pos);
+            self.push_cover(path.stroked_rect(gs), gs, true, at);
         }
         if !matches!(operator, b"S" | b"s" | b"n") && gs.alpha >= 1.0 {
             let (even_odd, has_shape) = (operator.ends_with(b"*"), !path.is_empty());
@@ -657,16 +769,15 @@ impl<'a> Walker<'a> {
                 return Err(AuditError::TooManyComparisons);
             }
             for r in painted {
-                self.push_cover(Some(r), gs, false, pos);
+                self.push_cover(Some(r), gs, false, at);
             }
         }
         Ok(())
     }
 
     /// Walk one stream's operators, read one at a time (a stream of millions of short operators
-    /// is never held whole), with the given graphics state. `at_do` is the `Do` position to
-    /// stamp on rectangles found inside a form XObject, or `None` at page level (where each
-    /// fill operator's own position is used).
+    /// is never held whole), with the given graphics state. `within` says which form the
+    /// operators are in, or `None` at page level (where each fill operator's own position is used).
     fn walk_ops(
         &mut self,
         ops: impl Iterator<Item = Op>,
@@ -674,7 +785,7 @@ impl<'a> Walker<'a> {
         stack: &mut Vec<Gs>,
         resources: &Dict,
         depth: usize,
-        at_do: Option<(usize, usize)>,
+        within: Option<Within>,
     ) -> Result<(), AuditError> {
         let mut path = Path::default();
         let mut clip_next = false;
@@ -688,9 +799,9 @@ impl<'a> Walker<'a> {
             let op = &op;
             // Paint position of this operator: its own `(piece, joined index)` at page level,
             // the enclosing `Do`'s position inside a form XObject.
-            let pos = match at_do {
-                Some(p) => p,
-                None => (self.pieces.pieces_of(op).0, i),
+            let at = match &within {
+                Some(w) => Place { pos: w.pos, inside: Some(Inside { forms: w.forms.clone(), op: i }) },
+                None => Place { pos: (self.pieces.pieces_of(op).0, i), inside: None },
             };
             match op.op.as_slice() {
                 b"q" => stack.push(gs.clone()),
@@ -792,7 +903,7 @@ impl<'a> Walker<'a> {
                     // A clipping operator takes effect after the path-ending paint.
                     let clip = if clip_next && !done.multiple { done.rect() } else { None };
                     if hidden_depth == 0 {
-                        self.paint_path(done, op.op.as_slice(), gs, pos)?;
+                        self.paint_path(done, op.op.as_slice(), gs, &at)?;
                     }
                     if let Some(rect) = clip {
                         gs.clip.intersect_rect(rect);
@@ -818,7 +929,7 @@ impl<'a> Walker<'a> {
                 }
                 b"Tj" | b"TJ" | b"'" | b"\"" if shows_glyphs(op) => {
                     let clips = gs.text_render_mode >= 4;
-                    glyph_clip_pending |= clips && (at_do.is_some() || !self.blank_clips.contains(&i));
+                    glyph_clip_pending |= clips && (within.is_some() || !self.blank_clips.contains(&i));
                     glyph_only_text &= clips;
                     glyph_source_painted |= hidden_depth == 0
                         && ((matches!(gs.text_render_mode, 4 | 6) && gs.alpha > 0.0)
@@ -828,8 +939,7 @@ impl<'a> Walker<'a> {
                     if std::mem::take(&mut glyph_clip_pending) {
                         // Without glyph outlines, retain the rectangular bound as a conservative
                         // estimate. Paint through the clip can still cover independently drawn text.
-                        gs.glyph_source =
-                            (glyph_only_text && at_do.is_none()).then_some(GlyphSource { operators: text_start..i, painted: glyph_source_painted });
+                        gs.glyph_source = glyph_only_text.then_some(GlyphSource { operators: text_start..i, painted: glyph_source_painted });
                     }
                 }
                 b"BDC" => {
@@ -839,14 +949,18 @@ impl<'a> Walker<'a> {
                 }
                 b"BMC" if hidden_depth > 0 => hidden_depth += 1,
                 b"EMC" => hidden_depth = hidden_depth.saturating_sub(1),
-                // An image or a shading paints what no rectangle here stands for.
-                b"sh" | b"BI" => self.other_paint |= hidden_depth == 0 && gs.alpha >= 1.0 && !matches!(gs.clip, Clip::Empty),
+                // A shading paints what no rectangle here stands for.
+                b"sh" => self.other_paint |= hidden_depth == 0 && gs.alpha >= 1.0 && !matches!(gs.clip, Clip::Empty),
+                b"BI" if hidden_depth == 0 => {
+                    let picture = op.inline.as_ref().and_then(|(dict, data)| self.picture(&inline_image(dict, data, self.doc, resources)));
+                    self.paint_picture(picture, gs, &at);
+                }
                 b"Do" => {
                     if let Some(name) = op.last_name().filter(|_| hidden_depth == 0) {
                         if depth >= MAX_DEPTH {
                             return Err(AuditError::TooDeep);
                         }
-                        self.walk_xobject(name, gs, resources, depth, pos)?;
+                        self.walk_xobject(name, gs, resources, depth, &at)?;
                     }
                     path = Path::default();
                     clip_next = false;
@@ -867,20 +981,29 @@ impl<'a> Walker<'a> {
     }
 
     /// Follow a form XObject read-only, composing its matrix onto the current CTM. State
-    /// changes inside never leak out; every rectangle found is stamped with the `Do`
-    /// position `pos`.
-    fn walk_xobject(&mut self, name: &[u8], gs: &Gs, resources: &Dict, depth: usize, pos: (usize, usize)) -> Result<(), AuditError> {
+    /// changes inside never leak out; every rectangle found is stamped with `at`, the `Do`'s own
+    /// place. An image counts as the box it fills when it is one colour ([`Walker::picture`]).
+    fn walk_xobject(&mut self, name: &[u8], gs: &Gs, resources: &Dict, depth: usize, at: &Place) -> Result<(), AuditError> {
         // Borrowed, not copied: a `Do` must not cost the size of the whole XObject table.
         let xobjects = resources.get(b"XObject").map(|o| self.doc.resolve(o));
         let Some(entry) = xobjects.as_deref().and_then(Object::as_dict).and_then(|d| d.get(name)) else { return Ok(()) };
         let resolved = self.doc.resolve(entry);
         let Object::Stream(stream) = &*resolved else { return Ok(()) };
         let dict = &stream.dict;
-        if crate::subtype(self.doc, dict)?.as_deref() != Some(b"Form") {
-            self.other_paint |= gs.alpha >= 1.0 && !matches!(gs.clip, Clip::Empty);
+        let subtype = crate::subtype(self.doc, dict)?;
+        if matches!(dict.get(b"OC"), Some(Object::Ref(id)) if self.off_layers.contains(id)) {
             return Ok(());
         }
-        if matches!(dict.get(b"OC"), Some(Object::Ref(id)) if self.off_layers.contains(id)) {
+        if subtype.as_deref() != Some(b"Form") {
+            let known = entry.as_ref().and_then(|r| self.pictures.get(&r).copied());
+            let picture = known.unwrap_or_else(|| {
+                let picture = (subtype.as_deref() == Some(b"Image")).then(|| self.picture(stream)).flatten();
+                if let Some(r) = entry.as_ref() {
+                    self.pictures.insert(r, picture);
+                }
+                picture
+            });
+            self.paint_picture(picture, gs, at);
             return Ok(());
         }
         let matrix = dict
@@ -916,7 +1039,40 @@ impl<'a> Walker<'a> {
             }
         }
         let mut sub_stack = Vec::new();
-        self.walk_ops(ops(&data), &mut sub_gs, &mut sub_stack, sub_resources, depth + 1, Some(pos))
+        self.walk_ops(ops(&data), &mut sub_gs, &mut sub_stack, sub_resources, depth + 1, Some(at.form()))
+    }
+
+    /// Records a picture drawn at `at`: the box it fills when it is one colour, else that something
+    /// was painted there.
+    fn paint_picture(&mut self, picture: Option<Picture>, gs: &Gs, at: &Place) {
+        let [a, b, c, d, ..] = gs.ctm.0;
+        // A slanted picture's bounding box is more than it covers.
+        let upright = (b == 0.0 && c == 0.0) || (a == 0.0 && d == 0.0);
+        let rgb = picture.filter(|_| upright).map(|p| match p {
+            Picture::Solid(rgb) => rgb,
+            Picture::Stencil => gs.fill,
+        });
+        self.other_paint |= rgb.is_none() && gs.alpha >= 1.0 && !matches!(gs.clip, Clip::Empty);
+        if let Some(rgb) = rgb {
+            let rect = gs.ctm.bbox([0.0, 0.0, 1.0, 1.0]);
+            let gs = Gs { fill: rgb, ..gs.clone() };
+            self.push_cover(rect.iter().all(|v| v.is_finite()).then_some(rect), &gs, false, at);
+        }
+    }
+
+    /// What the picture `image` covers as: `None` for one with a mask, one with lighter and darker
+    /// parts (a photo, a scan over its own recognized text), and one in a format that isn't read
+    /// here (CMYK, indexed, JPEG 2000, JBIG2, fax).
+    fn picture(&mut self, image: &pdfcraft_cos::Stream) -> Option<Picture> {
+        let set = |key: &[u8]| image.dict.get(key).is_some_and(|o| !matches!(&*held(self.doc, o), Object::Null));
+        if matches!(image.dict.get(b"ImageMask").map(|o| self.doc.resolve(o)).as_deref(), Some(Object::Bool(true))) {
+            return pdfcraft_optimize::stencil_paints_all(self.doc, image, &mut self.images).then_some(Picture::Stencil);
+        }
+        if set(b"SMask") || set(b"Mask") {
+            return None;
+        }
+        let samples = pdfcraft_optimize::decode_samples(self.doc, image, &mut self.images).ok()?;
+        crate::solid_colour(&samples.data, samples.components).map(Picture::Solid)
     }
 
     /// Updates the fill or stroke colour, and that side's colour space, for one colour operator:
@@ -1266,6 +1422,8 @@ pub fn filled_rects(doc: &Document, page: &Dict, blank_clips: &HashSet<usize>) -
         path_work: 0,
         whole_work: 0,
         budget,
+        images: ImageBudget::new(doc),
+        pictures: HashMap::new(),
         off_layers: off_layers(doc),
         blank_clips,
         lookups: HashMap::new(),
@@ -1334,6 +1492,8 @@ impl AppearanceCheck {
             path_work: 0,
             whole_work: 0,
             budget: std::mem::replace(&mut self.budget, DecodeBudget::new(0, 0)),
+            images: ImageBudget::new(doc),
+            pictures: HashMap::new(),
             off_layers: std::mem::take(&mut self.off_layers),
             blank_clips: &blank_clips,
             lookups: HashMap::new(),
@@ -1341,7 +1501,7 @@ impl AppearanceCheck {
         };
         let walked = w.budget.decode_strict(doc, stream).map_err(AuditError::from).and_then(|data| {
             let mut gs = Gs::default();
-            w.walk_ops(ops(&data), &mut gs, &mut Vec::new(), resources, 1, Some((0, 0)))
+            w.walk_ops(ops(&data), &mut gs, &mut Vec::new(), resources, 1, Some(Within { pos: (0, 0), forms: Rc::from([]) }))
         });
         let opaque = walked.is_err() || !w.out.is_empty() || w.other_paint;
         self.budget = w.budget;

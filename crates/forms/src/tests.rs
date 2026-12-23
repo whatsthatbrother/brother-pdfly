@@ -3251,6 +3251,25 @@ fn check_box_styles_change_the_mark() {
     );
 }
 
+/// The buttons of one radio group keep marks of their own (#6682): one is changed alone, and each is
+/// told apart.
+#[test]
+fn a_radio_group_can_mix_marks() {
+    let mut doc = one_page();
+    let mut button = |at: f64, group: Option<String>, export: &str| {
+        add_field(&mut doc, 0, [50.0, at, 70.0, at + 20.0], &NewField::Radio { group, export: export.into() }, None).unwrap()
+    };
+    let group = button(700.0, None, "A");
+    button(600.0, Some(group.clone()), "B");
+    let styles = |doc: &Document| check_styles(doc, field(&fields(doc), &group));
+    let star = |widget| FieldProps { check_style: Some(CheckStyle::Star), check_widget: widget, ..FieldProps::default() };
+    set_props(&mut doc, &group, &star(Some(1))).unwrap();
+    assert_eq!(styles(&reopen(&doc)), [CheckStyle::Circle, CheckStyle::Star]);
+    assert!(set_props(&mut doc, &group, &star(Some(2))).is_err(), "there is no third button");
+    set_props(&mut doc, &group, &star(None)).unwrap();
+    assert_eq!(styles(&doc), [CheckStyle::Star; 2], "without a button, all of them");
+}
+
 #[test]
 fn check_mark_takes_the_fields_text_colour() {
     // #4261: Appearance ▸ Text Color is written to /DA; the mark of a check box or radio button

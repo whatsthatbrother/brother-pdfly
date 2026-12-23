@@ -108,6 +108,9 @@ fn fill(doc: &mut Document, all: &[Field], named: &[usize], name: &str, value: &
     if f.read_only() || first.read_only() || radio_locked {
         return Err(FormError::ReadOnly(name.into()));
     }
+    if f.kind == FieldKind::Text && f.has(flags::PASSWORD) {
+        own_password_flag(doc, f)?;
+    }
     write_value(doc, f, value, scripts)?;
     author::form_fonts_as_objects(doc, all)?;
     // Fields with the same fully qualified name are one field (§12.7.3.1). Writers that repeat a
@@ -131,6 +134,30 @@ fn fill(doc: &mut Document, all: &[Field], named: &[usize], name: &str, value: &
         }
     }
     Ok(())
+}
+
+/// Writes the type and flags of the Password field `f` on the field itself when going up its
+/// `/Parent`s doesn't find them: a damaged file can list a field under a parent it doesn't name. The
+/// typed value is then still known for a password, and kept out of the saved file, once Flatten or
+/// Delete Field has taken the field out of the form ([`unlinked_password_values`], upstream #7979).
+fn own_password_flag(doc: &mut Document, f: &Field) -> Result<(), FormError> {
+    if is_password(doc, f.obj) {
+        return Ok(());
+    }
+    let flags = i64::from(f.flags);
+    doc.update_dict(f.obj, |d| {
+        d.set(b"FT".to_vec(), Object::name("Tx"));
+        d.set(b"Ff".to_vec(), Object::Int(flags));
+    })?;
+    Ok(())
+}
+
+/// Whether the field at `r`, or what it inherits going up its `/Parent`s, says it is a text field with
+/// the Password flag.
+fn is_password(doc: &Document, r: ObjRef) -> bool {
+    let chain = field_chain(doc, r);
+    let own = |read: &dyn Fn(&Dict) -> Option<bool>| chain.iter().find_map(|c| doc.get(*c).as_dict().and_then(read)).unwrap_or(false);
+    own(&|d| d.get(b"FT").map(|t| doc.resolve(t).as_name() == Some(b"Tx"))) && own(&|d| field_flags(doc, d).map(|ff| ff & flags::PASSWORD != 0))
 }
 
 /// Give `twin` the value `source` (a field and its options) holds: its `/V`, and a choice's `/I`
@@ -874,12 +901,7 @@ fn unlinked_password_values(doc: &Document) -> Vec<ObjRef> {
         .into_iter()
         .map(|number| ObjRef::new(number, doc.generation(number)))
         .filter(|r| doc.get(*r).as_dict().is_some_and(|d| d.get(b"V").is_some() && d.get(b"V") != d.get(b"DV")))
-        .filter(|r| {
-            let chain = field_chain(doc, *r);
-            let own = |read: &dyn Fn(&Dict) -> Option<bool>| chain.iter().find_map(|c| doc.get(*c).as_dict().and_then(read)).unwrap_or(false);
-            own(&|d| d.get(b"FT").map(|t| doc.resolve(t).as_name() == Some(b"Tx")))
-                && own(&|d| field_flags(doc, d).map(|ff| ff & flags::PASSWORD != 0))
-        })
+        .filter(|r| is_password(doc, *r))
         .collect();
     if changed.is_empty() {
         return changed;

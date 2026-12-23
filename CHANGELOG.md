@@ -29,7 +29,10 @@
 - **Split** never replaces a file the folder already has: the new one gets a free name.
 - **Replace image** no longer changes another picture on the page that happened to have the new one's name.
 - **Extract, split and combine** keep the names that links and other files call the pages by.
-- **Audit redactions** finds grey, coloured and white text under a dark box, not only black text.
+- **Audit redactions** finds grey, coloured and white text under a dark box, not only black text, text hidden under a
+  black or white picture, and text that a page draws through a form, as stamps and headers often are.
+- **Forms:** radio buttons and check boxes of one group keep marks of their own when one of them is changed.
+- A password typed into a damaged form stays out of the saved file after the form is flattened or the field deleted.
 - **PDF/A check** also finds fonts that are not embedded when they are written directly in a page's resources.
 - **Export to Word and Excel** no longer takes a paragraph far from a table for a row of it.
 - Importing form data that is not UTF-8 is refused instead of writing damaged letters into the form.

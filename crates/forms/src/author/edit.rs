@@ -507,7 +507,10 @@ fn apply_widget_style_props(doc: &mut Document, f: &Field, name: &str, props: &F
         }
     }
     if let Some(style) = props.check_style {
-        for w in &f.widgets {
+        if let Some(only) = props.check_widget.filter(|i| *i >= f.widgets.len()) {
+            return invalid(format!("{name} has no widget {}", only.saturating_add(1)));
+        }
+        for (_, w) in f.widgets.iter().enumerate().filter(|(i, _)| props.check_widget.is_none_or(|only| only == *i)) {
             // Resolved first: an indirect /MK keeps its colours.
             let mut mk = doc.get(w.obj).as_dict().and_then(|d| d.get(b"MK").map(|m| doc.resolve(m).as_dict().cloned())).flatten().unwrap_or_default();
             mk.set(b"CA".to_vec(), PdfString::text(style.code()));

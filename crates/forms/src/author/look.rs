@@ -246,7 +246,13 @@ impl CheckStyle {
     }
 }
 
-/// A check box's or radio button's style (from its first widget).
+/// The mark of each widget of a check box or radio button: a PDF keeps it on the widget (ISO 32000-2
+/// Table 192), so one group can mix them (#6682).
+pub fn check_styles(doc: &Document, f: &Field) -> Vec<CheckStyle> {
+    f.widgets.iter().map(|w| CheckStyle::of_widget(doc, &doc.get(w.obj).as_dict().cloned().unwrap_or_default(), f.kind)).collect()
+}
+
+/// A check box's or radio button's style (from its first widget; see [`check_styles`]).
 pub fn check_style(doc: &Document, f: &Field) -> CheckStyle {
     let wd = f.widgets.first().and_then(|w| doc.get(w.obj).as_dict().cloned()).unwrap_or_default();
     CheckStyle::of_widget(doc, &wd, f.kind)

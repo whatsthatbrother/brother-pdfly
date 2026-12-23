@@ -3537,6 +3537,35 @@ fn a_typed_password_is_in_no_file_once_its_field_is_gone() {
     }
 }
 
+/// The same for a field its parent lists but that names no parent, as a damaged file can have it: only
+/// the parent says it is a password (#7979).
+#[test]
+fn a_typed_password_without_a_parent_link_is_in_no_file_either() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /T (pin) /Rect [20 250 280 270] /P 3 0 R >>",
+        "<< /T (login) /FT /Tx /Ff 8192 /Kids [4 0 R] >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for (i, o) in objects.iter().enumerate() {
+        bytes.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+    }
+    bytes.extend_from_slice(b"trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n");
+    let bytes = Arc::new(bytes);
+    for flatten in [true, false] {
+        let mut s = Session::new().with_clock(|| 1_700_000_000);
+        let id = s.open("form.pdf", None, bytes.clone(), None).unwrap();
+        let name = s.get(id).unwrap().form.first().unwrap().name.clone();
+        let edit = if flatten { Edit::Flatten { comments: false, fields: true } } else { Edit::DeleteField { name: name.clone() } };
+        s.apply(id, Edit::SetFieldValue { name, value: FieldValue::Text("hunter2".into()) }).unwrap();
+        s.apply(id, edit.clone()).unwrap();
+        assert!(!appears_in_pdf(&s.save_bytes(id).unwrap(), "hunter2"), "{edit:?}");
+    }
+}
+
 /// Flattening a form that leaves its drawing to the viewer keeps what the page showed, the value,
 /// not a stored appearance that is out of date (#7863).
 #[test]

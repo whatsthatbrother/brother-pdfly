@@ -47,6 +47,13 @@ jobs:
         run: |
           $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
           pwsh -NoProfile -File packaging/windows/check-printing.ps1 -Portable $zip.FullName
+      - name: Save to a share, install as the system account
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
+          $msi = Get-ChildItem build -Filter '*.msi' | Select-Object -First 1
+          pwsh -NoProfile -File packaging/windows/check-share-and-system.ps1 -Portable $zip.FullName -Msi $msi.FullName
       - name: Install, start and remove
         timeout-minutes: 8
         shell: pwsh

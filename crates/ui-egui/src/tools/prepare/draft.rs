@@ -96,6 +96,8 @@ pub struct FieldDraft {
     pub look: Option<FieldLook>,
     /// Check boxes and radio buttons: the mark when on (Options tab).
     pub check_style: Option<pdfcraft_engine::CheckStyle>,
+    /// The field's buttons have marks of their own: the one chosen is for this button alone.
+    pub mixed_marks: bool,
     pub format: Format,
     pub validate: Validate,
     pub calculate: Calculate,
@@ -169,6 +171,7 @@ impl Default for FieldDraft {
             rotation: 0,
             look: None,
             check_style: None,
+            mixed_marks: false,
             format: Format::default(),
             validate: Validate::default(),
             calculate: Calculate::default(),
@@ -233,6 +236,7 @@ impl FieldDraft {
             rotation: f.widgets.get(widget).map(|w| w.rotation).unwrap_or(0),
             look: None,
             check_style: None,
+            mixed_marks: false,
             format: f.actions.format.clone(),
             validate: f.actions.validate.clone(),
             calculate: match (&f.actions.calculate, &f.actions.scripts.calculate) {
@@ -301,6 +305,7 @@ impl FieldDraft {
             look: (self.look != o.look).then_some(self.look).flatten(),
             appearance: None,
             check_style: (self.check_style != o.check_style).then_some(self.check_style).flatten(),
+            check_widget: (self.mixed_marks && self.check_style != o.check_style).then_some(self.widget),
             format: (self.format != o.format).then(|| self.format.clone()),
             validate: (self.validate != o.validate).then(|| self.validate.clone()),
             calculate: (self.calculate != o.calculate).then(|| self.calculate.clone()),

@@ -1351,7 +1351,7 @@ fn copy_restricted_documents_withhold_covered_text() {
 fn withheld_covered_text_is_not_assembled() {
     const PAGE: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
     let doc = open(one_page(b"BT /F1 24 Tf 100 700 Td (SECRET DATA 123) Tj ET\n", ""));
-    let lines = pdfcraft_edit::text_lines(&doc, 0).expect("text");
+    let lines: Vec<crate::Line> = pdfcraft_edit::text_lines(&doc, 0).expect("text").into_iter().map(Into::into).collect();
     let mut budget = crate::Budget { limits: crate::Limits::DEFAULT, comparisons: 0, page_cost: 0, text_bounds: None, covered_text: 0 };
     budget.start_page(&lines);
     let withheld = budget.hidden_text(&lines, false, &[PAGE], |_| true).expect("within the budget");
@@ -1946,11 +1946,12 @@ fn text_clipping_mode_fill_is_not_reported_as_cover() {
 fn white_cover_distinguishes_painted_and_clip_only_glyph_sources() {
     let doc = open(one_page(b"BT /F1 24 Tf 100 700 Td (Sample) Tj ET", ""));
     let lines = pdfcraft_edit::glyph_text_lines(&doc, &pdfcraft_model::pages(&doc)[0]).expect("text");
-    let line = &lines[0];
+    let line = &crate::Line::from(lines[0].clone());
     let mut cover = crate::cover::FilledRect {
         rect: line.rect,
         rgb: [1.0; 3],
         pos: (0, 10),
+        inside: None,
         glyph_source: Some(crate::cover::GlyphSource { operators: 0..5, painted: false }),
     };
 
@@ -2074,4 +2075,67 @@ fn cs_resets_initial_fill_handles_unreadable_lookup_and_caps_indexed_table() {
         format!("BT /F1 24 Tf 100 700 Td (SECRET) Tj ET\n[/Indexed /DeviceRGB 1 <{oversized_hex}>] cs\n{q_ops}0 sc\n98 688 94 32 re f\n{q_tail}");
     let findings = audit_redactions(&open(one_page(content.as_bytes(), ""))).expect("audit must run");
     assert_eq!(findings.len(), 1, "{findings:?}");
+}
+
+/// One page whose content is `content`, with the XObjects `/A` and `/B`: each its dictionary and data.
+fn with_xobjects(content: &[u8], xobjects: [(&str, &[u8]); 2]) -> Vec<u8> {
+    let mut b = Builder::new();
+    b.add("<< /Type /Catalog /Pages 2 0 R >>");
+    b.add("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    b.add(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /A 6 0 R /B 7 0 R >> >> >>",
+    );
+    b.add_stream(content);
+    b.add(FONT);
+    for (dict, data) in xobjects {
+        b.add_stream_with(data, dict);
+    }
+    b.build()
+}
+
+/// A picture that is all black, a stencil that paints its whole box, and an inline picture hide the
+/// text under them as a filled rectangle does; a photo, or a picture under the text, does not (#3117).
+#[test]
+fn a_solid_picture_over_text_is_a_cover() {
+    let text = "BT /F1 24 Tf 100 700 Td (SECRET) Tj ET\n";
+    let grey = "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let stencil = "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask true /BitsPerComponent 1";
+    let found = |content: String, a: (&str, &[u8])| {
+        audit_redactions(&open(with_xobjects(content.as_bytes(), [a, (stencil, &[0, 0])]))).expect("audit must run")
+    };
+    let draw = |name: &str| format!("q 1 0 0 rg 160 0 0 32 98 688 cm {name} Q\n");
+    let black: (&str, &[u8]) = (grey, &[0, 9, 4, 0]);
+    let inline = "BI /W 1 /H 1 /CS /G /BPC 8 ID \0 EI";
+    for (what, content) in [("image", draw("/A Do")), ("inline", draw(inline))] {
+        let findings = found(format!("{text}{content}"), black);
+        assert_eq!(findings.len(), 1, "{what}: {findings:?}");
+        assert_eq!((findings[0].kind.clone(), findings[0].covered_text.as_str()), (FindingKind::CoveredText, "SECRET"), "{what}");
+    }
+    assert_eq!(found(format!("{text}{}", draw("0 g /B Do")), black).len(), 1, "a black stencil");
+    assert!(found(format!("{text}{}", draw("/A Do")), (grey, &[0, 200, 90, 30])).is_empty(), "a photo");
+    assert!(found(format!("{}{text}", draw("/A Do")), black).is_empty(), "text drawn on the picture");
+}
+
+/// Text a form XObject draws is audited like the page's own, whether the box over it is drawn by the
+/// page, by the same form or by a form around it, and so is an unapplied mark over it (#3218).
+#[test]
+fn text_inside_a_form_is_audited() {
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /A 6 0 R >> >>";
+    let (text, cover) = ("BT /F1 24 Tf 100 700 Td (SECRET) Tj ET\n", "0 g 98 688 160 32 re f\n");
+    let found = |page: &str, a: &str, b: &str| {
+        audit_redactions(&open(with_xobjects(page.as_bytes(), [(form, a.as_bytes()), (form, b.as_bytes())]))).expect("audit must run")
+    };
+    let (both, around, before) = (format!("{text}{cover}"), format!("/A Do\n{cover}"), format!("{cover}{text}"));
+    for (what, page, a, b) in [
+        ("by the page", format!("/A Do\n{cover}"), text, ""),
+        ("by the same form", "/A Do".to_owned(), &both, ""),
+        ("by the form around it", "/B Do".to_owned(), text, &around),
+        ("by another form", "/A Do /B Do".to_owned(), text, cover),
+    ] {
+        let findings = found(&page, a, b);
+        assert_eq!(findings.len(), 1, "covered {what}: {findings:?}");
+        assert_eq!(findings[0].covered_text, "SECRET", "covered {what}");
+    }
+    assert!(found("/A Do", &before, "").is_empty(), "text drawn on the box, in one form");
+    assert!(found("/B Do /A Do", text, cover).is_empty(), "text drawn on another form's box");
 }

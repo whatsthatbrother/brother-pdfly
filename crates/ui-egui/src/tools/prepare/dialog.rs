@@ -76,7 +76,9 @@ pub(crate) fn open(app: &mut PdfCraftApp, name: &str, widget: usize, tab: FieldT
     let mut d = FieldDraft::new(&f, widget);
     d.tab = tab;
     d.look = doc.field_look(name);
-    d.check_style = doc.field_check_style(name);
+    let styles = doc.field_check_styles(name).unwrap_or_default();
+    d.check_style = styles.get(widget).copied();
+    d.mixed_marks = styles.iter().any(|s| Some(s) != styles.first());
     let others: Vec<String> = doc.form.iter().filter(|x| x.name != name).map(|x| x.name.clone()).collect();
     d.others = others.clone();
     d.actions = doc.field_actions(name);

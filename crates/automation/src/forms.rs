@@ -329,6 +329,10 @@ impl Automation {
                 if let Some(s) = doc.field_check_style(&f.name) {
                     o.insert("check_style".into(), json!(s.label().to_lowercase()));
                 }
+                // The buttons of one field can have marks of their own.
+                if let Some(styles) = doc.field_check_styles(&f.name).filter(|s| s.iter().any(|x| Some(x) != s.first())) {
+                    o.insert("check_styles".into(), json!(styles.iter().map(|s| s.label().to_lowercase()).collect::<Vec<_>>()));
+                }
                 if f.actions.format != Format::None {
                     o.insert("format".into(), format_json(&f.actions.format));
                     o.insert("display".into(), json!(f.value.first().map(|v| pdfcraft_engine::form_scripts::format_value(&f.actions.format, v))));
@@ -582,8 +586,8 @@ impl Automation {
     }
 
     pub(crate) fn form_set_props(&mut self, a: &Args) -> Result<Value> {
-        if a.get("widget").is_some() && a.get("caption").is_none() && a.get("export_value").is_none() {
-            return Err(bad("widget requires caption or export_value"));
+        if a.get("widget").is_some() && ["caption", "export_value", "check_style"].iter().all(|k| a.get(k).is_none()) {
+            return Err(bad("widget requires caption, export_value or check_style"));
         }
         let single = a.opt_str("field")?;
         let bulk = a.get("fields").is_some();
@@ -747,6 +751,12 @@ impl Automation {
                 Some(r) => return Err(ToolError::InvalidArgs(format!("rotation must be 0, 90, 180 or 270, not {r}"))),
             },
             actions: None,
+            check_widget: match a.opt_int("widget")? {
+                Some(n) if a.get("check_style").is_some() => {
+                    Some(usize::try_from(n).ok().and_then(|n| n.checked_sub(1)).ok_or_else(|| bad("widget must be a positive 1-based index"))?)
+                }
+                _ => None,
+            },
             check_style: match a.opt_str("check_style")? {
                 None => None,
                 Some(s) => Some(

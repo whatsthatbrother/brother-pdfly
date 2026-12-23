@@ -875,6 +875,35 @@ pub(crate) fn form_call(
 ///
 /// Text in the layers `hidden` names is left out.
 pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> Result<(Vec<TextLine>, bool), EditError> {
+    walk_page(doc, &page_dict(doc, page)?, hidden, false).map(|w| (w.lines, w.truncated))
+}
+
+/// The lines the form XObjects of `page` draw, as their glyphs show them ([`glyph_text_lines`] has
+/// the page's own). The flag is `true` when forms past the limits were left unread. For the
+/// redaction audit.
+pub fn form_glyph_lines(doc: &Document, page: &pdfcraft_model::Page) -> Result<(Vec<FormLine>, bool), EditError> {
+    let walked = walk_page(doc, page, &crate::layers::Hidden::default(), true)?;
+    Ok((walked.lines.into_iter().zip(walked.places).map(|(line, at)| FormLine { line, at }).collect(), walked.truncated))
+}
+
+/// A line a form XObject draws ([`form_glyph_lines`]).
+pub struct FormLine {
+    pub line: TextLine,
+    /// The operators that draw its form: the indices of the `Do`s from the page down, the first in
+    /// the page's streams parsed joined and each other in its form's own.
+    pub at: Vec<usize>,
+}
+
+/// What [`walk_page`] read.
+struct Walked {
+    lines: Vec<TextLine>,
+    /// With `glyphs`: the `Do`s that draw each line's form.
+    places: Vec<Vec<usize>>,
+    truncated: bool,
+}
+
+/// [`reading_lines`] of `p`, or with `glyphs` the lines of [`form_glyph_lines`].
+fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::Hidden, glyphs: bool) -> Result<Walked, EditError> {
     struct Walk<'a> {
         doc: &'a Document,
         lines: Vec<TextLine>,
@@ -882,6 +911,8 @@ pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers:
         path: Vec<pdfcraft_cos::ObjRef>,
         budget: FormBudget,
         hidden: &'a crate::layers::Hidden,
+        /// Read the glyphs of the forms only, and note where each line is drawn.
+        places: Option<Vec<Vec<usize>>>,
     }
     /// `stream` gives the stream number of the operator at an index of `ops`.
     fn walk(w: &mut Walk, ops: &[Op], resources: &Dict, carry: &mut Carry, stream: &dyn Fn(usize) -> usize) -> Result<(), EditError> {
@@ -889,7 +920,10 @@ pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers:
         let mut invoked = Vec::new();
         let (mut held, none) = (None, Dict::new());
         let properties = resource_dict(w.doc, resources, b"Properties", &mut held).unwrap_or(&none);
-        let shown = interpret(w.doc, ops, resources, &mut cache, carry, Some(&mut invoked), Some(properties))?;
+        let glyphs = w.places.is_some();
+        let shown = interpret(w.doc, ops, resources, &mut cache, carry, Some(&mut invoked), (!glyphs).then_some(properties))?;
+        // The page's own lines are another reading's.
+        let shown = if glyphs && carry.at.is_empty() { Vec::new() } else { shown };
         let hidden = w.hidden.marks(w.doc, ops, resources);
         let is_hidden = |i: usize| hidden.get(i).copied().unwrap_or(false);
         let mut last = None;
@@ -913,6 +947,9 @@ pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers:
                 last = None;
             }
             add_shown(&mut w.lines, &mut last, s, si);
+            if let Some(places) = &mut w.places {
+                places.resize(w.lines.len(), carry.at.clone());
+            }
         }
         for (i, name, ts) in forms {
             enter(w, resources, &name, ts, &mut carry.text_left, carry.containers.clone(), [carry.at.as_slice(), &[i]].concat())?;
@@ -963,11 +1000,11 @@ pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers:
         }
         Ok(())
     }
-    let p = page_dict(doc, page)?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let mut decode = DecodeBudget::page();
     let streams = content_streams_within(doc, &p.dict, &mut decode)?;
-    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), budget: FormBudget::new(decode), hidden };
+    let places = glyphs.then(Vec::new);
+    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), budget: FormBudget::new(decode), hidden, places };
     let mut carry = Carry::new();
     // Read the page's streams as the one stream they are, in one pass, as rendering and editing
     // do: a comment, an operator's operands or a marked-content sequence (its /ActualText too)
@@ -978,6 +1015,9 @@ pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers:
     let stream_of = |i: usize| ops.get(i).map_or(0, |op| pieces.pieces_of(op).0);
     carry.containers = std::rc::Rc::new(super::containers::Containers::collect(doc, &ops, &res));
     walk(&mut w, &ops, &res, &mut carry, &stream_of)?;
+    if let Some(places) = w.places {
+        return Ok(Walked { lines: w.lines, places, truncated: w.budget.truncated });
+    }
     let mut lines = w.lines;
     // A visual-order Indic font draws pre-base vowel signs before their consonant.
     for l in lines.iter_mut().filter(|l| l.visual_order && !l.actual_text) {
@@ -988,5 +1028,5 @@ pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers:
         }
     }
     lines.retain(|l| !l.text.trim().is_empty());
-    Ok((lines, w.budget.truncated))
+    Ok(Walked { lines, places: Vec::new(), truncated: w.budget.truncated })
 }

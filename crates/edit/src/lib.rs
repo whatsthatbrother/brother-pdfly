@@ -68,9 +68,9 @@ mod linebreak;
 pub mod paragraph_align;
 pub mod text;
 pub use text::{
-    BlockKey, BlockStyle, LineEdit, MAX_FORM_DEPTH, MAX_FORM_VISITS, RangeStyle, ReadingBlocks, RunSources, TextBlock, TextLine, TextSession,
-    block_overlapping, clear_block, glyph_text_lines, glyph_text_lines_with_blank_clips, reading_blocks, reading_blocks_checked, replace_block,
-    replace_line, rewrite_block, shown_blocks_checked, text_blocks, text_lines,
+    BlockKey, BlockStyle, FormLine, LineEdit, MAX_FORM_DEPTH, MAX_FORM_VISITS, RangeStyle, ReadingBlocks, RunSources, TextBlock, TextLine,
+    TextSession, block_overlapping, clear_block, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, reading_blocks,
+    reading_blocks_checked, replace_block, replace_line, rewrite_block, shown_blocks_checked, text_blocks, text_lines,
 };
 pub mod printer_marks;
 pub use printer_marks::{PrinterMarks, add_printer_marks};

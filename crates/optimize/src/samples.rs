@@ -96,6 +96,24 @@ pub fn decode_samples(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> R
     Ok(Samples { width, height, components: n, data, jpeg, bilevel: false, inverted: false })
 }
 
+/// Whether the stencil mask `s` (`/ImageMask true`) paints every one of its pixels, as a mask used to
+/// fill a box does. `false` when it can't be read.
+pub fn stencil_paints_all(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> bool {
+    let size = |key: &[u8]| s.dict.get(key).map(|v| doc.resolve(v)).and_then(|v| v.as_int()).and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
+    let (width, height) = (size(b"Width"), size(b"Height"));
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS || is_dct(s) != Some(false) {
+        return false;
+    }
+    // A 0 bit paints, unless the decode array turns them around.
+    let inverted = match s.dict.get(b"Decode") {
+        None => false,
+        Some(a) if is_identity_decode(doc, a, 1) => false,
+        Some(a) if is_inverted_decode(doc, a) => true,
+        Some(_) => return false,
+    };
+    unpack_bits(doc, s, width, height, inverted, budget).is_some_and(|px| px.iter().all(|v| *v == 0))
+}
+
 /// `[1 0]`: a bi-level image whose 1 bits are black.
 fn is_inverted_decode(doc: &Document, decode: &Object) -> bool {
     let decode = doc.resolve(decode);

@@ -21,11 +21,10 @@
 //! flags: Hidden or NoView hides the mark, not the text.
 //!
 //! Detection limits (documented, not hidden): other filled paths, slanted or bent strokes,
-//! shadings and patterns are not considered; a cover drawn with a translucent ExtGState
+//! shadings, patterns, boxes drawn as Type 3 glyphs, and pictures with a mask, of mixed colours or in
+//! CMYK, indexed colour, JPEG 2000, JBIG2 or fax are not considered; a cover drawn with a translucent ExtGState
 //! (`/ca`, `/CA < 1`) or a highlight or square with `/CA < 1` is not flagged; annotation rectangles are
-//! compared in unrotated user space, so pages with `/Rotate` may misalign; covers inside form
-//! XObjects are found, but only text drawn directly in the page content is checked under them,
-//! so text inside a form XObject is not audited; a `/Highlight` is judged by its own
+//! compared in unrotated user space, so pages with `/Rotate` may misalign; a `/Highlight` is judged by its own
 //! `/QuadPoints`, `/C` and `/CA`, never by its appearance stream (`/AP`), so a finding can differ
 //! from what a viewer paints.
 //!
@@ -157,6 +156,61 @@ impl Limits {
     const DEFAULT: Limits = Limits { comparisons: 50_000_000, covered_text: 64 << 20 };
 }
 
+/// A line of text on the page.
+struct Line {
+    drawn: TextLine,
+    /// When a form XObject draws it, the `Do`s that draw the form, from the page down (#3218).
+    at: Vec<usize>,
+}
+
+impl From<TextLine> for Line {
+    fn from(drawn: TextLine) -> Self {
+        Line { drawn, at: Vec::new() }
+    }
+}
+
+impl std::ops::Deref for Line {
+    type Target = TextLine;
+
+    fn deref(&self) -> &TextLine {
+        &self.drawn
+    }
+}
+
+/// Every line `page` draws: its own, and those of the forms it draws.
+fn page_lines(doc: &Document, page: &pdfcraft_model::Page, blank_clips: &mut std::collections::HashSet<usize>) -> Result<Vec<Line>, String> {
+    let own = pdfcraft_edit::glyph_text_lines_with_blank_clips(doc, page, blank_clips).map_err(|e| e.to_string())?;
+    let (inside, truncated) = pdfcraft_edit::form_glyph_lines(doc, page).map_err(|e| e.to_string())?;
+    if truncated {
+        return Err(AuditError::TooManyForms.to_string());
+    }
+    Ok(own.into_iter().map(Line::from).chain(inside.into_iter().map(|f| Line { drawn: f.line, at: f.at })).collect())
+}
+
+/// The colour a picture of 8-bit `samples` covers as: its lightest when all of it is dark, its darkest
+/// when all of it is white, `None` for anything else.
+fn solid_colour(samples: &[u8], components: usize) -> Option<[f64; 3]> {
+    let levels: Vec<f64> = (0..=u8::MAX).map(|v| f64::from(v) / 255.0).collect();
+    let rgb = |px: &[u8]| -> Option<[f64; 3]> {
+        let level = |i: usize| px.get(i).and_then(|v| levels.get(usize::from(*v))).copied();
+        if components == 1 { level(0).map(|v| [v; 3]) } else { Some([level(0)?, level(1)?, level(2)?]) }
+    };
+    let mut bounds: Option<([u8; 3], [u8; 3])> = None;
+    // The box around all the colours: a picture all dark has a dark light corner, and one all white a
+    // white dark corner. Nothing needs working out pixel by pixel.
+    for px in samples.chunks(components.max(1)) {
+        let at = |i: usize| px.get(if components == 1 { 0 } else { i }).copied().unwrap_or(0);
+        let px = [at(0), at(1), at(2)];
+        let (lo, hi) = bounds.get_or_insert((px, px));
+        for ((lo, hi), v) in lo.iter_mut().zip(hi.iter_mut()).zip(px) {
+            (*lo, *hi) = ((*lo).min(v), (*hi).max(v));
+        }
+    }
+    let (lo, hi) = bounds?;
+    let (darkest, lightest) = (rgb(&lo)?, rgb(&hi)?);
+    if contrast([1.0; 3], lightest) >= DARK_COVER { Some(lightest) } else { (luminance(darkest) >= WHITE_LUMINANCE).then_some(darkest) }
+}
+
 /// The work and report the audit has spent against its [`Limits`].
 struct Budget {
     limits: Limits,
@@ -172,7 +226,7 @@ impl Budget {
     /// Resets the comparison count for a page with these `lines`. A line costs its word boxes
     /// or its runs, whichever are more (at least one): a cover check walks the boxes, and the
     /// covered text walks the runs, which can draw no words at all (`( ) Tj`).
-    fn start_page(&mut self, lines: &[TextLine]) {
+    fn start_page(&mut self, lines: &[Line]) {
         self.comparisons = 0;
         // A word can reach beyond its line. If any coordinate is unusable, keep the
         // ordinary checks for the whole page so this filter cannot hide a finding.
@@ -190,10 +244,10 @@ impl Budget {
     /// If any area might touch text, charge the full comparison cost for all its areas.
     fn hidden_text(
         &mut self,
-        lines: &[TextLine],
+        lines: &[Line],
         copying: bool,
         areas: &[[f64; 4]],
-        hides: impl Fn(&TextLine) -> bool,
+        hides: impl Fn(&Line) -> bool,
     ) -> Result<Option<String>, AuditError> {
         if lines.is_empty() || areas.is_empty() {
             return Ok(None);
@@ -261,7 +315,7 @@ fn audit(doc: &Document, limits: Limits) -> Result<Vec<AuditFinding>, AuditError
         // The glyphs themselves: `/ActualText` is the file's own claim about them, and an empty
         // or substitute one must not hide text a cover sits on.
         let mut blank_clips = std::collections::HashSet::new();
-        let lines = pdfcraft_edit::glyph_text_lines_with_blank_clips(doc, page, &mut blank_clips).map_err(|e| AuditError::Text(n, e.to_string()))?;
+        let lines = page_lines(doc, page, &mut blank_clips).map_err(|e| AuditError::Text(n, e))?;
         budget.start_page(&lines);
         // 1. Opaque rectangles (filled, or painted by a thick stroke) over extractable text.
         for r in cover::filled_rects(doc, &page.dict, &blank_clips)? {
@@ -330,13 +384,19 @@ fn reported(rect: [f64; 4], crop: [f64; 4]) -> [f64; 4] {
 /// the contrast check and are not flagged. A line can join runs painted before and after the
 /// cover; the later ones are drawn on it in the same low-contrast color, so they are unreadable
 /// too.
-fn is_cover(rect: &cover::FilledRect, line: &TextLine) -> bool {
-    rect.pos > line.first_paint_pos() && covers(&rect.rect, line) && {
+fn is_cover(rect: &cover::FilledRect, line: &Line) -> bool {
+    painted_after(rect, line, line.first_paint_pos()) && covers(&rect.rect, line) && {
         // Grey or coloured text would be readable drawn on the box, but this text is under it
         // (upstream report #4770). A line whose later runs may be drawn on the box keeps the test.
-        let under = rect.pos > line.last_paint_pos() && contrast([1.0; 3], rect.rgb) >= DARK_COVER;
+        let under = painted_after(rect, line, line.last_paint_pos()) && contrast([1.0; 3], rect.rgb) >= DARK_COVER;
         under || contrast(line.color, rect.rgb) < COVER_CONTRAST
     }
+}
+
+/// Whether `rect` is painted after the operator at `pos` of `line`, wherever in the page's forms
+/// either is drawn.
+fn painted_after(rect: &cover::FilledRect, line: &Line, pos: (usize, usize)) -> bool {
+    if line.at.is_empty() { rect.pos > pos } else { rect.after(&line.at, pos.1) }
 }
 
 /// What a painted rectangle does to the text under it: white or nearly so, it whites the text out
@@ -347,17 +407,18 @@ fn rect_kind(rect: &cover::FilledRect) -> FindingKind {
 
 /// Does `rect` hide `line`: painted after the start of the line and over it, and white or a cover
 /// ([`is_cover`]). Light covers in between (table shading) are not flagged.
-fn hides(rect: &cover::FilledRect, line: &TextLine) -> bool {
+fn hides(rect: &cover::FilledRect, line: &Line) -> bool {
     let kind = rect_kind(rect);
     let hides = match kind {
-        FindingKind::HiddenUnderWhite => rect.pos > line.first_paint_pos() && covers(&rect.rect, line),
+        FindingKind::HiddenUnderWhite => painted_after(rect, line, line.first_paint_pos()) && covers(&rect.rect, line),
         _ => is_cover(rect, line),
     };
     hides
-        && !rect
-            .glyph_source
-            .as_ref()
-            .is_some_and(|source| line.drawn_within(&source.operators) && !(source.painted && kind == FindingKind::HiddenUnderWhite))
+        && !rect.glyph_source.as_ref().is_some_and(|source| {
+            rect.form().eq(line.at.iter().copied())
+                && line.drawn_within(&source.operators)
+                && !(source.painted && kind == FindingKind::HiddenUnderWhite)
+        })
 }
 
 /// Does `cover` hide a substantial part of what `line` draws? Three ways, any is enough:

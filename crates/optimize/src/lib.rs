@@ -58,7 +58,7 @@ use pdfcraft_filters::{Filter, Params};
 pub use images::{ImageMeasurement, ImageTarget, effective_resolutions, image_measurements, recolour_image};
 pub use pool::give_way_to_other_programs;
 pub use predict::FlatePredictor;
-pub use samples::{NotDecoded, Samples, decode_samples, encode_samples};
+pub use samples::{NotDecoded, Samples, decode_samples, encode_samples, stencil_paints_all};
 pub use tiles::{DOWNSAMPLED_ABOVE, TileReport, tile_large_images};
 
 #[derive(Debug, thiserror::Error)]

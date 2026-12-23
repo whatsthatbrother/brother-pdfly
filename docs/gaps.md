@@ -207,6 +207,16 @@ update the numbers.
   whatever the weight and slant of the missing font); numeric XFA fields showing raw values instead of their number
   picture (#5820: optional decimals, leading zeros, words and undefined locales stay raw, and so does data drawn as
   text in a read-only field).
+- **Round 2, day 6 (2026-12-23), left over from days 1 to 5, each with a test:** the redaction audit passing over text
+  under a picture that is black or white all over, inline ones and stencils included (#3117: a picture with a mask, of
+  mixed colours or in a format listed in `crates/audit/README.md`, and a box drawn as a Type 3 glyph, are still not
+  judged), and over text a form XObject draws (#3218); one mark written over a radio group whose buttons have marks of
+  their own (#6682); a typed password kept in the file when its field, listed by a parent it does not name, is flattened
+  or deleted (#7979).
+- **Checked on day 6 and already right:** italic and bold words inside a paragraph stay in it in the Word file (#4158;
+  tried with a paragraph of three lines). Files vanishing on a network share (#5001): nothing in the save touches a
+  folder's attributes; `packaging/windows/check-share-and-system.ps1` saves to a share on a real Windows, and installs
+  the MSI as the system account (#5879).
 - **Round 2, day 5 (2026-12-23), each with a test:** Extract and Split dropping structure tags (#7025: each part keeps
   the tags of its own pages; Insert from File still drops them); Compare Files freezing the window (#3920: files of more
   than a few pages are compared in the background, with progress and Cancel, and an edit or a closed file meanwhile drops
@@ -232,14 +242,11 @@ update the numbers.
   signature labels and redaction overlay text still draw only WinAnsi; Chinese,
   Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?`;
   about 25 printing, startup and display reports name no file or cause to test.
-- **Read on day 1 and left:** #7385 and #6401 are in the shared libraries; a page tree kid without its parent
-  (#7979); mixed radio marks (#6682); XFA packets nothing uses (#5155) and unbound XFA data (#5337); images and forms
-  as covers in the redaction audit (#3117, #3218); italic runs as
-  paragraphs of their own in Word (#4158); a tag's replacement text ignored when reading text (#3660). Not checked
+- **Read on day 1 and left:** #7385 and #6401 are in the shared libraries; XFA packets nothing uses (#5155) and unbound
+  XFA data (#5337); a tag's replacement text ignored when reading text (#3660). Not checked
   against our code, for want of a file or time: images dropped by extract (#5031, #5011), selection across
   columns (#3682), an XFA number's picture (#5820), a first signature judged invalid after a second (#4817), hidden
-  CAD layers still drawn (#2986), text lost in an 821-page book (#3170), and files that vanish on a network
-  share (#5001).
+  CAD layers still drawn (#2986), and text lost in an 821-page book (#3170).
 - **Fix verified (2026-10-14):** raw-deflate fallback returns a decoding-limit error instead of
   accepting an empty partial stream when a misleading zlib header triggers a retry. Synthetic
   filter and COS stream regressions cover refusal at the limit and decoding within it.
