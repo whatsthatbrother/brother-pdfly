@@ -466,3 +466,17 @@ pub fn pick_page_display(h: &mut Harness<'static, PdfCraftApp>, row: &str) {
     h.get_by_label(row).click();
     h.run_steps(4);
 }
+
+/// Deliberately pick a page-sized image before exercising Copy or Edit on it. Plain clicks are for reading.
+pub fn pick_page_picture(h: &mut Harness<'_, PdfCraftApp>, at: egui::Pos2) {
+    h.hover_at(at);
+    let modifiers = egui::Modifiers::COMMAND;
+    h.event(egui::Event::ModifiersChanged(modifiers));
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers });
+        h.run_steps(1);
+    }
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    h.run_steps(2);
+}

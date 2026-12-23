@@ -5,7 +5,7 @@ Brother Pdfly is part of **Brother Workly Office**. It is a modified version of
 
 | | |
 |---|---|
-| Upstream | PdfCraft 0.23.1, commit `95ca06887e9e8659f54dc0c5a147bd2514bfaab3` (2026-12-20) |
+| Upstream | PdfCraft 0.23.1, commit `edc23bddb63278209e5fb21221f5fc3ceaa9e024` (2026-12-23) |
 | Upstream copyright | Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors |
 | Upstream licence | MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)) |
 | Brother Pdfly licence | the same: MIT OR Apache-2.0, at your option |
