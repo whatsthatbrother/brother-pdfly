@@ -202,11 +202,22 @@ update the numbers.
   IMM forms' certification judged altered (#2759) and pages laid out on the first page area (#5117), which need the
   forms themselves.
 - **Round 2, day 4 (2026-12-23), each with a test:** Combine Files dropping structure tags (#7025: one tree, roles, IDs
-  and languages told apart; checked with Poppler's structure reader too; Insert from File still drops them, the PDF/UA identification is not kept, and a file whose tree passes 1,000,000 elements or 200 levels counts as
+  and languages told apart; checked with Poppler's structure reader too; the PDF/UA identification is not kept, and a file whose tree passes 1,000,000 elements or 200 levels counts as
   untagged); Greek and Cyrillic in fonts the file doesn't embed drawn as blank space (#2908, #3604: from Inter Regular,
   whatever the weight and slant of the missing font); numeric XFA fields showing raw values instead of their number
   picture (#5820: optional decimals, leading zeros, words and undefined locales stay raw, and so does data drawn as
   text in a read-only field).
+- **Round 2, day 7 (2026-12-23), left over from days 1 to 5, each with a test:** the replacement text of a structure
+  element ignored in reading, Find and Copy (#3660: only for an element that is one line of the page's own content; the
+  Word and HTML export still writes the content's own text); two columns of prose read alternately when their paragraphs
+  start at the same heights or one has a hole (#3682: `crates/render/src/text/columns.rs`; a page counts as columns by
+  its shape, so a table whose cells all hold three lines or more can be taken for one); comments and fields on a layer
+  that is off still drawn (#2986: a visibility expression on them is not read; page content was hidden already);
+  Insert Pages from File dropping structure tags (#7025: into a tagged document only).
+- **Checked on day 7 and already right:** one form data packet however many fields are filled (#5155), data no field is
+  bound to kept (#5337), text in Type 1C fonts whose letters have made-up names (#3170, with such a font; the 821-page
+  book itself was not at hand). Decided and left: a data reference inside an XFA section with no data of its own is
+  looked up under that section, as the specification's empty data group for it has it (#5442).
 - **Round 2, day 6 (2026-12-23), left over from days 1 to 5, each with a test:** the redaction audit passing over text
   under a picture that is black or white all over, inline ones and stencils included (#3117: a picture with a mask, of
   mixed colours or in a format listed in `crates/audit/README.md`, and a box drawn as a Type 3 glyph, are still not
@@ -218,7 +229,7 @@ update the numbers.
   folder's attributes; `packaging/windows/check-share-and-system.ps1` saves to a share on a real Windows, and installs
   the MSI as the system account (#5879).
 - **Round 2, day 5 (2026-12-23), each with a test:** Extract and Split dropping structure tags (#7025: each part keeps
-  the tags of its own pages; Insert from File still drops them); Compare Files freezing the window (#3920: files of more
+  the tags of its own pages); Compare Files freezing the window (#3920: files of more
   than a few pages are compared in the background, with progress and Cancel, and an edit or a closed file meanwhile drops
   the result; other long work is still on the UI thread); XFA fields and repeating sections bound by a data reference
   such as `$.ORDER.NUMBER` or `$.ITEMS[*]` showing nothing (#5442: predicates, `..` and data connections are still not
@@ -242,11 +253,7 @@ update the numbers.
   signature labels and redaction overlay text still draw only WinAnsi; Chinese,
   Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?`;
   about 25 printing, startup and display reports name no file or cause to test.
-- **Read on day 1 and left:** #7385 and #6401 are in the shared libraries; XFA packets nothing uses (#5155) and unbound
-  XFA data (#5337); a tag's replacement text ignored when reading text (#3660). Not checked
-  against our code, for want of a file or time: images dropped by extract (#5031, #5011), selection across
-  columns (#3682), an XFA number's picture (#5820), a first signature judged invalid after a second (#4817), hidden
-  CAD layers still drawn (#2986), and text lost in an 821-page book (#3170).
+- **Read on day 1 and left:** #7385 and #6401 are in the shared libraries.
 - **Fix verified (2026-10-14):** raw-deflate fallback returns a decoding-limit error instead of
   accepting an empty partial stream when a misleading zlib header triggers a retry. Synthetic
   filter and COS stream regressions cover refusal at the limit and decoding within it.

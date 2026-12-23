@@ -513,7 +513,7 @@ fn arrange(glyphs: &[TextGlyph]) -> (Vec<usize>, Vec<u32>, Vec<bool>) {
     // 3. Block order.
     // A barcode drawn with a font is a picture, not text to read: it comes after the page's text
     // and does not hold up the column beside it.
-    let (mut remaining, barcodes): (Vec<usize>, Vec<usize>) =
+    let (text_blocks, barcodes): (Vec<usize>, Vec<usize>) =
         (0..blocks.len()).partition(|&b| blocks[b].0.first().and_then(|&s| segs.get(s)).is_none_or(|s| !s.barcode));
     let mut block_order: Vec<usize> = Vec::with_capacity(blocks.len());
     // A block to the left of `cb` that shares at least half the height of the shorter one: it reads first.
@@ -524,7 +524,22 @@ fn arrange(glyphs: &[TextGlyph]) -> (Vec<usize>, Vec<u32>, Vec<bool>) {
     // The box of a block's first line. Every block is created with one segment, so the block's own box is a fallback
     // that is never used.
     let first_line = |b: usize| blocks[b].0.first().and_then(|&s| segs.get(s)).map_or(blocks[b].1, |s| s.bbox);
-    while let Some(&top) = remaining.iter().min_by(|a, b| blocks[**a].1[1].total_cmp(&blocks[**b].1[1])) {
+    // Columns of prose are read one after another, each in the order below.
+    let sized: Vec<super::columns::Block> = blocks
+        .iter()
+        .map(|(lines, rect)| {
+            let h = lines.iter().filter_map(|&s| segs.get(s)).map(|s| s.h).fold(0.0, f32::max);
+            super::columns::Block { rect: *rect, lines: lines.len(), h }
+        })
+        .collect();
+    let mut groups = super::columns::groups(&sized, &text_blocks).into_iter();
+    let mut remaining: Vec<usize> = Vec::new();
+    loop {
+        if remaining.is_empty() {
+            let Some(next) = groups.next() else { break };
+            remaining = next;
+        }
+        let Some(&top) = remaining.iter().min_by(|a, b| blocks[**a].1[1].total_cmp(&blocks[**b].1[1])) else { break };
         // A column goes on past a paragraph gap (#3658): the nearest block below the one just read that overlaps it
         // horizontally comes next, if the gap above it is at most two and a half heights of the last line read (a
         // footer, a footnote or a caption under a figure is further) and no other unread block

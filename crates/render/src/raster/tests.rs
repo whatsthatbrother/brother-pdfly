@@ -11976,3 +11976,29 @@ fn a_to_unicode_cmap_reads_its_mappings_past_a_token_it_cannot_parse() {
     let unclosed = format!("{body}{}{}", "(".repeat(4096), "x".repeat(1 << 16));
     assert!(CMap::parse(unclosed.as_bytes(), |_| None).is_some_and(|c| c.lookup_bf_string(0x48).is_some()));
 }
+
+/// An annotation on a layer that is off isn't drawn, whichever way it names the layer (#2986).
+#[test]
+fn an_annotation_on_a_hidden_layer_is_not_drawn() {
+    let red = |oc: &str, layers: Vec<(i32, i32, bool)>| {
+        let pdf = format!(
+            "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 8 0 R] /D << /OFF [5 0 R] >> >> >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [6 0 R] >> endobj
+5 0 obj << /Type /OCG /Name (A) >> endobj
+6 0 obj << /Type /Annot /Subtype /Stamp /F 4 /Rect [0 0 100 100] /AP << /N 7 0 R >> {oc} >> endobj
+7 0 obj << /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Length 27 >> stream
+1 0 0 rg 0 0 100 100 re f  
+endstream endobj
+8 0 obj << /Type /OCG /Name (B) >> endobj
+trailer << /Root 1 0 R >>
+%%EOF"
+        );
+        auto_state_red(pdf.into_bytes(), RenderConfig { layers: Arc::new(layers), ..Default::default() })
+    };
+    assert!(red("", vec![]) && red("/OC 8 0 R", vec![]), "on no layer, and on one that is on");
+    assert!(!red("/OC 5 0 R", vec![]) && !red("/OC << /Type /OCMD /OCGs [5 0 R] >>", vec![]), "its layer is off");
+    assert!(red("/OC << /Type /OCMD /OCGs [5 0 R 8 0 R] >>", vec![]), "one of its layers is on");
+    assert!(red("/OC 5 0 R", vec![(5, 0, true)]) && !red("/OC 8 0 R", vec![(8, 0, false)]), "as the layer is switched");
+}

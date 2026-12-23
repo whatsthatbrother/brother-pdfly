@@ -806,9 +806,11 @@ const SIDE_BY_SIDE_LINES: usize = 256;
 
 use craft_pdf::interpret::TransformExt;
 
+mod columns;
 mod device;
 mod layout;
 mod order;
+mod tagged;
 
 use device::{CELL_GAP, WORD_GAP};
 #[cfg(test)]

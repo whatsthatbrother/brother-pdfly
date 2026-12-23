@@ -10,7 +10,10 @@
 ### Fixed
 
 - **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
-- **Combine Files, Extract and Split** keep the tags of tagged files, so screen readers still read the result in order.
+- **Copying, Find and reading text** go down one column and then the next on pages set in two or more columns, and use
+  the corrected words a tagged file gives for a line, as good scans do.
+- **Layers:** comments and form fields on a layer that is switched off are hidden with it.
+- **Combine Files, Extract, Split and Insert from File** keep the tags of tagged files, so screen readers still read the result in order.
 - **Compare Files** no longer freezes the window: longer files are compared in the background, with progress and Cancel.
 - **Signatures:** a document locked by "Lock document after signing" is not signed again, which would have made the first
   signature invalid, and later changes to it are reported.

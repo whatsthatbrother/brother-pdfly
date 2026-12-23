@@ -50,6 +50,10 @@ pub(super) struct TextDevice {
     partial_replacement: bool,
     /// What is left of [`MAX_ACTUAL_TEXT`] for this page.
     actual_budget: usize,
+    /// The replacement text of structure elements, by marked-content number ([`super::tagged`]).
+    pub(super) tagged: HashMap<i32, Vec<u8>>,
+    /// The open replacement is one of those: the content's own may take its place.
+    actual_tagged: bool,
 }
 
 /// An `/ActualText` replacement: the glyph standing for it in `TextDevice::glyphs` (none for an
@@ -336,6 +340,8 @@ impl TextDevice {
             actual_cropped: false,
             partial_replacement: false,
             actual_budget: MAX_ACTUAL_TEXT,
+            tagged: HashMap::new(),
+            actual_tagged: false,
         }
     }
 
@@ -360,6 +366,9 @@ impl TextDevice {
         let paint_filtered = std::mem::take(&mut self.paint_filtered);
         let paint_cropped = std::mem::take(&mut self.paint_cropped);
         let cropped = std::mem::take(&mut self.actual_cropped);
+        // A tag's replacement for several lines can't say which of its words are on which: found or
+        // redacted by one box, the others would be missed. The lines keep their own text.
+        let closed = closed && !std::mem::take(&mut self.actual_tagged);
         if std::mem::take(&mut self.actual_filtered) {
             // ActualText has no mapping from replacement words to individual glyphs. A mixed
             // span cannot be filtered honestly; a wholly excluded span can simply be omitted.
@@ -689,8 +698,21 @@ impl<'a> Device<'a> for TextDevice {
         if self.excluded_depth.is_none() && self.filter.excludes(tag, mcid) {
             self.excluded_depth = Some(self.depth);
         }
+        if self.actual.is_none()
+            && let Some(text) = mcid.and_then(|id| self.tagged.get(&id).cloned())
+        {
+            self.actual_text(&text);
+            self.actual_tagged = self.actual.is_some();
+        }
     }
     fn actual_text(&mut self, text: &[u8]) {
+        // The content's own replacement is closer to the glyphs than its tag's.
+        if self.actual_tagged && self.excluded_depth.is_none() {
+            self.actual_tagged = false;
+            if let Some((_, _, drawn, _)) = self.actual.take() {
+                self.glyphs.extend(drawn.into_iter().filter(|d| !d.2.text.chars().all(char::is_control)));
+            }
+        }
         // A replacement nested in another is already covered by the outer one.
         if self.actual.is_none() && self.excluded_depth.is_none() && text.len() <= self.actual_budget {
             let raw = text.len();
@@ -756,6 +778,7 @@ pub(crate) fn extract_page_filtered(pdf: &Pdf, page: usize, settings: &Interpret
     let mut dev = TextDevice::new();
     dev.page = initial.transform_rect_bbox(Rect::new(c.x0, c.y0, c.x1, c.y1));
     dev.filter = filter;
+    dev.tagged = super::tagged::replacements(pdf, p);
     interpret_page(p, &mut ctx, &mut dev);
     // A replacement the content never closed ends with the page.
     dev.finish();

@@ -4494,3 +4494,64 @@ fn an_unattached_alphabetic_mark_reads_with_the_glyphs_at_its_place() {
     let text = layout(v).plain_text();
     assert_eq!(text, "שלום\u{345}ab");
 }
+
+/// The words a structure element gives in place of its content are the ones read and found, such as the
+/// corrected line of an OCR layer (#3660); a line's own replacement comes before its tag's, and one that
+/// stands for two lines is left out, as it can't say what is on which.
+#[test]
+fn a_tags_replacement_text_is_read_in_place_of_its_content() {
+    let read = |content: &str| {
+        let pdf = format!(
+            "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Contents 4 0 R /StructParents 3 /Resources << /Font << /F 5 0 R >> >> >> endobj
+4 0 obj << /Length {} >> stream
+{content}
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+6 0 obj << /Type /StructTreeRoot /K [7 0 R 8 0 R] /ParentTree << /Kids [<< /Limits [3 3] /Nums [3 [7 0 R 8 0 R]] >>] >> >> endobj
+7 0 obj << /Type /StructElem /S /Span /P 6 0 R /Pg 3 0 R /K 0 /ActualText (an appointment online) >> endobj
+8 0 obj << /Type /StructElem /S /P /P 6 0 R /Pg 3 0 R /K [1] >> endobj
+trailer << /Root 1 0 R >>
+%%EOF",
+            content.len()
+        );
+        let pdf = Pdf::new(pdf.into_bytes()).unwrap();
+        extract_page(&pdf, 0, &InterpreterSettings::default()).unwrap().plain_text()
+    };
+    let plain = "/P << /MCID 1 >> BDC BT /F 12 Tf 20 60 Td (Plain) Tj ET EMC";
+    let line = |props: &str, more: &str| {
+        format!("/Span << /MCID 0 {props} >> BDC BT /F 12 Tf 3 Tr 20 100 Td (an appointroP.nt online) Tj {more} ET EMC {plain}")
+    };
+    assert_eq!(read(&line("", "")), "an appointment online\nPlain");
+    assert_eq!(read(&line("/ActualText (closer)", "")), "closer\nPlain");
+    assert_eq!(read(&line("", "0 -20 Td (second) Tj")), "an appointroP.nt online\nsecond\nPlain");
+}
+
+/// Two columns of prose read one after the other even when their paragraphs start at the same heights,
+/// or one has a hole (#3682); a table's rows of short cells still read across.
+#[test]
+fn columns_of_prose_read_to_their_end() {
+    let page = |left: &[f32], right: &[f32], long: bool| {
+        let mut v = Vec::new();
+        for (name, x, tops) in [("L", 10.0, left), ("R", 260.0, right)] {
+            for (i, top) in tops.iter().enumerate() {
+                for row in 0..if long { 3u8 } else { 1 } {
+                    word(
+                        &mut v,
+                        &format!("{name}{}{}{}", i + 1, ["a", "b", "c"][usize::from(row)], "x".repeat(22)),
+                        x,
+                        top + 14.0 * f32::from(row),
+                        6.0,
+                    );
+                }
+            }
+        }
+        layout(v).plain_text().lines().map(|l| l.get(..3).unwrap_or(l).to_owned()).collect::<Vec<_>>().join(" ")
+    };
+    let wanted = "L1a L1b L1c L2a L2b L2c R1a R1b R1c R2a R2b R2c";
+    assert_eq!(page(&[10.0, 70.0], &[10.0, 70.0], true), wanted, "at the same heights");
+    assert_eq!(page(&[10.0, 130.0], &[10.0, 70.0], true), wanted, "with a hole");
+    assert_eq!(page(&[10.0, 40.0, 70.0, 100.0], &[10.0, 40.0, 70.0, 100.0], false), "L1a R1a L2a R2a L3a R3a L4a R4a", "rows");
+}

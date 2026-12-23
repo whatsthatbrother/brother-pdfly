@@ -14,7 +14,7 @@
 //!   the kids that lead to a widget on those pages: the rest of the form stays behind with its
 //!   values;
 //! - structure-tree links (`/StructParent(s)`) and article beads (`/B`) are removed, because the
-//!   source structure tree is not copied with the pages; Combine Files copies it after (`tags`);
+//!   source structure tree is not copied with the pages; Combine and Insert Files copy it after (`tags`);
 //! - named destinations are resolved against the source's name tree and become explicit ones;
 //! - layers (optional content groups) used by the pages are registered in the destination's
 //!   `/OCProperties`, keeping their default on/off state.
@@ -140,6 +140,7 @@ pub fn insert_file_pages(
 ) -> Result<ImportOutcome, OrganizeError> {
     let before: HashSet<u32> = dst.object_numbers().into_iter().collect();
     let imported = import_pages_mapped(dst, src, src_pages, at, conflicts)?;
+    tags::insert(dst, src, &imported, at)?;
     let created = added_objects(dst, &before);
     crate::dedupe::dedupe_resources(dst, &created, true);
     let outline = source_outline(src, imported.page_map);

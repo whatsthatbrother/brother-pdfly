@@ -1,7 +1,8 @@
 //! The structure trees (tags, ISO 32000-2 §14.7) of the files Combine Files puts together: one
 //! tree in the result, holding each file's under a common Document element, so a document
 //! assembled from accessible parts stays accessible (upstream report #7025). Extract Pages and
-//! Split keep the part of the tree that is on their pages.
+//! Split keep the part of the tree that is on their pages, and Insert Pages from File puts it into
+//! the tree of the document the pages go to.
 //!
 //! The elements are copied, not the source's parent tree: that is built again from the marked
 //! content and objects the copied elements list, which numbers it without collisions.
@@ -254,21 +255,8 @@ impl Tags {
             top = vec![above];
         }
 
-        let mut numbers = Vec::new();
         let mut next = 0i64;
-        for ((num, generation), elements) in self.marked {
-            let last = elements.keys().next_back().copied().unwrap_or_default();
-            let list = (0..=last).map(|i| elements.get(&i).map_or(Object::Null, |r| Object::Ref(*r))).collect();
-            let list = dst.add(Object::Array(list));
-            dst.update_dict(ObjRef::new(num, generation), |d| d.set(b"StructParents".to_vec(), Object::Int(next)))?;
-            numbers.extend([Object::Int(next), Object::Ref(list)]);
-            next = next.saturating_add(1);
-        }
-        for ((num, generation), element) in self.objects {
-            dst.update_dict(ObjRef::new(num, generation), |d| d.set(b"StructParent".to_vec(), Object::Int(next)))?;
-            numbers.extend([Object::Int(next), Object::Ref(element)]);
-            next = next.saturating_add(1);
-        }
+        let numbers = number(dst, &self.marked, &self.objects, &mut next)?;
         let mut parents = Dict::new();
         parents.set(b"Nums".to_vec(), Object::Array(numbers));
         let parents = dst.add(Object::Dict(parents));
@@ -288,10 +276,7 @@ impl Tags {
             d.set(b"Namespaces".to_vec(), Object::Array(self.namespaces));
         }
         if !self.ids.is_empty() {
-            let names = self.ids.iter().flat_map(|(id, r)| [Object::String(PdfString::literal(id.clone())), Object::Ref(*r)]).collect();
-            let mut tree = Dict::new();
-            tree.set(b"Names".to_vec(), Object::Array(names));
-            d.set(b"IDTree".to_vec(), Object::Ref(dst.add(Object::Dict(tree))));
+            d.set(b"IDTree".to_vec(), id_tree(dst, &self.ids));
         }
         dst.set(root, Object::Dict(d));
         let all_tagged = self.tagged == self.files;
@@ -306,6 +291,187 @@ impl Tags {
         })?;
         Ok(())
     }
+}
+
+/// Give each page and form of `marked`, and each annotation of `objects`, its number from `next` on,
+/// and return what the parent tree lists for them.
+fn number(
+    dst: &mut Document,
+    marked: &BTreeMap<(u32, u16), BTreeMap<usize, ObjRef>>,
+    objects: &BTreeMap<(u32, u16), ObjRef>,
+    next: &mut i64,
+) -> Result<Vec<Object>, OrganizeError> {
+    let mut numbers = Vec::new();
+    for ((num, generation), elements) in marked {
+        let last = elements.keys().next_back().copied().unwrap_or_default();
+        let list = (0..=last).map(|i| elements.get(&i).map_or(Object::Null, |r| Object::Ref(*r))).collect();
+        let list = dst.add(Object::Array(list));
+        dst.update_dict(ObjRef::new(*num, *generation), |d| d.set(b"StructParents".to_vec(), Object::Int(*next)))?;
+        numbers.extend([Object::Int(*next), Object::Ref(list)]);
+        *next = next.saturating_add(1);
+    }
+    for ((num, generation), element) in objects {
+        dst.update_dict(ObjRef::new(*num, *generation), |d| d.set(b"StructParent".to_vec(), Object::Int(*next)))?;
+        numbers.extend([Object::Int(*next), Object::Ref(*element)]);
+        *next = next.saturating_add(1);
+    }
+    Ok(numbers)
+}
+
+/// The tree of element IDs, as one list.
+fn id_tree(dst: &mut Document, ids: &BTreeMap<Vec<u8>, ObjRef>) -> Object {
+    let names = ids.iter().flat_map(|(id, r)| [Object::String(PdfString::literal(id.clone())), Object::Ref(*r)]).collect();
+    let mut tree = Dict::new();
+    tree.set(b"Names".to_vec(), Object::Array(names));
+    Object::Ref(dst.add(Object::Dict(tree)))
+}
+
+/// Insert Pages from File: the tags of the pages `imported` brought into the tagged document `dst` at
+/// page `at`, put into its tree where those pages went. A document without tags stays so: marking
+/// some of its pages would claim more for it than is there.
+pub(super) fn insert(dst: &mut Document, src: &Document, imported: &Imported, at: usize) -> Result<(), OrganizeError> {
+    let Some(catalog) = dst.root() else { return Ok(()) };
+    let found = dst.get(catalog).as_dict().and_then(|c| c.get(b"StructTreeRoot").cloned());
+    // A tree root held in the catalog itself isn't valid, and has no reference its elements could name.
+    let Some(root) = found.as_ref().and_then(Object::as_ref) else { return Ok(()) };
+    let Some(mut tree) = dst.get(root).as_dict().cloned() else { return Ok(()) };
+    let ids = ids_of(dst, tree.get(b"IDTree"));
+    // Its suffix tells the new IDs from those of files put in before.
+    let used = |n: usize| ids.keys().any(|id| id.ends_with(format!("-{n}").as_bytes()));
+    let files = (1..=ids.len().saturating_add(1)).find(|n| !used(n.saturating_add(1))).unwrap_or(1);
+    let entry = |key: &[u8]| tree.get(key).and_then(|m| dst.dict(m)).unwrap_or_default();
+    let lang = dst.get(catalog).as_dict().and_then(|c| c.get(b"Lang").cloned());
+    let mut tags = Tags {
+        roles: entry(b"RoleMap"),
+        classes: entry(b"ClassMap"),
+        ids,
+        lang: lang.and_then(|l| dst.resolve(&l).as_string().cloned()),
+        files,
+        ..Tags::default()
+    };
+    let reach = Reach::of(src).map(|r| r.on(src, imported));
+    tags.add_reached(dst, src, imported, false, reach)?;
+    if tags.top.is_empty() {
+        return Ok(());
+    }
+
+    let mut next = Reach::of(dst).and_then(|r| r.entries.keys().max().copied()).map_or(0, |n| n.saturating_add(1));
+    next = next.max(tree.int(b"ParentTreeNextKey").unwrap_or(0));
+    let first = next;
+    let numbers = number(dst, &tags.marked, &tags.objects, &mut next)?;
+    let mut parents = tree.get(b"ParentTree").and_then(|p| dst.dict(p)).unwrap_or_default();
+    let kids = parents.get(b"Kids").and_then(|k| dst.resolve(k).as_array().cloned());
+    match kids {
+        // A tree of several nodes takes one more, with the highest numbers.
+        Some(mut kids) => {
+            let mut node = Dict::new();
+            node.set(b"Limits".to_vec(), Object::Array(vec![Object::Int(first), Object::Int(next.saturating_sub(1))]));
+            node.set(b"Nums".to_vec(), Object::Array(numbers));
+            kids.push(Object::Ref(dst.add(Object::Dict(node))));
+            parents.set(b"Kids".to_vec(), Object::Array(kids));
+        }
+        None => {
+            let mut nums = parents.get(b"Nums").and_then(|n| dst.resolve(n).as_array().cloned()).unwrap_or_default();
+            nums.extend(numbers);
+            parents.set(b"Nums".to_vec(), Object::Array(nums));
+        }
+    }
+    tree.set(b"ParentTree".to_vec(), Object::Ref(dst.add(Object::Dict(parents))));
+    tree.set(b"ParentTreeNextKey".to_vec(), Object::Int(next));
+    for (key, map) in [(&b"RoleMap"[..], tags.roles), (b"ClassMap", tags.classes)] {
+        if !map.is_empty() {
+            tree.set(key.to_vec(), Object::Dict(map));
+        }
+    }
+    if !tags.namespaces.is_empty() {
+        let mut namespaces = tree.get(b"Namespaces").and_then(|n| dst.resolve(n).as_array().cloned()).unwrap_or_default();
+        namespaces.extend(tags.namespaces);
+        tree.set(b"Namespaces".to_vec(), Object::Array(namespaces));
+    }
+    if !tags.ids.is_empty() {
+        tree.set(b"IDTree".to_vec(), id_tree(dst, &tags.ids));
+    }
+
+    // Under the one element that holds the document, else beside its top elements.
+    let list = |dst: &Document, d: &Dict| -> Vec<Object> {
+        let Some(k) = d.get(b"K") else { return Vec::new() };
+        match &*dst.resolve(k) {
+            Object::Array(a) => a.clone(),
+            Object::Null => Vec::new(),
+            _ => vec![k.clone()],
+        }
+    };
+    let top = list(dst, &tree);
+    let document = match top.as_slice() {
+        [one] => one.as_ref().filter(|r| dst.get(*r).as_dict().is_some_and(|d| d.name(b"S") == Some(b"Document"))),
+        _ => None,
+    };
+    let above = document.unwrap_or(root);
+    let mut kids = match document {
+        Some(r) => dst.get(r).as_dict().map(|d| list(dst, d)).unwrap_or_default(),
+        None => top,
+    };
+    // Before the first element that begins on a page after the new ones.
+    let pages: HashMap<ObjRef, usize> = pdfcraft_model::pages(dst).iter().enumerate().map(|(i, p)| (p.obj, i)).collect();
+    let after = at.saturating_add(imported.pages.len());
+    let mut left = MAX_ELEMENTS;
+    let place = kids.iter().position(|k| begins_on(dst, k, None, &pages, 0, &mut left).is_some_and(|p| p >= after)).unwrap_or(kids.len());
+    kids.splice(place..place, tags.top.iter().map(|r| Object::Ref(*r)));
+    for element in &tags.top {
+        set_parent(dst, *element, above);
+    }
+    let kids = Object::Array(kids);
+    match document {
+        Some(r) => dst.update_dict(r, |d| d.set(b"K".to_vec(), kids.clone()))?,
+        None => tree.set(b"K".to_vec(), kids),
+    }
+    dst.set(root, Object::Dict(tree));
+    Ok(())
+}
+
+/// The first page an element, or content item, has something on.
+fn begins_on(doc: &Document, item: &Object, page: Option<ObjRef>, pages: &HashMap<ObjRef, usize>, depth: usize, left: &mut usize) -> Option<usize> {
+    *left = left.checked_sub(1)?;
+    let item = doc.resolve(item);
+    let number = |page: Option<ObjRef>| page.and_then(|p| pages.get(&p).copied());
+    let d = match &*item {
+        Object::Int(_) => return number(page),
+        Object::Dict(d) if depth < MAX_DEPTH => d,
+        _ => return None,
+    };
+    let page = d.reference(b"Pg").or(page);
+    match d.get(b"K").map(|k| doc.resolve(k)) {
+        Some(kids) => match &*kids {
+            Object::Array(kids) => kids.iter().find_map(|k| begins_on(doc, k, page, pages, depth.saturating_add(1), left)),
+            _ => begins_on(doc, d.get(b"K")?, page, pages, depth.saturating_add(1), left),
+        },
+        None if d.contains(b"MCID") || d.contains(b"Obj") => number(page),
+        None => None,
+    }
+}
+
+/// The element IDs the name tree `tree` lists.
+fn ids_of(doc: &Document, tree: Option<&Object>) -> BTreeMap<Vec<u8>, ObjRef> {
+    let mut out = BTreeMap::new();
+    let mut seen = HashSet::new();
+    let mut pending: Vec<Object> = tree.into_iter().cloned().collect();
+    while let Some(node) = pending.pop() {
+        if node.as_ref().is_some_and(|r| !seen.insert(r)) || out.len() > MAX_ELEMENTS {
+            continue;
+        }
+        let Some(node) = doc.dict(&node) else { continue };
+        if let Some(names) = node.get(b"Names").map(|n| doc.resolve(n)) {
+            for [id, element] in names.as_array().map_or(&[][..], |a| a.as_chunks::<2>().0) {
+                if let (Some(id), Some(element)) = (doc.resolve(id).as_string(), element.as_ref()) {
+                    out.insert(id.bytes.clone(), element);
+                }
+            }
+        }
+        if let Some(kids) = node.get(b"Kids").map(|k| doc.resolve(k)) {
+            pending.extend(kids.as_array().into_iter().flatten().cloned());
+        }
+    }
+    out
 }
 
 /// A file's parent tree, read once: which elements are on which page, form or annotation.

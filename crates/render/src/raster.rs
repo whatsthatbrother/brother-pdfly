@@ -35,6 +35,7 @@ use hayro::{RenderSettings, render_into};
 
 use crate::{Pixels, ReadingColors};
 
+mod comment_layers;
 mod pool;
 
 use pool::lock;
@@ -464,6 +465,8 @@ fn render_page<'a>(
     } else {
         (settings, cache)
     };
+    let on_layers = catch_unwind(AssertUnwindSafe(|| comment_layers::hide(pdf, req.page, settings))).ok().flatten();
+    let settings = on_layers.as_ref().unwrap_or(settings);
     let reading = request_reading(config, &req);
     if req.kind == RequestKind::Text {
         return match catch_unwind(AssertUnwindSafe(|| crate::text::extract_page(pdf, req.page, settings))) {

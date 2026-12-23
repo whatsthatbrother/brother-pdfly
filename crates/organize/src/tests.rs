@@ -5853,7 +5853,7 @@ fn tag_list(doc: &Document) -> Vec<(String, pdfcraft_cos::Dict)> {
                 continue;
             }
             let (page, mcid) = match &kid {
-                Object::Dict(k) => (k.reference(b"Pg").unwrap(), k.int(b"MCID").unwrap()),
+                Object::Dict(k) => (k.reference(b"Pg").or(d.reference(b"Pg")).unwrap(), k.int(b"MCID").unwrap()),
                 other => (d.reference(b"Pg").unwrap(), other.as_int().unwrap()),
             };
             let n = doc.get(page).as_dict().unwrap().int(b"StructParents").unwrap();
@@ -5922,4 +5922,30 @@ fn extracted_pages_keep_their_tags() {
     }
     let two = full_roundtrip(&two);
     assert_eq!(tag_names(&tag_list(&two)), ["0 Document", "1 Table", "2 TH", "2 TD", "1 Link"]);
+}
+
+/// Insert Pages from File puts the tags of the new pages into the document's tree, between those of the
+/// pages around them (#7025); a second file's names and IDs are told apart, as in Combine Files. A
+/// document without tags takes none.
+#[test]
+fn inserted_pages_bring_their_tags() {
+    let (mut doc, other) = (tagged("P", "en"), tagged("H1", "sq"));
+    crate::insert_file_pages(&mut doc, &other, "other", &[0], 1, crate::FieldConflicts::Rename).unwrap();
+    let part = ["1 Document", "2 H1", "2 Table", "3 TD", "3 TD"];
+    let want = [&["0 Document", "1 P", "1 Table", "2 TD", "2 TH", "2 TD"][..], &part, &["1 Link"]].concat();
+    let once = full_roundtrip(&doc);
+    let tags = tag_list(&once);
+    assert_eq!(tag_names(&tags), want);
+    assert_eq!(tags[6].1.get(b"Lang").unwrap().as_string().unwrap().bytes, b"sq");
+    assert!(!tags[8].1.contains(b"Alt"), "it speaks of the page left behind");
+    // The whole file, at the end: its heading cell's ID is no other's.
+    crate::insert_file_pages(&mut doc, &other, "other", &[0, 1], 3, crate::FieldConflicts::Rename).unwrap();
+    let tags = tag_list(&full_roundtrip(&doc));
+    assert_eq!(tags.len(), 12 + 7);
+    let ids: Vec<Vec<u8>> = tags.iter().filter_map(|t| Some(t.1.get(b"ID")?.as_string()?.bytes.clone())).collect();
+    assert!(ids.len() == 2 && ids[0] != ids[1], "{ids:?}");
+
+    let mut plain = doc_c();
+    crate::insert_file_pages(&mut plain, &other, "other", &[0], 0, crate::FieldConflicts::Rename).unwrap();
+    assert!(!catalog(&plain).contains(b"StructTreeRoot"));
 }
