@@ -5799,3 +5799,108 @@ fn page_form_keeps_explicit_zero_area_for_caller_validation() {
 }
 
 mod separation;
+
+/// A tagged file: `role` is what its style `Body` stands for. Page 1 has a paragraph and a table
+/// cell headed by the cell on page 2, in one table that says what it shows; page 2 also a link.
+fn tagged(role: &str, lang: &str) -> Document {
+    let objects: Vec<String> = vec![
+        format!("<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 9 0 R /MarkInfo << /Marked true >> /Lang ({lang}) >>"),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /StructParents 0 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /StructParents 1 /Annots [7 0 R] >>".into(),
+        raw("/P << /MCID 0 >> BDC 0 0 1 1 re f EMC /TD << /MCID 1 >> BDC 0 0 1 1 re f EMC"),
+        raw("/TH << /MCID 0 >> BDC 0 0 1 1 re f EMC"),
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /StructParent 2 /A << /S /URI /URI (https://example.org) >> >>".into(),
+        "<< /Nums [0 [11 0 R 14 0 R] 1 [13 0 R] 2 15 0 R] >>".into(),
+        format!("<< /Type /StructTreeRoot /K 10 0 R /ParentTree 8 0 R /RoleMap << /Body /{role} >> /IDTree << /Names [(h) 13 0 R] >> >>"),
+        "<< /Type /StructElem /S /Document /P 9 0 R /K [11 0 R 12 0 R 15 0 R] >>".into(),
+        "<< /Type /StructElem /S /Body /P 10 0 R /Pg 3 0 R /K 0 >>".into(),
+        "<< /Type /StructElem /S /Table /P 10 0 R /Alt (both pages) /K [14 0 R 13 0 R 16 0 R] >>".into(),
+        "<< /Type /StructElem /S /TH /P 12 0 R /Pg 4 0 R /ID (h) /K 0 >>".into(),
+        "<< /Type /StructElem /S /TD /P 12 0 R /Pg 3 0 R /A << /O /Table /Headers [(h)] >> /K << /Type /MCR /MCID 1 >> >>".into(),
+        "<< /Type /StructElem /S /Link /P 10 0 R /Pg 4 0 R /K << /Type /OBJR /Obj 7 0 R >> >>".into(),
+        "<< /Type /StructElem /S /TD /P 12 0 R >>".into(),
+    ];
+    open(build(&objects, "/Root 1 0 R"))
+}
+
+/// Every element of the tree in reading order as `depth role`, with its dictionary, checking that
+/// each names its parent and that the parent tree leads from its content back to it.
+fn tag_list(doc: &Document) -> Vec<(String, pdfcraft_cos::Dict)> {
+    let root = doc.dict(catalog(doc).get(b"StructTreeRoot").expect("a structure tree")).unwrap();
+    let roles = root.get(b"RoleMap").and_then(|r| doc.dict(r)).unwrap_or_default();
+    let nums = doc.dict(root.get(b"ParentTree").unwrap()).unwrap().get(b"Nums").unwrap().as_array().unwrap().clone();
+    let entry = |n: i64| nums.as_chunks::<2>().0.iter().find(|p| p[0].as_int() == Some(n)).map(|p| p[1].clone()).expect("listed in the parent tree");
+    let mut out = Vec::new();
+    let mut pending = vec![(root.get(b"K").unwrap().as_ref().unwrap(), catalog(doc).reference(b"StructTreeRoot").unwrap(), 0)];
+    while let Some((r, parent, depth)) = pending.pop() {
+        let d = doc.get(r).as_dict().unwrap().clone();
+        assert_eq!(d.reference(b"P"), Some(parent));
+        let own = d.name(b"S").unwrap();
+        let role = roles.name(own).unwrap_or(own);
+        let kids = d.get(b"K").map(|k| k.as_array().cloned().unwrap_or_else(|| vec![k.clone()])).unwrap_or_default();
+        for kid in kids.iter().rev() {
+            let kid = match kid {
+                Object::Ref(kid) => {
+                    pending.push((*kid, r, depth + 1));
+                    continue;
+                }
+                other => other.clone(),
+            };
+            if let Some(object) = kid.as_dict().and_then(|k| k.reference(b"Obj")) {
+                let n = doc.get(object).as_dict().unwrap().int(b"StructParent").unwrap();
+                assert_eq!(entry(n).as_ref(), Some(r));
+                continue;
+            }
+            let (page, mcid) = match &kid {
+                Object::Dict(k) => (k.reference(b"Pg").unwrap(), k.int(b"MCID").unwrap()),
+                other => (d.reference(b"Pg").unwrap(), other.as_int().unwrap()),
+            };
+            let n = doc.get(page).as_dict().unwrap().int(b"StructParents").unwrap();
+            assert_eq!(doc.resolve(&entry(n)).as_array().unwrap()[mcid as usize].as_ref(), Some(r));
+        }
+        out.push((format!("{depth} {}", String::from_utf8_lossy(role)), d));
+    }
+    out
+}
+
+fn tag_names(list: &[(String, pdfcraft_cos::Dict)]) -> Vec<&str> {
+    list.iter().map(|(n, _)| n.as_str()).collect()
+}
+
+/// Combining tagged files keeps their tags in one tree (#7025): roles, cell IDs and languages that
+/// differ are told apart.
+#[test]
+fn combining_tagged_files_keeps_their_tags() {
+    let (a, b) = (tagged("P", "en"), tagged("H1", "sq"));
+    let out = full_roundtrip(&combine(&[("a", &a), ("b", &b)]).unwrap());
+    let tags = tag_list(&out);
+    let file = |body: &str| ["1 Document", body, "2 Table", "3 TD", "3 TH", "3 TD", "2 Link"].map(str::to_owned);
+    let want: Vec<String> = [vec!["0 Document".to_owned()], file("2 P").to_vec(), file("2 H1").to_vec()].concat();
+    assert_eq!(tag_names(&tags), want);
+    let c = catalog(&out);
+    assert_eq!(c.get(b"Lang").unwrap().as_string().unwrap().bytes, b"en");
+    assert_eq!(tags[8].1.get(b"Lang").unwrap().as_string().unwrap().bytes, b"sq", "the second file's own");
+    assert_eq!(out.dict(c.get(b"MarkInfo").unwrap()).unwrap().get(b"Marked"), Some(&Object::Bool(true)));
+    // Each cell names the heading of its own file.
+    let id = |k: usize| tags[k].1.get(b"ID").unwrap().as_string().unwrap().bytes.clone();
+    let headers = |k: usize| {
+        let a = out.dict(tags[k].1.get(b"A").unwrap()).unwrap();
+        a.get(b"Headers").unwrap().as_array().unwrap()[0].as_string().unwrap().bytes.clone()
+    };
+    assert_eq!((headers(4), headers(11)), (id(5), id(12)));
+    assert_ne!(id(5), id(12));
+}
+
+/// Of a file whose pages are not all used, only their tags come along, and an element that lost
+/// content loses the text standing for all of it. Beside an untagged file, the result is not
+/// called tagged.
+#[test]
+fn combining_some_pages_keeps_only_their_tags() {
+    let (a, plain) = (tagged("P", "en"), doc_c());
+    let out = full_roundtrip(&combine_selected(&[("a", &a, Some(&[0])), ("c", &plain, None)]).unwrap());
+    let tags = tag_list(&out);
+    assert_eq!(tag_names(&tags), ["0 Document", "1 Document", "2 P", "2 Table", "3 TD", "3 TD"]);
+    assert!(!tags[3].1.contains(b"Alt"), "it speaks of the page left behind");
+    assert!(!catalog(&out).contains(b"MarkInfo"));
+}

@@ -17,6 +17,7 @@ fn widget_text_bytes(w: &Widget) -> usize {
             options.iter().fold(0usize, |n, (value, shown)| n.saturating_add(value.len()).saturating_add(shown.len()))
         }
         WidgetKind::Date(p) | WidgetKind::Time(p) => p.len(),
+        WidgetKind::Number(f) => f.currency.len(),
         WidgetKind::CheckBox { on, .. } => on.len(),
         WidgetKind::Radio { group, on, .. } => group.len().saturating_add(on.len()),
         WidgetKind::Button { caption } => caption.len(),

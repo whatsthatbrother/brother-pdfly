@@ -125,6 +125,7 @@ impl RenderConfig {
     /// Passwords belong to parser construction; request-specific preview overrides are applied
     /// by `render_page`, which also preserves the caller's warning and cancellation hooks.
     fn settings(&self) -> InterpreterSettings {
+        hayro::set_spare_letters(spare_letter);
         let defaults = InterpreterSettings::default();
         let standard = defaults.font_resolver.clone();
         let system_fonts = self.system_fonts;
@@ -140,6 +141,40 @@ impl RenderConfig {
             jbig2_work: self.jbig2_work.unwrap_or(defaults.jbig2_work),
             ..defaults
         }
+    }
+}
+
+/// `letter` from the bundled Inter face, for a font the PDF doesn't embed whose standard substitute
+/// lacks it: the standard 14 have no Greek or Cyrillic (upstream report #2908).
+fn spare_letter(letter: char) -> Option<(kurbo::BezPath, f32)> {
+    use skrifa::MetadataProvider as _;
+    use skrifa::instance::{LocationRef, Size};
+    let font = skrifa::FontRef::new(pdfcraft_fonts::INTER_REGULAR).ok()?;
+    let glyph = font.charmap().map(letter)?;
+    let (size, location) = (Size::new(1000.0), LocationRef::default());
+    let mut pen = OutlinePen::default();
+    font.outline_glyphs().get(glyph)?.draw(skrifa::outline::DrawSettings::unhinted(size, location), &mut pen).ok()?;
+    Some((pen.0, font.glyph_metrics(size, location).advance_width(glyph)?))
+}
+
+#[derive(Default)]
+struct OutlinePen(kurbo::BezPath);
+
+impl skrifa::outline::OutlinePen for OutlinePen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to((x, y));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to((x, y));
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0.quad_to((cx, cy), (x, y));
+    }
+    fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.0.curve_to((ax, ay), (bx, by), (x, y));
+    }
+    fn close(&mut self) {
+        self.0.close_path();
     }
 }
 

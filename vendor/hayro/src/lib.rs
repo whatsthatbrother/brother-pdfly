@@ -62,6 +62,8 @@ use vello_cpu::{Level, Pixmap, RenderMode};
 mod renderer;
 mod screen_text;
 pub use screen_text::with_screen_text;
+mod spare_letters;
+pub use spare_letters::{SpareLetter, set_spare_letters};
 /// PdfCraft patch: exported for its regression test.
 pub use renderer::{image_resampling_size, tiling_cell_pixels, tiling_cell_scale, usable_cell_scale};
 /// PdfCraft patch: exported for its regression test.

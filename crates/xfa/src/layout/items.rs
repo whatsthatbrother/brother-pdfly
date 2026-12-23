@@ -89,6 +89,8 @@ pub enum WidgetKind {
     /// A time field (#8411) with its Acrobat time pattern (`h:MM tt`): it holds the time in that
     /// pattern, and the data holds it canonically (`HH:MM:SS`).
     Time(String),
+    /// A numeric field shown through a number format; it holds the number as the data does.
+    Number(crate::numbers::NumberFormat),
     CheckBox {
         on: String,
         round: bool,

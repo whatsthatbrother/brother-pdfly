@@ -2270,13 +2270,14 @@ impl Renderer {
     fn cached_outline(&self, glyph: &hayro_interpret::font::OutlineGlyph) -> Rc<BezPath> {
         let id = glyph.identifier().cache_key();
 
-        if let Some(path) = self.outline_cache.borrow().get(&id) {
-            return path.clone();
-        }
-
-        let path = Rc::new(glyph.outline());
-        self.outline_cache.borrow_mut().insert(id, path.clone());
-        path
+        let cached = self.outline_cache.borrow().get(&id).cloned();
+        let path = cached.unwrap_or_else(|| {
+            let path = Rc::new(glyph.outline());
+            self.outline_cache.borrow_mut().insert(id, path.clone());
+            path
+        });
+        // Brother Pdfly patch: every letter a font lacks has the same, blank, glyph.
+        crate::spare_letters::for_blank(glyph, &path).map_or(path, Rc::new)
     }
 
     fn force_images_may_have_transparency(&self) -> bool {

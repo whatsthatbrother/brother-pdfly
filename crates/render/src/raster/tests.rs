@@ -6096,6 +6096,33 @@ fn one_page_pdf(stream: &[u8], dict: &str) -> Vec<u8> {
     pdf
 }
 
+/// Greek and Cyrillic in a font the file doesn't embed are drawn, not left blank (#2908); a font of
+/// its own whose letters are blank, and a space, stay so.
+#[test]
+fn letters_the_standard_faces_lack_are_drawn() {
+    let ink = |name: &str| {
+        let content = "BT /F 30 Tf 5 5 Td (A) Tj ET";
+        let pdf = format!(
+            "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+             3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >> endobj\n\
+             4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n\
+             5 0 obj << /Type /Font /Subtype /TrueType /BaseFont /ArialMT /FirstChar 65 /LastChar 65 /Widths [700] /FontDescriptor 6 0 R \
+             /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [65 /{name}] >> >> endobj\n\
+             6 0 obj << /Type /FontDescriptor /FontName /ArialMT /Flags 32 /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 \
+             /FontBBox [0 -200 1000 900] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n",
+            content.len()
+        );
+        let mut renderer = PageRenderer::new(Arc::new(pdf.into_bytes()), RenderConfig::default());
+        let page = renderer.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0, preview: false });
+        page.rgba.as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count()
+    };
+    assert!(ink("A") > 50);
+    for letter in ["afii10026", "Omega"] {
+        assert!(ink(letter) > 50, "{letter}: {}", ink(letter));
+    }
+    assert_eq!(ink("space"), 0);
+}
+
 /// 200 rectangles around the page, one over the other, are more than the winding count of what
 /// lies outside the page held (#5035): the page is filled, and as many the other way empty it.
 #[test]

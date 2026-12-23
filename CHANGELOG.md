@@ -9,6 +9,9 @@
 
 ### Fixed
 
+- **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
+- **Combine Files** keeps the tags of tagged files, so screen readers still read the result in order.
+- **XFA forms** show numbers through their format (`$1,234.50`), not as they are stored (`1234.50000000`).
 - **Export to Word, HTML, RTF and PowerPoint** leaves out text and pictures on layers that are switched off.
 - **XFA forms:** answers in sections without a data group of their own show, and the buttons that add or remove a table
   row work in forms made with Designer's usual script.

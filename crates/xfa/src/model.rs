@@ -545,6 +545,8 @@ pub struct Subform {
     pub set: bool,
     /// `<bind match="none">`: no data scope of its own, so what it holds binds under its parent.
     pub data_unbound: bool,
+    /// The `locale` it names for what it holds.
+    pub locale: Option<String>,
     /// Tables: the width of each column.
     pub column_widths: Vec<f64>,
     /// `<overflow leader="…">`: the named child (a header row) is repeated after a page break.
@@ -678,6 +680,10 @@ pub struct Field {
     /// The display picture clause (`<format><picture>`), e.g. `date{YYYYMMDD}`: how the value
     /// shows when not being edited, and what scripts read as `formattedValue`.
     pub display_picture: Option<String>,
+    /// The `locale` it names, if any; otherwise its container's holds.
+    pub locale: Option<String>,
+    /// A numeric field's display picture as an Acrobat number format, where it has one.
+    pub number_format: Option<crate::numbers::NumberFormat>,
     /// Its bind shares one data node among every field that names it: `match="global"`, or an
     /// explicit data reference (`ref`). On a page area, such a field shows the same value on each
     /// page made from it (XFA 3.3, "Page Background").

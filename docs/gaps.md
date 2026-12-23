@@ -166,7 +166,7 @@ update the numbers.
   unapplied redaction mark over it, audit as a cover instead of a clean bill (#2662). The rest of
   the backlog is untriaged.
 - **Brother Pdfly, 2026-12-23:** upstream has 2,863 open issues, 656 of them labelled as bugs. Read so far: the
-  95 critical ones and 140 high-priority ones about wrong results; most were already fixed or name no file to
+  95 critical ones and 160 high-priority ones about wrong results; most were already fixed or name no file to
   test. Fixed here, each with a test unless said otherwise: text in a soft mask or on a hidden layer that
   redaction missed (#7884, #3646), removed fields, comments and images kept by a form action, a Hide action or a
   tag (#7885), clip text taken for hidden (#3644), a typed password saved after its field was flattened or
@@ -201,6 +201,17 @@ update the numbers.
   Arabic field values drawn as `?` (#4713); sections shown by a script not kept for other viewers (#4520); Canadian
   IMM forms' certification judged altered (#2759) and pages laid out on the first page area (#5117), which need the
   forms themselves.
+- **Round 2, day 4 (2026-12-23), each with a test:** Combine Files dropping structure tags (#7025: one tree, roles, IDs
+  and languages told apart; checked with Poppler's structure reader too; Extract, Split and Insert from File still drop
+  them, the PDF/UA identification is not kept, and a file whose tree passes 1,000,000 elements or 200 levels counts as
+  untagged); Greek and Cyrillic in fonts the file doesn't embed drawn as blank space (#2908, #3604: from Inter Regular,
+  whatever the weight and slant of the missing font); numeric XFA fields showing raw values instead of their number
+  picture (#5820: optional decimals, leading zeros, words and undefined locales stay raw, and so does data drawn as
+  text in a read-only field).
+- **Read on day 4 and left:** the mouse wheel over a long multi-line field scrolls the page, not the field, whose text
+  follows the caret (#4792: the page view takes the wheel before the field); Compare still runs on the UI thread
+  (#3920); text turned a quarter can't take a document font (#3804); cells of a printed table selected as one (#7086);
+  forms scripts that need state between events (#4154, #4743). A shrunk scan mask is averaged here, not jagged (#4800).
 - **Tried on day 2 and not reproduced:** a first signature stays valid after a second (#4817); redacting a word on a
   scan with an OCR layer keeps the rest of the scan (#5745). Already right in this code: a high-bit certificate
   serial (#6861), `/Rows 0` scans (#2352).

@@ -895,7 +895,40 @@ fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
         numeric,
         time,
         display_picture: child(n, "format").and_then(|f| child(f, "picture")).map(text_of).map(|p| p.trim().to_string()).filter(|p| !p.is_empty()),
+        locale: own_locale(n),
+        // Read once the form's locales are known ([`set_number_formats`]).
+        number_format: None,
         keep_intact: child(n, "keep").and_then(|k| k.attribute("intact")).is_some_and(|v| v == "contentArea" || v == "pageArea"),
+    }
+}
+
+/// The `locale` the element `n` names; `ambient` is the reader's own, as naming none is.
+fn own_locale(n: XmlNode) -> Option<String> {
+    n.attribute("locale").map(str::trim).filter(|l| !l.is_empty() && *l != "ambient").map(str::to_string)
+}
+
+/// Give the numeric fields among `nodes` the number format of their display picture. `inherited`:
+/// the locale of the container they are in.
+fn set_number_formats(nodes: &mut [Node], locales: &crate::numbers::Locales, inherited: Option<&str>, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    for n in nodes {
+        match n {
+            Node::Subform(s) => {
+                let own = s.locale.clone();
+                let inherited = own.as_deref().or(inherited);
+                set_number_formats(&mut s.children, locales, inherited, depth + 1);
+                for area in s.page_set.iter_mut().flat_map(|p| &mut p.areas) {
+                    set_number_formats(&mut area.items, locales, inherited, depth + 1);
+                }
+            }
+            Node::Area(a) => set_number_formats(&mut a.children, locales, inherited, depth + 1),
+            Node::Field(f) if f.numeric => {
+                f.number_format = f.display_picture.as_deref().and_then(|p| locales.format(p, f.locale.as_deref().or(inherited)));
+            }
+            Node::Field(_) | Node::Draw(_) | Node::ExclGroup(_) => {}
+        }
     }
 }
 
@@ -1062,6 +1095,7 @@ fn parse_subform(n: XmlNode, warnings: &mut Vec<String>, depth: usize, set_layou
         common,
         layout,
         data_unbound: is_data_unbound(n),
+        locale: own_locale(n),
         children: children_out,
         scripts: parse_events(n),
         page_set,
@@ -1394,6 +1428,12 @@ pub fn parse(xml: &str) -> Result<(Template, Vec<String>), XfaError> {
     if root_sf.page_set.is_none() {
         // A page set may sit beside the root subform.
         root_sf.page_set = child(template, "pageSet").map(|ps| parse_page_set(ps, &mut warnings, 0));
+    }
+    let locales = crate::numbers::Locales::read(root);
+    let locale = root_sf.locale.clone();
+    set_number_formats(&mut root_sf.children, &locales, locale.as_deref(), 0);
+    for area in root_sf.page_set.iter_mut().flat_map(|p| &mut p.areas) {
+        set_number_formats(&mut area.items, &locales, locale.as_deref(), 0);
     }
     // The form packet beside the template holds the state the form was saved in.
     let saved = root

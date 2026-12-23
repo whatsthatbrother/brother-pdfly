@@ -288,7 +288,12 @@ impl Layouter<'_> {
                 (WidgetKind::Image, ui, none, None, f.tooltip.clone())
             }
             Ui::PasswordEdit => (WidgetKind::Password, ui, widget_border(f.ui_border.as_ref(), false), plain_value, f.tooltip.clone()),
-            _ => (WidgetKind::Text, ui, widget_border(f.ui_border.as_ref(), false), plain_value, f.tooltip.clone()),
+            _ => {
+                // A value that is no number stays as it is, which the format would blank.
+                let is_number = |v: &String| v.trim().is_empty() || v.trim().parse::<f64>().is_ok_and(f64::is_finite);
+                let format = f.number_format.clone().filter(|_| f.ui == Ui::NumericEdit && plain_value.as_ref().is_none_or(is_number));
+                (format.map_or(WidgetKind::Text, WidgetKind::Number), ui, widget_border(f.ui_border.as_ref(), false), plain_value, f.tooltip.clone())
+            }
         };
         if rect.w < 1.0 || rect.h < 1.0 {
             return Ok(());

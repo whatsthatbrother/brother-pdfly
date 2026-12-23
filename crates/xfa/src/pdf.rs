@@ -304,7 +304,7 @@ impl Emitter<'_> {
         // SOM path.
         let mut under: Option<String> = None;
         match &w.kind {
-            WidgetKind::Text | WidgetKind::Date(_) | WidgetKind::Time(_) | WidgetKind::Password => {
+            WidgetKind::Text | WidgetKind::Date(_) | WidgetKind::Time(_) | WidgetKind::Number(_) | WidgetKind::Password => {
                 d.set(b"FT".to_vec(), Object::name("Tx"));
                 if w.multiline {
                     ff |= 1 << 12;
@@ -333,26 +333,7 @@ impl Emitter<'_> {
                 if let Some(v) = &w.default {
                     d.set(b"DV".to_vec(), Object::String(PdfString::text(v)));
                 }
-                if let WidgetKind::Date(pattern) = &w.kind {
-                    d.set(DATE_KEY.to_vec(), Object::Bool(true));
-                    let mut aa = Dict::new();
-                    // Shown through the display picture, typed in the edit picture's pattern.
-                    let shown = js_string(w.display_date.as_deref().unwrap_or(pattern));
-                    let pattern = js_string(pattern);
-                    aa.set(b"F".to_vec(), js_action(&format!("AFDate_FormatEx({shown});")));
-                    aa.set(b"K".to_vec(), js_action(&format!("AFDate_KeystrokeEx({pattern});")));
-                    d.set(b"AA".to_vec(), Object::Dict(aa));
-                }
-                if let WidgetKind::Time(pattern) = &w.kind {
-                    // Text the pattern doesn't read is kept as typed, as for a date (#8411).
-                    d.set(DATE_KEY.to_vec(), Object::Bool(true));
-                    let mut aa = Dict::new();
-                    let shown = js_string(w.display_date.as_deref().unwrap_or(pattern));
-                    let pattern = js_string(pattern);
-                    aa.set(b"F".to_vec(), js_action(&format!("AFTime_FormatEx({shown});")));
-                    aa.set(b"K".to_vec(), js_action(&format!("AFTime_KeystrokeEx({pattern});")));
-                    d.set(b"AA".to_vec(), Object::Dict(aa));
-                }
+                set_format_actions(w, d);
             }
             WidgetKind::Choice { options, list_box, multi, editable } => {
                 d.set(b"FT".to_vec(), Object::name("Ch"));
@@ -994,6 +975,39 @@ impl Emitter<'_> {
         // The text's ascent and descent, as the layout measures a span's extent.
         let rect = pdf_rect(Rect::new(x, s.baseline - s.face.size * 0.8, w, s.face.size), page_height);
         (rect.iter().all(|v| v.is_finite()) && w > 0.0).then(|| (target.to_string(), rect))
+    }
+}
+
+/// How a date, time or number field `w` shows and takes its value: Acrobat's format and keystroke
+/// scripts.
+fn set_format_actions(w: &Widget, d: &mut Dict) {
+    if let WidgetKind::Date(pattern) = &w.kind {
+        d.set(DATE_KEY.to_vec(), Object::Bool(true));
+        let mut aa = Dict::new();
+        // Shown through the display picture, typed in the edit picture's pattern.
+        let shown = js_string(w.display_date.as_deref().unwrap_or(pattern));
+        let pattern = js_string(pattern);
+        aa.set(b"F".to_vec(), js_action(&format!("AFDate_FormatEx({shown});")));
+        aa.set(b"K".to_vec(), js_action(&format!("AFDate_KeystrokeEx({pattern});")));
+        d.set(b"AA".to_vec(), Object::Dict(aa));
+    }
+    if let WidgetKind::Number(f) = &w.kind {
+        let negative = if f.parentheses { 2 } else { 0 };
+        let args = format!("{}, {}, {negative}, 0, {}, {}", f.decimals, f.separators, js_string(&f.currency), f.currency_first);
+        let mut aa = Dict::new();
+        aa.set(b"F".to_vec(), js_action(&format!("AFNumber_Format({args});")));
+        aa.set(b"K".to_vec(), js_action(&format!("AFNumber_Keystroke({args});")));
+        d.set(b"AA".to_vec(), Object::Dict(aa));
+    }
+    if let WidgetKind::Time(pattern) = &w.kind {
+        // Text the pattern doesn't read is kept as typed, as for a date (#8411).
+        d.set(DATE_KEY.to_vec(), Object::Bool(true));
+        let mut aa = Dict::new();
+        let shown = js_string(w.display_date.as_deref().unwrap_or(pattern));
+        let pattern = js_string(pattern);
+        aa.set(b"F".to_vec(), js_action(&format!("AFTime_FormatEx({shown});")));
+        aa.set(b"K".to_vec(), js_action(&format!("AFTime_KeystrokeEx({pattern});")));
+        d.set(b"AA".to_vec(), Object::Dict(aa));
     }
 }
 
