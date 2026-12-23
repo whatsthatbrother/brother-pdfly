@@ -467,7 +467,7 @@ static HELPER_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 pub fn helper_main() -> Option<i32> {
     #[cfg(windows)]
     {
-        let code = craft_print::spool::helper_main();
+        let code = craft_print::spool::isolated::helper_main();
         HELPER_READY.store(code.is_none(), std::sync::atomic::Ordering::Relaxed);
         code
     }
