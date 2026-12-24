@@ -12,7 +12,7 @@ use craft::ui::display::Text;
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, Param, ParamDialog, ParamKind};
 use craft::ui::runtime::env::Label;
 use pdfcraft_engine::DocId;
-use pdfcraft_engine::ocr::{EngineChoice, LANGUAGES, MergeStrategy, OcrGuard, OcrPage, OcrSettings, OutputMode};
+use pdfcraft_engine::ocr::{EngineChoice, MergeStrategy, OcrGuard, OcrPage, OcrSettings, OutputMode, document_languages};
 
 use super::job_count::JobCount;
 // PLAN: assumed `crate::notices::{set_progress, end_progress, ProgressKey, ProgressNotice}` from pdf-chrome-w19 (free functions taking the app).
@@ -110,11 +110,11 @@ impl OcrDraft {
     /// Restore from the preferences JSON (`ocr` object); unknown or malformed values keep the
     /// defaults, like every other restored setting.
     pub fn apply_pref(&mut self, v: &serde_json::Value) {
-        if let Some(l) = v["language"].as_str().filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
-            self.language = l.to_string();
-        }
         if let Some(e) = v["engine"].as_str() {
             self.engine = EngineChoice::parse(e);
+        }
+        if let Some(l) = v["language"].as_str().filter(|l| offers(self.engine, l)) {
+            self.language = l.to_string();
         }
         if let Some(s) = v["strategy"].as_str() {
             self.strategy = parse_strategy(s);
@@ -278,6 +278,11 @@ fn engine_unavailable_text(engine: EngineChoice) -> Option<String> {
     })
 }
 
+/// Whether `engine` is offered with the document language `code`.
+pub(super) fn offers(engine: EngineChoice, code: &str) -> bool {
+    document_languages(engine).iter().any(|(c, _)| *c == code)
+}
+
 /// The values the Recognize Text dialog opens with: the draft's choices, the pages as a range.
 fn fields_from(d: &OcrDraft, count: usize) -> DialogFields {
     let mut f = DialogFields::new();
@@ -315,11 +320,11 @@ fn draft_from(d: &mut OcrDraft, fields: &DialogFields, count: usize) {
             _ => {}
         }
     }
-    if let Some(l) = fields.text("language").filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
-        d.language = l.to_string();
-    }
     if let Some(e) = fields.text("engine") {
         d.engine = EngineChoice::parse(e);
+    }
+    if let Some(l) = fields.text("language").filter(|l| offers(d.engine, l)) {
+        d.language = l.to_string();
     }
     if let Some(s) = fields.text("strategy") {
         d.strategy = parse_strategy(s);
@@ -356,7 +361,11 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) -> 
     let engine = EngineChoice::parse(fields.text("engine").unwrap_or_default());
     let reason = engine_unavailable_text(engine);
 
-    let languages = LANGUAGES.iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect();
+    let languages = document_languages(engine).iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect();
+    // A language only the engine chosen before reads.
+    if !offers(engine, fields.text("language").unwrap_or_default()) {
+        fields.set("language", OcrSettings::default().language);
+    }
     let engine_names = |choice: EngineChoice| match choice {
         EngineChoice::Auto => tl!("Automatic"),
         EngineChoice::Ocrs => tl!("Built-in"),
@@ -1608,6 +1617,22 @@ mod tests {
         e.output_folder = Some("kept".into());
         e.apply_pref(&serde_json::json!({ "output_folder": "" }));
         assert_eq!(e.output_folder.as_deref(), Some("kept"), "an empty value is not a folder");
+    }
+
+    /// A language only Tesseract reads can be chosen with it and is kept, and gives way when an engine that
+    /// doesn't read it is chosen (#7496).
+    #[test]
+    fn the_document_language_follows_the_engine() {
+        let mut d = OcrDraft::default();
+        d.apply_pref(&serde_json::json!({ "engine": "tesseract", "language": "sq" }));
+        // Where the program is installed without that pack, the language isn't offered.
+        assert_eq!(d.language == "sq", offers(EngineChoice::Tesseract, "sq"));
+        d.language = "sq".into();
+        let mut fields = fields_from(&d, 3);
+        fields.set("engine", EngineChoice::Ocrs.name().to_string());
+        let _ = recognize_dialog(&mut fields, 3, 1);
+        draft_from(&mut d, &fields, 3);
+        assert_eq!((d.engine, d.language.as_str()), (EngineChoice::Ocrs, "en"));
     }
 
     /// "Automatic" saved without a strategy reads the way Automatic reads by default (the

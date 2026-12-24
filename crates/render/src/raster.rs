@@ -138,7 +138,10 @@ impl RenderConfig {
             annotation_overrides: self.annotations.clone(),
             appearance_overrides: self.appearances.clone(),
             font_resolver: Arc::new(move |query| {
-                japanese_fallback(query).or_else(|| system_fonts.then(|| system_fallback(query)).flatten()).or_else(|| standard(query))
+                japanese_fallback(query)
+                    .or_else(|| system_fonts.then(|| system_fallback(query)).flatten())
+                    .or_else(|| bundled_fallback(query))
+                    .or_else(|| standard(query))
             }),
             jbig2_work: self.jbig2_work.unwrap_or(defaults.jbig2_work),
             ..defaults
@@ -183,8 +186,8 @@ impl skrifa::outline::OutlinePen for OutlinePen {
 /// A Japanese face from craft-fonts for a CID font of the Adobe-Japan1 collection that the PDF
 /// doesn't embed (`HeiseiMin-W3`, `KozGoPro-Medium`, …). hayro's own substitutes for fonts that
 /// aren't embedded are the Latin standard 14, so such text drew nothing. `None` for every other
-/// font, and when Brother Pdfly was built without craft-fonts. Only Japanese: no other CJK face is
-/// embedded whole.
+/// font, and when Brother Pdfly was built without craft-fonts. The other
+/// collections have one face each, after the installed ones ([`bundled_fallback`]).
 fn japanese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
     let FontQuery::Fallback(f) = query else { return None };
     if f.character_collection.as_ref()?.family != CidFamily::AdobeJapan1 {
@@ -207,8 +210,21 @@ fn japanese_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
     Some((Arc::new(face.bytes), 0))
 }
 
+/// The craft-fonts face for a Chinese or Korean CID font that the PDF doesn't embed, when no installed face
+/// stands in: export and print use none, so such text left the page blank there. Traditional Chinese is
+/// drawn by the Simplified face, which has most of its characters.
+fn bundled_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
+    let FontQuery::Fallback(f) = query else { return None };
+    let face = match f.character_collection.as_ref()?.family {
+        CidFamily::AdobeGB1 | CidFamily::AdobeCNS1 => pdfcraft_fonts::document_chinese_font(),
+        CidFamily::AdobeKorea1 => pdfcraft_fonts::document_korean_font(),
+        _ => None,
+    }?;
+    Some((Arc::new(face.bytes), face.index))
+}
+
 /// An installed face for a CID font of an Adobe CJK collection that the PDF doesn't embed and
-/// craft-fonts has no face for (Traditional and Simplified Chinese, Korean, and Japanese in a
+/// craft-fonts has no matching face for (Traditional and Simplified Chinese, Korean, and Japanese in a
 /// build without craft-fonts). `None` for every other font.
 fn system_fallback(query: &FontQuery) -> Option<(FontData, u32)> {
     let FontQuery::Fallback(f) = query else { return None };

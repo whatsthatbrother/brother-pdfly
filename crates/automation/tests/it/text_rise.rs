@@ -208,28 +208,32 @@ fn superscript_on_hidden_text_leaves_it_hidden_and_searchable_after_save() {
     assert!(rise.abs() < 1e-9 && (size - 24.0).abs() < 1e-9, "unchanged: rise {rise}, size {size}");
 }
 
-/// A visible run followed by hidden text on one baseline joins one line that starts visible, so
-/// the paragraph is not hidden as a whole; its hidden run is still not drawn: `text_script` refuses
-/// the paragraph in both modes and the page keeps its `3 Tr` run.
+/// Hidden text after a visible run on one baseline is a paragraph of its own: `text_script` refuses it in both
+/// modes, and raising the visible word beside it leaves it hidden (#3215).
 #[test]
-fn a_paragraph_that_ends_in_hidden_text_is_refused_too() {
+fn hidden_text_after_a_visible_run_is_refused_and_stays_hidden() {
     let dir = workdir("mixed-hidden");
-    std::fs::write(dir.join("a.pdf"), page("BT /F1 24 Tf 40 150 Td 0 Tr (Q ) Tj 3 Tr (Q2) Tj ET")).unwrap();
+    std::fs::write(dir.join("a.pdf"), page("BT /F1 24 Tf 40 150 Td 0 Tr (Q1 ) Tj 3 Tr (Q2) Tj ET")).unwrap();
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let blocks = a.session().get(pdfcraft_engine::DocId(doc)).unwrap().text_blocks(0);
-    assert!(blocks.len() == 1 && !blocks[0].invisible, "the fixture is one paragraph that starts visible: {blocks:?}");
+    assert_eq!(blocks.iter().map(|b| b.invisible).collect::<Vec<_>>(), [false, true], "{blocks:?}");
     for name in ["superscript", "subscript"] {
-        let error = a.call("text_script", &script(doc, name, [2, 4])).map(|_| ()).unwrap_err().to_string();
-        assert!(error.contains("hidden text"), "{name}: {error}");
-        let mut characters = script(doc, name, [2, 4]);
-        characters["mode"] = json!("characters");
-        let error = a.call("text_script", &characters).map(|_| ()).unwrap_err().to_string();
-        assert!(error.contains("hidden text"), "{name} characters: {error}");
+        for mode in ["rise", "characters"] {
+            let mut args = script(doc, name, [1, 2]);
+            args["paragraph"] = json!(2);
+            if mode == "characters" {
+                args["mode"] = json!(mode);
+            }
+            let error = a.call("text_script", &args).map(|_| ()).unwrap_err().to_string();
+            assert!(error.contains("hidden text"), "{name} {mode}: {error}");
+        }
     }
-    assert_eq!(text(&mut a, doc), "Q Q2");
+    ok(&mut a, "text_script", script(doc, "superscript", [1, 2]));
+    assert_eq!(text(&mut a, doc), "Q1 Q2");
     let lines = a.session().get(pdfcraft_engine::DocId(doc)).unwrap().text_lines(0);
-    assert!(lines.iter().any(|l| l.hides()), "the hidden run is still hidden: {lines:?}");
+    let hidden: Vec<_> = lines.iter().filter(|l| l.hides()).map(|l| l.text.trim()).collect();
+    assert_eq!(hidden, ["Q2"], "{lines:?}");
 }
 
 #[test]

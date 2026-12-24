@@ -527,6 +527,32 @@ fn save_says_why_it_asks_where_to_keep_an_email_attachment() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #2658: Save doesn't write over a file marked read-only: it asks where, says why, and leaves the file.
+#[test]
+fn save_asks_where_instead_of_replacing_a_read_only_file() {
+    let dir = staging_dir("read-only");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (locked, kept) = (dir.join("Locked.pdf"), dir.join("Kept.pdf"));
+    std::fs::write(&locked, one_page_pdf()).unwrap();
+    let writable = std::fs::metadata(&locked).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&locked, read_only).unwrap();
+    let ctx = egui::Context::default();
+    let (mut h, files, jobs) = shown_with_picks();
+    let app = h.state_mut();
+    app.open_bytes(&ctx, "Locked.pdf", Some(locked.to_string_lossy().into_owned()), one_page_pdf()).unwrap();
+    assert!(app.apply_edit(&ctx, pdfcraft_engine::Edit::RotatePages { pages: vec![0], degrees: 90 }));
+    app.posted_notices.clear();
+    assert!(!app.save_active(&ctx, SaveTarget::InPlace));
+    assert!(app.posted_notices.contains(&craft::ui::notices::PostedNotice::new(super::save::read_only_notice())), "{:?}", app.posted_notices);
+    answer_save(&mut h, &files, &jobs, &kept);
+    assert_eq!(std::fs::read(&locked).unwrap(), one_page_pdf(), "the protected file is untouched");
+    assert!(files.file(&kept).unwrap_or_default().starts_with(b"%PDF"));
+    std::fs::set_permissions(&locked, writable).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #6440: recolouring gray or CMYK text in its open box drops the ink at once. Finishing the box
 /// then adds no empty Undo step (the draft equals the item the page reads back), picking the
 /// ink's own look again in the same box paints RGB rather than bringing the ink back, and new

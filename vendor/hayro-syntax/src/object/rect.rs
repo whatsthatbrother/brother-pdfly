@@ -60,11 +60,15 @@ impl<'a> Readable<'a> for Rect {
 }
 
 fn from_arr(array: &Array<'_>) -> Option<Rect> {
-    let mut iter = array.iter::<f32>();
-    let x0 = iter.next()? as f64;
-    let y0 = iter.next()? as f64;
-    let x1 = iter.next()? as f64;
-    let y1 = iter.next()? as f64;
+    let mut iter = array.iter::<f64>();
+    // Brother Pdfly patch: a number too large to hold, which reads as `f64::MAX`, makes the box no box, as
+    // the page model has it: clipped to the media box, it gave the page another size than the one its
+    // redaction areas are measured on.
+    let mut side = || iter.next().filter(|v| v.abs() < f64::MAX).map(|v| f64::from(v as f32));
+    let x0 = side()?;
+    let y0 = side()?;
+    let x1 = side()?;
+    let y1 = side()?;
 
     Some(Rect::new(x0.min(x1), y0.min(y1), x1.max(x0), y1.max(y0)))
 }

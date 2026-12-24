@@ -19550,3 +19550,66 @@ fn added_text_in_east_asian_scripts_is_drawn_and_wrapped() {
         assert!(read.replace(' ', "").contains(&text.replace(' ', "")), "{read}");
     }
 }
+
+/// A tagged run that carries `/ActualText` keeps its tag when it is edited, without the replacement text the
+/// edit makes untrue, whether the content or the structure element gives it (#3219).
+#[test]
+fn an_edited_run_with_replacement_text_stays_tagged() {
+    for in_element in [false, true] {
+        for block in [false, true] {
+            let list = if in_element { "/MCID 0" } else { "/MCID 0 /ActualText (Logical words)" };
+            let mut doc = text_page(&format!("/Span <<{list}>> BDC BT /F1 24 Tf 72 700 Td (Logical words) Tj ET EMC"));
+            let mut element = Dict::new();
+            element.set(b"S".to_vec(), Object::name("Span"));
+            element.set(b"K".to_vec(), Object::Int(0));
+            if in_element {
+                element.set(b"ActualText".to_vec(), Object::String(pdfcraft_cos::PdfString::literal(b"Logical words".to_vec())));
+            }
+            let element = doc.add(Object::Dict(element));
+            let mut parents = Dict::new();
+            parents.set(b"Nums".to_vec(), Object::Array(vec![Object::Int(0), Object::Array(vec![Object::Ref(element)])]));
+            let mut tree = Dict::new();
+            tree.set(b"ParentTree".to_vec(), Object::Dict(parents));
+            let root = doc.root().unwrap();
+            doc.update_dict(root, |d| d.set(b"StructTreeRoot".to_vec(), Object::Dict(tree))).unwrap();
+            let page = pdfcraft_model::pages(&doc)[0].obj;
+            doc.update_dict(page, |d| d.set(b"StructParents".to_vec(), Object::Int(0))).unwrap();
+            if block {
+                text::replace_block(&mut doc, 0, 0, "Logicol words").unwrap();
+            } else {
+                text::replace_line(&mut doc, 0, 0, "Logicol words").unwrap();
+            }
+            let doc = reopen(&doc);
+            assert_eq!(text::text_lines(&doc, 0).unwrap()[0].text, "Logicol words", "element {in_element}, block {block}");
+            let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
+            let open = content.find("/MCID 0").unwrap_or_else(|| panic!("the tag went: {content}"));
+            let show = content.find(" Tj").or_else(|| content.find(" TJ")).unwrap();
+            assert!(open < show && content.rfind("EMC").is_some_and(|end| end > show), "{content}");
+            assert!(!content.contains("ActualText"), "{content}");
+            assert!(!doc.get(element).as_dict().unwrap().contains(b"ActualText"), "the element still reads the old words");
+        }
+    }
+}
+
+/// Formatting part of a column written from top to bottom drew it as a row: it is refused, and the column
+/// stays as it was (#7280).
+#[test]
+fn part_of_a_vertical_column_is_not_drawn_as_a_row() {
+    let mut doc = vertical_columns_page();
+    let before = page_content_bytes(&doc, 0);
+    let range = text::RangeStyle {
+        range: 1..2,
+        family: None,
+        resource: None,
+        size: None,
+        color: Some([0.8, 0.0, 0.0]),
+        underline: None,
+        char_spacing: None,
+        scale: None,
+        rise: None,
+    };
+    let style = BlockStyle { ranges: vec![range], ..Default::default() };
+    let edit = text::rewrite_block(&mut doc, 0, 0, None, &style);
+    assert!(matches!(&edit, Err(EditError::Invalid(m)) if m.contains("top to bottom")), "{edit:?}");
+    assert_eq!(page_content_bytes(&doc, 0), before);
+}

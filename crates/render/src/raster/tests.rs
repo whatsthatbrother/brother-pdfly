@@ -11177,8 +11177,18 @@ trailer << /Root 1 0 R >>
         assert!(shown > 300, "{base_font}: the text is drawn ({shown} dark pixels)");
         // Off by default: exports, printing and OCR render without an installed font, so
         // nothing drawn with one can be saved (licences.md; docs/development.md "Fonts and attribution").
+        // The bundled face, which may be, draws it there; without craft-fonts nothing does.
+        let bundled = if ordering == "Korea1" { pdfcraft_fonts::document_korean_font() } else { pdfcraft_fonts::document_chinese_font() };
+        let used = (RenderConfig::default().settings().font_resolver)(&query);
         let saved = ink(RenderConfig::default());
-        assert!(saved < 50, "{base_font}: not drawn without system_fonts ({saved} dark pixels)");
+        match bundled {
+            Some(face) => {
+                let (data, index) = used.expect("a face");
+                assert!((*data).as_ref() == face.bytes && index == face.index, "{base_font}: an export uses the bundled face");
+                assert!(saved > 300, "{base_font}: drawn with it ({saved} dark pixels)");
+            }
+            None => assert!(saved < 50, "{base_font}: not drawn without system_fonts ({saved} dark pixels)"),
+        }
         if encoding == "GBK-EUC-H" {
             #[cfg(target_os = "windows")]
             gbk_glyphs::assert_expected_glyphs(&pdf, base_font);

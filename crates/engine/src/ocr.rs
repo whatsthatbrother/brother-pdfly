@@ -331,12 +331,45 @@ fn tesseract_engine(configured: Option<&str>) -> Option<Arc<dyn Recognizer>> {
     }
     let key = configured.map(str::to_string);
     // The probe (a `--list-langs` process, up to the timeout) runs outside every static mutex.
-    let found = match configured {
+    let found: Option<Arc<dyn Recognizer>> = match configured {
         Some(path) => pdfcraft_ocr::tesseract::TesseractCli::at(std::path::PathBuf::from(path)).map(|t| Arc::new(t) as Arc<dyn Recognizer>),
         None => pdfcraft_ocr::tesseract::TesseractCli::find().map(|t| Arc::new(t) as Arc<dyn Recognizer>),
     };
+    let packs = found.as_ref().map_or(Vec::new(), |engine| engine.languages().into_iter().map(|(pack, _)| pack).collect());
+    *TESSERACT_PACKS.lock().unwrap_or_else(|e| e.into_inner()) = Some((key.clone(), packs));
     *TESSERACT_PROBE.lock().unwrap_or_else(|e| e.into_inner()) = Some(CachedTesseract { key, found: found.clone(), at: Instant::now() });
     found
+}
+
+/// The language packs the last probe of a location (the `None` one is `PATH`) listed, for
+/// [`document_languages`], which can't wait for the program.
+#[cfg(not(target_arch = "wasm32"))]
+static TESSERACT_PACKS: std::sync::Mutex<Option<(Option<String>, Vec<String>)>> = std::sync::Mutex::new(None);
+
+/// The languages to offer for `engine`, as `(code, English name)`: for Tesseract the ones whose pack is
+/// installed, or all it can read while that isn't known yet; for the others what the built-in engine reads.
+/// The dropdowns listed English alone whatever the engine, so no other language could be asked for (#7496).
+pub fn document_languages(engine: EngineChoice) -> Vec<(&'static str, &'static str)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if engine == EngineChoice::Tesseract {
+        let configured = configured_tesseract(&OcrSettings::default());
+        let known = TESSERACT_PACKS.lock().unwrap_or_else(|e| e.into_inner());
+        let packs = known.as_ref().filter(|(key, packs)| *key == configured && !packs.is_empty()).map(|(_, packs)| packs);
+        return languages_with(packs.map(Vec::as_slice));
+    }
+    let _ = engine;
+    LANGUAGES.to_vec()
+}
+
+/// The languages Tesseract reads with `packs`; every one it can when they aren't known.
+#[cfg(not(target_arch = "wasm32"))]
+fn languages_with(packs: Option<&[String]>) -> Vec<(&'static str, &'static str)> {
+    use pdfcraft_ocr::tesseract::{LANGUAGE_CODES, LANGUAGE_NAMES};
+    let installed = |code: &str| {
+        let pack = LANGUAGE_CODES.iter().find(|(c, _)| *c == code).map(|(_, pack)| *pack);
+        packs.is_none_or(|packs| packs.iter().any(|p| Some(p.as_str()) == pack || p == code))
+    };
+    LANGUAGE_NAMES.iter().filter(|(code, _)| installed(code)).copied().collect()
 }
 
 /// What the UI may know about the Tesseract probe without waiting for it.
@@ -1770,6 +1803,15 @@ mod tests {
             Ok(r) => assert_eq!(r.primary.id(), "ocrs"),
             Err(e) => assert!(e.contains("models"), "{e}"),
         }
+    }
+
+    /// Tesseract offers the languages whose packs it has, and the built-in engine its own (#7496).
+    #[test]
+    fn the_languages_offered_are_the_ones_installed() {
+        let codes = |packs: Option<&[String]>| languages_with(packs).iter().map(|(code, _)| *code).collect::<Vec<_>>();
+        assert_eq!(codes(Some(&["eng".into(), "osd".into(), "sqi".into()])), ["en", "sq"]);
+        assert!(codes(None).len() > 10 && codes(None).contains(&"ar"));
+        assert_eq!(document_languages(EngineChoice::Ocrs), LANGUAGES);
     }
 
     /// An ocrs-only choice never starts the Tesseract probe: the probe is a `--list-langs`

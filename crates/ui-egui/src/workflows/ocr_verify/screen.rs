@@ -200,8 +200,10 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
     let (running, rereading, can_reject) = (v.phase == Phase::Running, v.reread.is_some(), v.can_reject());
     let page_done = review && v.review.verified_pages.contains(&v.current);
 
-    let languages: Vec<Entry<String>> =
-        pdfcraft_engine::ocr::LANGUAGES.iter().map(|(code, name)| Entry::new((*code).to_string(), language_name(code, name))).collect();
+    let languages: Vec<Entry<String>> = pdfcraft_engine::ocr::document_languages(d.engine)
+        .iter()
+        .map(|(code, name)| Entry::new((*code).to_string(), language_name(code, name)))
+        .collect();
     let engines = engine_entries();
     let strategies = [
         (MergeStrategy::PrimaryOnly, tl!("Use the chosen engine's reading alone")),
@@ -341,6 +343,9 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
     // Automatic's own default.
     if d.engine != engine_before && d.engine == EngineChoice::Auto && d.strategy == MergeStrategy::PrimaryOnly {
         d.strategy = d.engine.default_strategy();
+    }
+    if !crate::workflows::ocr_ui::offers(d.engine, &d.language) {
+        d.language = pdfcraft_engine::ocr::OcrSettings::default().language;
     }
 }
 

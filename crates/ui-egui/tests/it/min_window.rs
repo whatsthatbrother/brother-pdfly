@@ -135,6 +135,22 @@ fn word_count_refusal_hides_options_when_copying_is_forbidden() {
     assert!(h.query_by_label_contains("security settings don't allow copying").is_some(), "the refusal explains why");
 }
 
+/// The settings of Recognize Text are taller than a small window: they scroll, and the button that starts it
+/// stays in view (#7574).
+#[test]
+fn recognize_text_keeps_its_buttons_in_a_small_window() {
+    let mut h = harness(egui::vec2(MIN_WINDOW_SIZE[0], MIN_WINDOW_SIZE[1]));
+    let ctx = h.ctx.clone();
+    h.state_mut().open_bytes(&ctx, "scan.pdf", None, fixture(1)).unwrap();
+    h.state_mut().open_recognize_text(&ctx);
+    h.run_steps(4);
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(MIN_WINDOW_SIZE[0], MIN_WINDOW_SIZE[1]));
+    for label in ["Recognize text", "Cancel"] {
+        let button = h.get_by_role_and_label(egui::accesskit::Role::Button, label).rect();
+        assert!(window.contains_rect(button), "{label}: {button:?} in {window:?}");
+    }
+}
+
 /// A narrow window: the stacked notice bar keeps both buttons inside the window and apart.
 #[test]
 fn the_stacked_notice_keeps_its_buttons_in_view() {

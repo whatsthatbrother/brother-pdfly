@@ -163,9 +163,31 @@ impl<'a> ObjectRefLike<'a> for Object<'a> {
     }
 }
 
+/// Brother Pdfly patch: a word other programs write for a number that has no value here (`1e400`, `+inf`,
+/// `-nan`) is read as null outside a content stream, as other unknown words are. It failed the dictionary or
+/// array it is in, and a page with one was not there at all. `start` is where the failed read began.
+fn skip_word(r: &mut Reader<'_>, start: usize, is_content_stream: bool) -> Option<()> {
+    r.jump(start);
+    if is_content_stream || !matches!(r.peek_byte()?, b'.' | b'+' | b'-' | b'0'..=b'9') {
+        return None;
+    }
+    let from = r.clone();
+    skip_name_like(r, false)?;
+    let word = from.clone().read_bytes(r.offset() - start)?;
+    let word = word.strip_prefix(b"+").or_else(|| word.strip_prefix(b"-")).unwrap_or(word);
+    let named = [b"inf".as_slice(), b"infinity", b"nan"].iter().any(|name| word.eq_ignore_ascii_case(name));
+    // Digits with an exponent: a number everywhere but in PDF.
+    let mut parts = word.splitn(2, |b| matches!(b, b'e' | b'E'));
+    let digits = |part: &[u8]| part.iter().any(u8::is_ascii_digit) && part.iter().all(|b| b.is_ascii_digit() || *b == b'.');
+    let scaled = parts.next().is_some_and(digits)
+        && parts.next().is_some_and(|power| digits(power.strip_prefix(b"-").or_else(|| power.strip_prefix(b"+")).unwrap_or(power)));
+    (named || scaled).then_some(())
+}
+
 impl Skippable for Object<'_> {
     fn skip(r: &mut Reader<'_>, is_content_stream: bool) -> Option<()> {
-        match r.peek_byte()? {
+        let start = r.offset();
+        let skipped = match r.peek_byte()? {
             b'n' => Null::skip(r, is_content_stream),
             b't' | b'f' => bool::skip(r, is_content_stream),
             b'/' => Name::skip(r, is_content_stream),
@@ -180,12 +202,15 @@ impl Skippable for Object<'_> {
             // See test case operator-in-TJ-array-0: Be lenient and skip content operators in
             // array
             _ => skip_name_like(r, false),
-        }
+        };
+        skipped.or_else(|| skip_word(r, start, is_content_stream))
     }
 }
 
 impl<'a> Readable<'a> for Object<'a> {
     fn read(r: &mut Reader<'a>, ctx: &ReaderContext<'a>) -> Option<Self> {
+        let start = r.offset();
+        let word = |r: &mut Reader<'a>| skip_word(r, start, ctx.in_content_stream()).map(|()| Self::Null(Null));
         let object = match r.peek_byte()? {
             b'n' => Self::Null(Null::read(r, ctx)?),
             b't' | b'f' => Self::Boolean(bool::read(r, ctx)?),
@@ -211,7 +236,7 @@ impl<'a> Readable<'a> for Object<'a> {
                 _ => Self::String(String::read(r, ctx)?),
             },
             b'(' => Self::String(String::read(r, ctx)?),
-            b'.' | b'+' | b'-' | b'0'..=b'9' => Self::Number(Number::read(r, ctx)?),
+            b'.' | b'+' | b'-' | b'0'..=b'9' => Number::read(r, ctx).map(Self::Number).or_else(|| word(r))?,
             b'[' => Self::Array(Array::read(r, ctx)?),
             // See the comment in `skip`.
             _ => {

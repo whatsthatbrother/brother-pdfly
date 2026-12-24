@@ -55,6 +55,18 @@ pub(crate) fn mail_copy_notice() -> String {
     tl!("This file is a temporary copy of an email attachment and could be lost. Choose where to save it.").to_string()
 }
 
+/// What Save says as it asks where to write a file marked read-only. A save replaces the file, which the mark
+/// doesn't stop outside Windows: the file its owner protected was written over without a word (#2658).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn read_only_notice() -> String {
+    tl!("This file is marked read-only. Choose where to save your changes.").to_string()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_read_only(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|file| file.is_file() && file.permissions().readonly())
+}
+
 /// What runs once a save has ended one way or the other, given the context of the pass it ends on.
 type SaveThen = Box<dyn FnOnce(&mut PdfCraftApp, &egui::Context)>;
 
@@ -207,6 +219,8 @@ impl PdfCraftApp {
         // The flow sends Save of an email attachment's temporary copy to the picker without
         // saying why (its own rule): say it here, or it looks like Save As for no reason (#10241).
         let mail_copy = target == SaveTarget::InPlace && path.as_deref().is_some_and(craft::dialogs::save::is_mail_temp_copy);
+        let read_only = target == SaveTarget::InPlace && !mail_copy && path.as_deref().is_some_and(is_read_only);
+        let target = if read_only { SaveTarget::As } else { target };
         let document = SaveDocument {
             key: pending.key,
             name,
@@ -228,6 +242,9 @@ impl PdfCraftApp {
         }
         if mail_copy && step == SaveStep::Picking {
             self.notify(mail_copy_notice());
+        }
+        if read_only && step == SaveStep::Picking {
+            self.notify(read_only_notice());
         }
         self.pending_save = Some(pending);
         self.run_save_step(ctx, step)

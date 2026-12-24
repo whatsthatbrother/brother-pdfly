@@ -773,7 +773,12 @@ trailer << /Root 1 0 R >>
     assert!(inked(&viewer.rgba) > 300, "the viewer's pool draws it with the installed face ({} dark pixels)", inked(&viewer.rgba));
     let png = export::Exporter::new(doc).png(0, 72.0).unwrap();
     let exported = image::load_from_memory(&png).unwrap().into_rgba8();
-    assert!(inked(exported.as_raw()) < 50, "an export draws nothing with an installed font ({} dark pixels)", inked(exported.as_raw()));
+    // What a renderer that may not use an installed face draws: the bundled one, or nothing in a build without
+    // craft-fonts. pdfcraft-render's own test pins which face that is.
+    let allowed = pdfcraft_render::PageRenderer::new(doc.display.clone(), pdfcraft_render::RenderConfig::default())
+        .render(pdfcraft_render::RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+    assert!(allowed.error.is_none(), "{:?}", allowed.error);
+    assert_eq!(inked(exported.as_raw()), inked(&allowed.rgba), "an export draws nothing with an installed font");
 
     // Reload rebuilds the pool when retaining a view preference. That path must keep
     // the display-only fallback too; otherwise Chinese disappears after a file refresh.

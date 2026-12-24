@@ -26,6 +26,9 @@ workspace dependencies are written out. Changes of ours, marked `Brother Pdfly p
 - a Type 3 glyph is not drawn inside itself (#7385);
 - a Type 1 program in a `/FontFile3` is read as one (#6990);
 - a font without `/Widths` takes the letters' own advances, and those of the spare letters (`font::set_spare_widths`);
+- a word such as `1e400`, `+inf` or `-nan` in a dictionary or array is read as null, and a box with a number past any
+  value is no box (#6477);
+- a form or pattern left out at the nesting limits is reported as content left out (#3119);
 - images decode out of one memory allowance for the whole program (`src/memory.rs`, #7790; its test runs by hand).
 
 Their own unit tests run by hand, as hayro's do; craft-pdf's with

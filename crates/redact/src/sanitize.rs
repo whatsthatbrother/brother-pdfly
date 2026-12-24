@@ -914,6 +914,11 @@ pub fn scan(doc: &Document) -> Vec<(Hidden, usize)> {
 /// metadata, attachments, links and private data walk every object the catalog reaches, so
 /// counting bookmarks alone does neither.
 pub fn scan_only(doc: &Document, which: &[Hidden]) -> Vec<(Hidden, usize)> {
+    count(crate::direct::written_out(doc).as_ref().unwrap_or(doc), which)
+}
+
+/// [`scan_only`] in a document whose values are written out ([`crate::direct`]).
+fn count(doc: &Document, which: &[Hidden]) -> Vec<(Hidden, usize)> {
     let cat = catalog(doc).map(|c| c.1).unwrap_or_default();
     let annots_read = std::cell::OnceCell::<Vec<Dict>>::new();
     let annots = || {
@@ -1045,7 +1050,10 @@ fn strip_outline_actions(doc: &mut Document, cat: &mut Dict) -> Result<(), Redac
 pub fn remove_hidden(doc: &mut Document, which: &[Hidden]) -> Result<Vec<(Hidden, usize)>, RedactError> {
     // Only what the chosen categories need is counted: a full scan reads every page's content
     // twice and walks the whole object graph, which removing bookmarks alone doesn't need.
-    let counts = scan_only(doc, which);
+    if let Some(written) = crate::direct::written_out(doc) {
+        *doc = written;
+    }
+    let counts = count(doc, which);
     remove_counted(doc, which, &counts, false)
 }
 

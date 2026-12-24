@@ -212,3 +212,47 @@ fn an_image_larger_than_the_memory_allowance_is_left_out() {
     assert!(start.elapsed() < Duration::from_secs(5));
     assert_eq!(ink(&drawn.rgba).1, 50, "the square beside it is drawn");
 }
+
+/// Chinese and Korean fonts the file leaves out are drawn with the bundled faces where no installed face may
+/// stand in, as in an export: the text left the page blank (#5329, #5113).
+#[test]
+fn chinese_and_korean_text_without_its_font_is_drawn_in_an_export() {
+    // Without craft-fonts there is no face to draw it with.
+    if pdfcraft_fonts::document_chinese_font().is_none() || pdfcraft_fonts::document_korean_font().is_none() {
+        return;
+    }
+    for (name, encoding, ordering, codes) in [
+        ("STSong-Light", "GBK-EUC-H", "GB1", "D6D0B9FA"),
+        ("MSung-Light", "ETen-B5-H", "CNS1", "A4A4B0EA"),
+        ("HYSMyeongJo-Medium", "KSCms-UHC-H", "Korea1", "C7D1B1B9"),
+    ] {
+        let font = format!("<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /{encoding} /DescendantFonts [6 0 R] >>");
+        let descendant = format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 2 >> /DW 1000 >>"
+        );
+        let bytes = pdf(&page(&format!("BT /F 40 Tf 20 40 Td <{codes}> Tj ET"), &font, vec![descendant.into_bytes()]), false);
+        let mut renderer = PageRenderer::new(Arc::new(bytes), RenderConfig { system_fonts: false, ..Default::default() });
+        let image = renderer.render(RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+        let (wide, _) = ink(&image.rgba);
+        assert!((60..=82).contains(&wide), "{ordering}: two characters, {wide} px");
+    }
+}
+
+/// Forms drawn inside one another past what is followed are left out, and the page says so (#3119).
+#[test]
+fn content_nested_too_deep_is_reported() {
+    let nested = |depth: usize| {
+        let mut objects = page("/X Do", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", Vec::new());
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /X 6 0 R >> >> >>".to_vec();
+        for i in 0..depth {
+            let resources = format!("/Type /XObject /Subtype /Form /BBox [0 0 300 100] /Resources << /XObject << /X {} 0 R >> >>", i + 7);
+            objects.push(stream(&resources, if i + 1 < depth { b"/X Do" } else { b"20 20 200 50 re f" }));
+        }
+        let mut renderer = PageRenderer::new(Arc::new(pdf(&objects, false)), RenderConfig::default());
+        let image = renderer.render(RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+        (ink(&image.rgba).1 > 0, image.warnings.len())
+    };
+    assert_eq!(nested(10), (true, 0));
+    let (drawn, warnings) = nested(80);
+    assert!(!drawn && warnings > 0, "left out: {}, warnings: {warnings}", !drawn);
+}

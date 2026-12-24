@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet};
 use pdfcraft_cos::{Dict, Document, ObjRef, Object, Stream};
 
 pub mod codes;
+mod direct;
 mod elsewhere;
 mod globals;
 mod identification;
@@ -568,7 +569,7 @@ fn localize_resources(doc: &mut Document, selected: &[usize]) -> Result<(), pdfc
 /// On any error `doc` is left as it was: the redaction runs on a copy (cheap: unchanged objects
 /// are shared) that replaces `doc` only on success.
 pub fn apply(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, RedactError> {
-    let mut work = doc.clone();
+    let mut work = direct::written_out(doc).unwrap_or_else(|| doc.clone());
     let report = apply_to(&mut work, pages)?;
     *doc = work;
     Ok(report)

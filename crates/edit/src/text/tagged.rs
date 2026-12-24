@@ -2,9 +2,12 @@
 //! corrected words of an OCR layer: what an export writes in place of the element's glyphs, as the
 //! viewer copies it (#3660).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use pdfcraft_content::Op;
 use pdfcraft_cos::{Dict, Document, Object};
+
+use crate::EditError;
 
 /// Most nodes of the parent tree looked at, and how deep it is followed.
 const MAX_NODES: usize = 100_000;
@@ -16,9 +19,7 @@ const MAX_TEXT: usize = 4_000_000;
 /// content is one sequence has one here: the words of a longer replacement can't be shared out.
 pub(super) fn replacements(doc: &Document, page: &Dict) -> HashMap<i64, String> {
     let mut out = HashMap::new();
-    let Some(key) = page.int(b"StructParents") else { return out };
-    let tree = doc.root().and_then(|r| doc.get(r).as_dict()?.get(b"StructTreeRoot").and_then(|t| doc.dict(t)));
-    let Some(parents) = tree.and_then(|t| in_tree(doc, &doc.dict(t.get(b"ParentTree")?)?, key, 0, &mut MAX_NODES.clone())) else { return out };
+    let Some(parents) = parents(doc, page) else { return out };
     let mut left = MAX_TEXT;
     for (number, element) in (0i64..).zip(&parents) {
         let element = doc.resolve(element);
@@ -33,6 +34,56 @@ pub(super) fn replacements(doc: &Document, page: &Dict) -> HashMap<i64, String> 
         out.insert(number, text.to_text());
     }
     out
+}
+
+/// The structure elements of `page`'s marked content, by its number.
+fn parents(doc: &Document, page: &Dict) -> Option<Vec<Object>> {
+    let tree = doc.root().and_then(|r| doc.get(r).as_dict()?.get(b"StructTreeRoot").and_then(|t| doc.dict(t)))?;
+    in_tree(doc, &doc.dict(tree.get(b"ParentTree")?)?, page.int(b"StructParents")?, 0, &mut MAX_NODES.clone())
+}
+
+/// The marked-content operators among the `drop`ped ones that a structure element of the page holds, as they
+/// go back: without the replacement text, which the edit makes untrue, and still with the number the element
+/// knows the content by (#3219). Replacement text the element itself gives for them goes from it.
+pub(crate) fn kept(doc: &mut Document, page: &Dict, ops: &[Op], drop: &HashSet<usize>) -> Result<HashMap<usize, Op>, EditError> {
+    let properties = page.get(b"Resources").and_then(|r| doc.dict(r)).and_then(|r| doc.dict(r.get(b"Properties")?));
+    let mut out = HashMap::new();
+    let mut numbers = Vec::new();
+    // The open sequences: each one's number while nothing in it is dropped yet, and whether it goes back.
+    let mut open: Vec<(Option<i64>, bool)> = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let dropped = drop.contains(&i);
+        if op.is("BMC") || op.is("BDC") {
+            let list = Some(op).filter(|op| op.is("BDC")).and_then(|op| match op.operands.get(1)? {
+                Object::Name(name) => doc.dict(properties.as_ref()?.get(name)?),
+                other => other.as_dict().cloned(),
+            });
+            let number = list.as_ref().and_then(|list| list.int(b"MCID"));
+            open.push((number, dropped && number.is_some()));
+            if let Some(mut list) = list.filter(|_| dropped && number.is_some()) {
+                list.remove(b"ActualText");
+                out.insert(i, Op::new("BDC", vec![op.operands.first().cloned().unwrap_or(Object::name("Span")), Object::Dict(list)]));
+            }
+        }
+        if dropped {
+            numbers.extend(open.iter_mut().filter_map(|(number, _)| number.take()));
+        }
+        if op.is("EMC") && open.pop().is_some_and(|(_, back)| back) && dropped {
+            out.insert(i, op.clone());
+        }
+    }
+    let parents = if numbers.is_empty() { None } else { parents(doc, page) };
+    for number in numbers {
+        let element = parents.as_ref().and_then(|p| p.get(usize::try_from(number).ok()?)).and_then(Object::as_ref);
+        if let Some(element) = element
+            && doc.get(element).as_dict().is_some_and(|e| e.contains(b"ActualText") && holds_only(doc, e, number))
+        {
+            doc.update_dict(element, |e| {
+                e.remove(b"ActualText");
+            })?;
+        }
+    }
+    Ok(out)
 }
 
 /// The array the number tree `node` holds for `key`.

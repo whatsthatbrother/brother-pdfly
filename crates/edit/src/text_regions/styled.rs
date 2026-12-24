@@ -2323,10 +2323,12 @@ pub(crate) fn rewrite_styled_block(
     let marker = if marked { None } else { paragraph_marker(block, lines, &ops) };
     // A dropped `'` or `"` leaves its line move and spacing, and a dropped show its advance.
     let mut advances = crate::text::dropped_advances(doc, &ops, &res, &drop);
+    let mut tags = crate::text::tagged::kept(doc, &p.dict, &ops, &drop)?;
     let split_at = split.then_some(start);
     let left_behind = |i: usize, keep: bool| {
         let mut out = crate::text::dropped_side_effects(&ops, i, keep, split_at);
         out.extend(advances.remove(&i));
+        out.extend(tags.remove(&i));
         out
     };
     let data = splice_with_marker(&pieces, &ops, marker, at, block_ops, &drop, left_behind);

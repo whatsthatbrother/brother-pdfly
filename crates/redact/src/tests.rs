@@ -5311,7 +5311,12 @@ fn a_reply_kept_to_an_attachment_or_link_removed_no_longer_keeps_it() {
     }
     assert!(reply(&doc, 7).contains(b"IRT") && reply(&doc, 48).contains(b"IRT"), "the replies to the attachment, which stays, keep theirs");
     assert!(holds(&file, b"Reply two") && holds(&file, b"Reply four"), "the replies stay");
-    assert_eq!(written_in_place(&doc, b"Popup"), popups, "the attachment's pop-ups written in place stay as they were");
+    // A `/Subtype` given by reference is written out (`crate::direct`): the same value.
+    let same = |mut popups: Vec<Dict>| {
+        popups.iter_mut().for_each(|d| d.set(b"Subtype".to_vec(), Object::name("Popup")));
+        popups
+    };
+    assert_eq!(same(written_in_place(&doc, b"Popup")), same(popups), "the attachment's pop-ups written in place stay as they were");
 }
 
 /// A field whose `/Kids` is an indirect array loses its children's actions too: the walk edits

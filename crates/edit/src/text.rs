@@ -42,7 +42,7 @@ pub mod forms;
 mod interp;
 mod lines;
 mod rewrite;
-mod tagged;
+pub(crate) mod tagged;
 
 #[cfg(test)]
 use blocks::wrap;
@@ -420,23 +420,70 @@ mod tests {
         assert!(!is_type3_fallback(&other));
     }
 
-    /// A line remembers a hidden run (`3 Tr`) whichever side of the join it is on, on both the
-    /// plain line reader and the reading-order one (#8880 review).
+    /// A hidden run (`3 Tr`) beside visible text is a line of its own, so an edit of the visible one can't
+    /// draw it, and it says that it is hidden: on both the plain line reader and the reading-order one
+    /// (#8880 review, #3215).
     #[test]
-    fn a_line_hides_when_any_of_its_runs_is_hidden_text() {
+    fn a_hidden_run_beside_visible_text_is_a_line_of_its_own() {
         use crate::paragraph_spacing_tests::page;
         let cases = [
-            ("BT /F1 12 Tf 72 700 Td 0 Tr (Q ) Tj 3 Tr (Q2) Tj ET", true),
-            ("BT /F1 12 Tf 72 700 Td 3 Tr (Q ) Tj 0 Tr (Q2) Tj ET", true),
-            ("BT /F1 12 Tf 72 700 Td 0 Tr (Q ) Tj (Q2) Tj ET", false),
+            ("BT /F1 12 Tf 72 700 Td 0 Tr (Q ) Tj 3 Tr (Q2) Tj ET", &[("Q ", false), ("Q2", true)][..]),
+            ("BT /F1 12 Tf 72 700 Td 3 Tr (Q ) Tj 0 Tr (Q2) Tj ET", &[("Q ", true), ("Q2", false)]),
+            ("BT /F1 12 Tf 72 700 Td 0 Tr (Q ) Tj (Q2) Tj ET", &[("Q Q2", false)]),
         ];
-        for (content, hidden) in cases {
+        for (content, expected) in cases {
             let doc = page(content);
             let plain = text_lines(&doc, 0).unwrap();
             let (reading, _) = lines::reading_lines(&doc, 0, &crate::layers::Hidden::default()).unwrap();
             for (path, got) in [("text_lines", &plain), ("reading_lines", &reading)] {
-                assert_eq!(got.len(), 1, "{path}: {content}: one joined line expected, got {got:?}");
-                assert_eq!(got.first().map(TextLine::hides), Some(hidden), "{path}: {content}");
+                let got: Vec<_> = got.iter().map(|l| (l.text.as_str(), l.hides())).collect();
+                assert_eq!(got, expected, "{path}: {content}");
+            }
+        }
+    }
+
+    /// An edit of one run leaves the runs beside it in their own text state: hidden text stays hidden, visible
+    /// text stays, and spacing, width and rise stay (#3215).
+    #[test]
+    fn editing_a_run_leaves_the_state_of_the_runs_beside_it() {
+        let cases = [
+            ("(Shown) Tj 3 Tr ( other) Tj", 0),
+            ("(Shown) Tj 1 Tr ( other) Tj", 0),
+            ("(Shown) Tj 3 Tc ( other) Tj", 0),
+            ("(Shown) Tj 12 Tw ( other) Tj", 0),
+            ("(Shown) Tj 60 Tz ( other) Tj", 0),
+            ("(Shown) Tj 2 Ts ( other) Tj", 0),
+            ("3 Tr (other ) Tj 0 Tr (Shown) Tj", 1),
+        ];
+        for (shows, at) in cases {
+            for block in [false, true] {
+                let mut doc = crate::paragraph_spacing_tests::page(&format!("BT /F1 24 Tf 72 700 Td {shows} ET"));
+                let other = |doc: &Document| {
+                    let lines = text_lines(doc, 0).unwrap();
+                    let line = lines.iter().find(|l| l.text.trim() == "other").unwrap_or_else(|| panic!("{shows}: {lines:?}"));
+                    let s = &line.origin.state;
+                    (s.render_mode, s.char_spacing, s.word_spacing, s.scale, s.rise, line.baseline(), line.rect[2] - line.rect[0])
+                };
+                let before = other(&doc);
+                if block {
+                    let blocks = text_blocks(&doc, 0).unwrap();
+                    let (k, edited) = blocks
+                        .iter()
+                        .enumerate()
+                        .find(|(_, b)| b.text.contains("Shown"))
+                        .map(|(k, b)| (k, b.editor_text.replace("Shown", "Shewn")))
+                        .unwrap();
+                    rewrite_block(&mut doc, 0, k, Some(&edited), &BlockStyle::default()).unwrap();
+                } else {
+                    replace_line(&mut doc, 0, at, "Shewn").unwrap();
+                }
+                let after = other(&doc);
+                assert_eq!(
+                    (before.0, before.1, before.2, before.3, before.4),
+                    (after.0, after.1, after.2, after.3, after.4),
+                    "{shows}, block {block}"
+                );
+                assert!((before.5[1] - after.5[1]).abs() < 0.01 && (before.6 - after.6).abs() < 0.1, "{shows}, block {block}: {before:?} {after:?}");
             }
         }
     }

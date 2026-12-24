@@ -189,6 +189,8 @@ pub(crate) fn take_nested_paint(depth: u32) -> bool {
     NESTED_PAINTS.with(|n| {
         let used = n.get();
         if used >= MAX_NESTED_PAINTS {
+            // Brother Pdfly patch: the paint left out is reported, as content past the budget is.
+            CONTENT_TRUNCATED.with(|truncated| truncated.set(true));
             return false;
         }
         n.set(used + 1);
@@ -695,6 +697,8 @@ impl<'a> Context<'a> {
     pub(crate) fn begin_nested_interpretation(&mut self) -> bool {
         if self.nesting_depth >= MAX_NESTED_INTERPRETATION_DEPTH {
             warn!("interpreter nesting depth exceeded");
+            // Brother Pdfly patch: report what is left out.
+            CONTENT_TRUNCATED.with(|truncated| truncated.set(true));
 
             return false;
         }

@@ -62,6 +62,8 @@ impl Snapshot {
     /// Record what redacting the marks on `pages` (0-based; `None` = all) will remove. Call it
     /// before [`apply`](crate::apply); it changes nothing.
     pub fn capture(doc: &Document, pages: Option<&[usize]>) -> Result<Snapshot, RedactError> {
+        let written = crate::direct::written_out(doc);
+        let doc = written.as_ref().unwrap_or(doc);
         let all = crate::marks(doc);
         let chosen: Vec<&Mark> = all.iter().filter(|m| pages.is_none_or(|p| p.contains(&m.page))).collect();
         if chosen.is_empty() {
@@ -268,6 +270,7 @@ impl Snapshot {
         // document whose user password is not empty must be provable with that password, and
         // must fail closed (an unswept output, never a false pass) without it.
         let parsed = if bytes.is_empty() { None } else { Document::open_with_password(Arc::new(bytes.to_vec()), password).ok() };
+        let parsed = parsed.map(|doc| crate::direct::written_out(&doc).unwrap_or(doc));
         match &parsed {
             Some(out) => sweep_doc(&self.needles, out, bytes, 0, "", &mut acc),
             None => {

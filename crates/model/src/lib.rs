@@ -52,7 +52,27 @@ fn rect(doc: &Document, o: Option<&Object>) -> Option<[f64; 4]> {
     ((w * MAX_USER_UNIT).is_finite() && (h * MAX_USER_UNIT).is_finite()).then_some(r)
 }
 
+/// Whether `value` is a `/MediaBox` or `/CropBox` that isn't four numbers. The nearest ancestor's is used in its
+/// place, as the renderer does.
+fn unreadable_box(doc: &Document, key: &[u8], value: &Object) -> bool {
+    matches!(key, b"MediaBox" | b"CropBox")
+        && !doc
+            .resolve(value)
+            .as_array()
+            .is_some_and(|a| a.len() >= 4 && a.iter().take(4).all(|v| doc.resolve(v).as_f64().is_some_and(f64::is_finite)))
+}
+
 impl Page {
+    /// Whether the page's own inheritable `key` is the one in force: a `/MediaBox` without area, or a
+    /// `/CropBox` that shows none of the media box, gives way to an inherited one, as in the renderer.
+    fn keeps(&self, doc: &Document, key: &[u8]) -> bool {
+        match key {
+            b"MediaBox" => rect(doc, self.dict.get(key)).is_some_and(|m| m[2] - m[0] > MIN_BOX_SIDE && m[3] - m[1] > MIN_BOX_SIDE),
+            b"CropBox" => self.clipped(doc, key, self.media(doc)).is_some(),
+            _ => self.dict.contains(key),
+        }
+    }
+
     /// The visible region (crop box clipped to the media box), in user space. A page with no
     /// `/MediaBox`, or one without area (a side of at most 1/4096 pt, as the renderer measures
     /// it), is US Letter, as the renderer and inspector size it.
@@ -226,9 +246,10 @@ impl Iterator for PageTree<'_> {
             }
             let obj = self.doc.get(node);
             let Some(d) = obj.as_dict() else { continue };
-            let mut inherited = parent.inherited.clone();
+            let parent_inherited = parent.inherited.clone();
+            let mut inherited = parent_inherited.clone();
             for (key, owner) in INHERITABLE.iter().zip(&mut inherited) {
-                if let Some(value) = d.get(key) {
+                if let Some(value) = d.get(key).filter(|value| !unreadable_box(self.doc, key, value)) {
                     *owner = Some((obj.clone(), weight(value, 0)));
                 }
             }
@@ -241,9 +262,10 @@ impl Iterator for PageTree<'_> {
                 };
                 self.pending.push(Children { owner, next: 0, inherited });
             } else {
-                let mut dict = d.clone();
-                for (key, owner) in INHERITABLE.iter().zip(&inherited) {
-                    if !dict.contains(key)
+                let mut page = Page { obj: node, dict: d.clone() };
+                // What the page's ancestors give, for a box of its own that shows nothing.
+                for (key, owner) in INHERITABLE.iter().zip(&parent_inherited) {
+                    if !page.keeps(self.doc, key)
                         && let Some((owner, weight)) = owner
                         && let Some(value) = owner.as_dict().and_then(|d| d.get(key))
                     {
@@ -253,10 +275,10 @@ impl Iterator for PageTree<'_> {
                             return None;
                         };
                         self.budget = left;
-                        dict.set(key.to_vec(), value.clone());
+                        page.dict.set(key.to_vec(), value.clone());
                     }
                 }
-                return Some(Page { obj: node, dict });
+                return Some(page);
             }
         }
         None
@@ -597,7 +619,9 @@ mod tests {
             })
             .unwrap();
             let p = &pages(&d)[0];
-            assert_eq!(p.crop(&d), [0.0, 0.0, 612.0, 792.0], "{extreme:?}");
+            // The box inherited from the page tree, as the renderer sizes the page (`numbers_past_any_value…` in
+            // pdfcraft-redact compares the two).
+            assert_eq!(p.crop(&d), [0.0, 0.0, 600.0, 800.0], "{extreme:?}");
             let (w, h) = p.display_size(&d);
             assert!(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0, "{extreme:?}: ({w}, {h})");
         }

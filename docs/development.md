@@ -250,7 +250,8 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
   collection that a PDF does not embed with an installed face, on screen only
   (`crates/render/src/system_font.rs`; `RenderConfig::system_fonts` is off by default and set by
   `RenderConfig::on_screen`). Neither font is embedded, shipped, committed or copied, and nothing drawn
-  with them is saved or printed. `PDFCRAFT_SYSTEM_FONTS=0` turns both off; `cargo xtask screenshots`
+  with them is saved or printed: exports and prints use the craft-fonts face for the script, if the build has one.
+  `PDFCRAFT_SYSTEM_FONTS=0` turns both off; `cargo xtask screenshots`
   sets it.
 - `cargo xtask assets` fails when an asset file has no `ATTRIBUTION.toml` entry, an entry's hash is
   missing or wrong, a licence is not on the allowlist or its file is missing, or an image, icon or font

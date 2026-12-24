@@ -214,6 +214,21 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 2, day 12 (2026-12-24), high-priority reports, each with a test:** an edit redrawing a whole line in its first
+  run's text state (#3215: runs in another state are lines of their own, `crates/edit/src/text/lines.rs`); an edited tagged
+  run losing its tag (#3219: `text/tagged.rs`, which drops the `/ActualText` the edit makes untrue); part of a vertical
+  column formatted as a row, now refused, and a column of several runs edited into a row (#7280); redaction, its proof and the removal of hidden information passing over
+  what a reference gives the type or number of (#7791: `crates/redact/src/direct.rs` writes those values out first);
+  Chinese and Korean fonts that aren't embedded left blank in exports and prints (#5329, #5113); the page model and the
+  renderer sizing a page differently when a number has no value or an own box shows nothing, and a page with `1e400` or
+  `+inf` not there at all (#6477: `crates/redact/tests/it/page_size.rs` compares them); content past the nesting limits
+  left out without a warning (#3119); only English offered for Tesseract (#7496: `document_languages`); Save writing over
+  a file marked read-only (#2658).
+- **Limits of day 12:** spacing that differs by less than a fiftieth of the size (words: a tenth) still follows the first
+  run, as justified text would otherwise fall apart; invisible text that is edited is shown, as before; a value reached
+  through two references in a row is not written out (a form matrix given that way is refused); Traditional Chinese is
+  drawn by the Simplified face, in one weight; the languages show as "still all of them" until Tesseract has answered;
+  hard links are still broken by a save (#2658), and an edited Thai line is still selected whole (#4919).
 - **Round 2, day 11 (2026-12-24), what the shared libraries held up, each with a test:** the reader crates are ours to
   change now (`vendor/README.md`). Objects glued to the `endobj` before them lost in repair (#7082); a page or bookmark lost
   by a full save when an update put its object back to an earlier generation (#6401); a Type 3 glyph that shows itself

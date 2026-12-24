@@ -15,6 +15,16 @@
 
 ### Fixed
 
+- **Redact and Remove hidden information** also take out content whose type or number the file gives by reference. It could
+  stay in the file, hidden under the mark.
+- **Edit text:** changing one word no longer shows hidden text beside it, hides visible text, or moves and resizes the words
+  after it, and an edited line of a tagged file keeps its tag, so screen readers find it.
+- **Edit text:** part of a line written from top to bottom is no longer turned into a row; format the whole line instead.
+- **Chinese and Korean** text in fonts the PDF does not carry is drawn in exports and prints. It was left blank.
+- **Text recognition** offers every language installed for Tesseract, Albanian among them. Only English could be chosen.
+- **Save** asks where to put your changes when the file is marked read-only. It wrote over it.
+- **Pages with a broken number** in their size are shown. They were missing.
+- **Very deeply nested drawings** that are not shown whole are reported.
 - **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
 - **Print files (PDF/X)** show spot colours that overprint as they print: what is under them shows through. They hid it.
 - **Fonts** that a program stored under the wrong label, and fonts without letter widths, are drawn with their own letters,

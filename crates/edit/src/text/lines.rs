@@ -533,7 +533,7 @@ fn text_lines_in(
                     l.scope == s.scope && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order
                 })
                 && (bt == s.bt || lines.last().is_some_and(|l| compatible_word(l, &s)))
-                && (s.text.trim().is_empty() || lines.last().is_some_and(|l| continues_font(l, &s)))
+                && (s.text.trim().is_empty() || lines.last().is_some_and(|l| continues_font(l, &s) && same_text_state(l, &s)))
                 && (s.text.trim().is_empty()
                     || lines.last().is_some_and(|l| {
                         (s.size - l.size).abs() < 0.01
@@ -635,6 +635,26 @@ fn text_lines_in(
     Ok(lines)
 }
 
+/// Whether `shown` is drawn in the text state `line` starts in. An edit writes a line again in one state, so
+/// a run in another is a part of its own: joined, changing a letter beside it showed invisible text, hid
+/// visible text, and moved or resized the rest (#3215).
+fn same_text_state(line: &TextLine, shown: &Shown) -> bool {
+    let (a, b) = (&line.origin.state, &shown.state);
+    // Text added to the clip stays with its line, whose edit is refused for it. A variation selector draws
+    // nothing, and an edit sets its spacing to 0.
+    if b.render_mode >= 4 || line.clips || shown.text.chars().all(super::fallback::is_variation_selector) {
+        return true;
+    }
+    // Writers that justify text nudge the spacing from one word to the next; such a line stays whole.
+    let em = b.size.abs().max(1e-6);
+    let close = |a: f64, b: f64, part: f64| (a - b).abs() <= part * em;
+    a.render_mode == b.render_mode
+        && close(a.char_spacing, b.char_spacing, 0.02)
+        && close(a.word_spacing, b.word_spacing, 0.1)
+        && close(a.rise, b.rise, 0.01)
+        && (a.scale - b.scale).abs() <= 0.01
+}
+
 /// Joining independent text objects is safe only when they use the same text and graphics
 /// transforms and spacing. In particular, a nearby rotated label isn't part of this line.
 fn compatible_word(line: &TextLine, shown: &Shown) -> bool {
@@ -661,7 +681,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Pen>, s: Shown, stream
         let bt = pen.bt;
         lines.last().is_some_and(|l| l.scope == s.scope && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order)
             && (bt == s.bt || lines.last().is_some_and(|l| compatible_word(l, &s)))
-            && (s.text.trim().is_empty() || lines.last().is_some_and(|l| continues_font(l, &s)))
+            && (s.text.trim().is_empty() || lines.last().is_some_and(|l| continues_font(l, &s) && same_text_state(l, &s)))
             && (s.text.trim().is_empty()
                 || lines.last().is_some_and(|l| {
                     (s.size - l.size).abs() < 0.01

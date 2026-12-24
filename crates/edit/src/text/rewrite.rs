@@ -217,6 +217,7 @@ pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usi
     for i in &target.ops {
         advances.remove(i);
     }
+    let mut tags = super::tagged::kept(doc, &p.dict, &ops, &drops)?;
     let new_data = splice(&pieces, &ops, |i| {
         if i == first {
             return (std::mem::take(&mut replacement), false);
@@ -224,6 +225,7 @@ pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usi
         let keep = !drops.contains(&i);
         let mut insert = dropped_side_effects(&ops, i, keep, None);
         insert.extend(advances.remove(&i));
+        insert.extend(tags.remove(&i));
         (insert, keep)
     });
     let contents = rewritten_contents(doc, &streams, new_data)?;
@@ -1155,7 +1157,19 @@ pub(crate) fn rewrite_block_from(
     if dispatch.use_styled_path && style.align == Some(crate::added::Align::Justify) {
         return Err(EditError::Invalid("justification of mixed-style existing paragraphs is not supported".into()));
     }
-    if dispatch.use_styled_path {
+    // The styled path lays its rows out from left to right, so a column came out as a row (#7280). The plain
+    // one keeps a column, in the look of its first run.
+    let vertical = dispatch.use_styled_path
+        && members.iter().any(|line| {
+            let font = fonts_res.get(line.font.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned());
+            font.is_some_and(|font| matches!(vertical_advance(doc, &font), Ok(Some(_))))
+        });
+    if vertical && (!style.ranges.is_empty() || style.resource.is_some()) {
+        return Err(EditError::Invalid(
+            "part of a paragraph written from top to bottom can't be formatted on its own, or drawn in a chosen font of the document".into(),
+        ));
+    }
+    if dispatch.use_styled_path && !vertical {
         return rewrite_styled_block(doc, page, &b, &lines, text, style, max_glyphs);
     }
     let upright = dispatch.upright;
@@ -1334,11 +1348,13 @@ pub(crate) fn rewrite_block_from(
         block_ops.extend(reopen_text_object(emit.tlm, emit.tm, after.font.as_ref().map(|(_, size)| *size), after.scale));
     }
     let mut advances = dropped_advances(doc, &ops, &res, &dropped);
+    let mut tags = super::tagged::kept(doc, &p.dict, &ops, &dropped)?;
     let new_data = splice(&pieces, &ops, |i| {
         let mut insert = if i == at { std::mem::take(&mut block_ops) } else { Vec::new() };
         let keep = !dropped.contains(&i);
         insert.extend(dropped_side_effects(&ops, i, keep, split.then_some(start)));
         insert.extend(advances.remove(&i));
+        insert.extend(tags.remove(&i));
         (insert, keep)
     });
     let contents = rewritten_contents(doc, &streams, new_data)?;

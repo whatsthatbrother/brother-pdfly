@@ -2014,7 +2014,7 @@ evidence = [
   "crates/automation/tests/it/text_rise.rs::the_size_and_distance_are_settings",
   "crates/automation/tests/it/text_rise.rs::a_range_of_only_spaces_is_no_edit",
   "crates/automation/tests/it/text_rise.rs::superscript_on_hidden_text_leaves_it_hidden_and_searchable_after_save",
-  "crates/automation/tests/it/text_rise.rs::a_paragraph_that_ends_in_hidden_text_is_refused_too",
+  "crates/automation/tests/it/text_rise.rs::hidden_text_after_a_visible_run_is_refused_and_stays_hidden",
   "crates/engine/src/text_script.rs::runs_read_the_script_of_every_run_and_skip_spaces",
   "crates/engine/src/text_script.rs::rise_ranges_raise_and_lower_plain_text_at_the_ratios",
   "crates/engine/src/text_script.rs::a_raised_run_goes_back_at_the_size_around_it",
