@@ -53,6 +53,8 @@ pub struct FormNode {
     pub children: Vec<FormNode>,
     /// Fields: the display picture (see [`Field::display_picture`]), for `formattedValue`.
     pub display_picture: Option<String>,
+    /// Choice lists: the entries (shown, saved) a script gave the list, in place of the template's.
+    pub items: Option<Vec<(String, String)>>,
     /// The object's attributes and property elements as the template gives them, for scripts to
     /// read: shared with the template and every other instance of the object, never copied.
     pub props: Arc<Props>,
@@ -87,11 +89,15 @@ pub struct LiveForm {
 pub struct Overrides {
     pub presence: BTreeMap<String, String>,
     pub access: BTreeMap<String, String>,
+    /// Choice lists' entries, each what it shows and what it saves.
+    pub items: BTreeMap<String, Vec<(String, String)>>,
+    /// The words of fields' captions.
+    pub captions: BTreeMap<String, String>,
 }
 
 impl Overrides {
     pub fn is_empty(&self) -> bool {
-        self.presence.is_empty() && self.access.is_empty()
+        self.presence.is_empty() && self.access.is_empty() && self.items.is_empty() && self.captions.is_empty()
     }
 }
 
@@ -127,7 +133,7 @@ pub fn overrides(doc: &Document) -> Overrides {
     let Some((_, acro)) = acroform(doc) else { return out };
     let Some(o) = acro.get(OVERRIDES_KEY).map(|o| doc.resolve(o)) else { return out };
     let Some(d) = o.as_dict() else { return out };
-    for (which, map) in [(&b"Presence"[..], &mut out.presence), (&b"Access"[..], &mut out.access)] {
+    for (which, map) in [(&b"Presence"[..], &mut out.presence), (&b"Access"[..], &mut out.access), (&b"Captions"[..], &mut out.captions)] {
         if let Some(m) = d.get(which).map(|m| doc.resolve(m))
             && let Some(m) = m.as_dict()
         {
@@ -136,6 +142,22 @@ pub fn overrides(doc: &Document) -> Overrides {
                     map.insert(String::from_utf8_lossy(k).into_owned(), v.to_text());
                 }
             }
+        }
+    }
+    if let Some(m) = d.get(b"Items").map(|m| doc.resolve(m))
+        && let Some(m) = m.as_dict()
+    {
+        for (k, v) in m.iter().take(MAX_OVERRIDES) {
+            let entries = doc.resolve(v);
+            let texts: Vec<String> = entries
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(2 * crate::parse::MAX_ITEMS)
+                .map(|t| t.as_string().map(PdfString::to_text).unwrap_or_default())
+                .collect();
+            let pairs = texts.as_chunks::<2>().0.iter().map(|[shown, saved]| (shown.clone(), saved.clone())).collect();
+            out.items.insert(String::from_utf8_lossy(k).into_owned(), pairs);
         }
     }
     out
@@ -149,7 +171,7 @@ pub fn set_overrides(doc: &mut Document, ov: &Overrides) -> Result<(), XfaError>
         acro.remove(OVERRIDES_KEY);
     } else {
         let mut d = Dict::new();
-        for (which, map) in [("Presence", &ov.presence), ("Access", &ov.access)] {
+        for (which, map) in [("Presence", &ov.presence), ("Access", &ov.access), ("Captions", &ov.captions)] {
             if map.is_empty() {
                 continue;
             }
@@ -158,6 +180,12 @@ pub fn set_overrides(doc: &mut Document, ov: &Overrides) -> Result<(), XfaError>
                 m.set(k.as_bytes().to_vec(), Object::String(PdfString::text(v)));
             }
             d.set(which.as_bytes().to_vec(), Object::Dict(m));
+        }
+        if !ov.items.is_empty() {
+            let text = |t: &String| Object::String(PdfString::text(t));
+            let list = |items: &Vec<(String, String)>| Object::Array(items.iter().flat_map(|(shown, saved)| [text(shown), text(saved)]).collect());
+            let lists = ov.items.iter().take(MAX_OVERRIDES).map(|(som, items)| (som.as_bytes().to_vec(), list(items)));
+            d.set(b"Items".to_vec(), Object::Dict(Dict::from_iter(lists)));
         }
         acro.set(OVERRIDES_KEY.to_vec(), Object::Dict(d));
     }
@@ -295,6 +323,7 @@ impl Walker<'_> {
             index,
             children: Vec::new(),
             display_picture: f.display_picture.clone(),
+            items: self.ov.items.get(&som).cloned(),
             props: Arc::clone(&f.common.props),
         }
     }
@@ -359,6 +388,7 @@ impl Walker<'_> {
                             index,
                             children,
                             display_picture: None,
+                            items: None,
                             props: Arc::clone(&sf.common.props),
                         });
                     }
@@ -587,6 +617,12 @@ pub(crate) fn apply_overrides_to(nodes: &mut [Node], parent_som: &str, ov: &Over
                         "nonInteractive" => Access::NonInteractive,
                         _ => Access::Open,
                     };
+                }
+                if let Some(items) = ov.items.get(&som) {
+                    (f.items, f.item_values) = items.iter().cloned().unzip();
+                }
+                if let (Some(caption), Some(text)) = (f.caption.as_mut(), ov.captions.get(&som)) {
+                    caption.value = crate::model::Value::Text(text.clone());
                 }
             }
             Node::Draw(d) => {
@@ -870,11 +906,11 @@ pub fn path_is_drawn(tpl: &Template, path: &crate::DataPath) -> bool {
 /// Give the field at `som` in `live`, and every other field bound to the same data node (a
 /// field inside an area shares its node with one outside, since areas are left out of data
 /// paths), the value [`form_tree`] would give it from `data` now, so a value change needs no
-/// rebuild of the tree. The walk follows the data path only (through areas and unnamed
+/// rebuild of the tree: the fields that changed come back, as they are now. The walk follows the data path only (through areas and unnamed
 /// containers, which have no data segment), so it costs the depth, not the form. `None`: a
 /// node bound there is not a plain field the tree can refresh alone (a radio button, an
 /// exclusion group, an object the template doesn't have): rebuild the tree.
-pub fn refresh_value(live: &mut FormNode, tpl: &Template, data: Option<&DataNode>, som: &str) -> Option<bool> {
+pub fn refresh_value(live: &mut FormNode, tpl: &Template, data: Option<&DataNode>, som: &str) -> Option<Vec<FormNode>> {
     crate::data::template_field(tpl, som)?;
     let path = data_path(tpl, som);
     if path.is_empty() {
@@ -888,7 +924,7 @@ pub fn refresh_value(live: &mut FormNode, tpl: &Template, data: Option<&DataNode
         data: Option<&DataNode>,
         path: &[(String, usize)],
         pos: usize,
-        changed: &mut bool,
+        changed: &mut Vec<FormNode>,
         depth: usize,
     ) -> Option<()> {
         if depth > MAX_DEPTH {
@@ -917,22 +953,49 @@ pub fn refresh_value(live: &mut FormNode, tpl: &Template, data: Option<&DataNode
             let value = Walker::plain_field_value(tpl, data, f, &c.som);
             if c.value != value {
                 c.value = value;
-                *changed = true;
+                changed.push(FormNode { children: Vec::new(), ..c.clone() });
             }
         }
         Some(())
     }
-    let mut changed = false;
+    let mut changed = Vec::new();
     // The root subform is the path's first segment.
     let (first, rest) = path.split_first()?;
     if live.name != first.0 || live.index != first.1 {
-        return Some(false);
+        return Some(changed);
     }
     if rest.is_empty() {
         return None;
     }
     walk(live, tpl, data, &path, 1, &mut changed, 0)?;
     Some(changed)
+}
+
+/// Give the object at `som` in `live` the presence, access and list `ov` has for it, as [`form_tree`] would
+/// give it now, and return it (without its children); `None` when no object is there.
+pub fn refresh_state(live: &mut FormNode, ov: &Overrides, som: &str) -> Option<FormNode> {
+    fn find<'a>(n: &'a mut FormNode, som: &str, depth: usize) -> Option<&'a mut FormNode> {
+        if n.som == som {
+            return Some(n);
+        }
+        // Unnamed containers have their parent's path, so an object is under every path that begins its own.
+        let above = |n: &FormNode| som.strip_prefix(n.som.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        n.children.iter_mut().filter(|c| above(c)).find_map(|c| find(c, som, depth + 1))
+    }
+    let n = find(live, som, 0)?;
+    if let Some(p) = ov.presence.get(som) {
+        n.presence.clone_from(p);
+    }
+    if let Some(a) = ov.access.get(som).filter(|_| n.kind == Some(NodeKind::Field)) {
+        n.access.clone_from(a);
+    }
+    if n.kind == Some(NodeKind::Field) {
+        n.items = ov.items.get(som).cloned();
+    }
+    Some(FormNode { children: Vec::new(), ..n.clone() })
 }
 
 /// The data tree of a document's datasets packet.

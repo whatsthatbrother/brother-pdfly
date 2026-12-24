@@ -214,6 +214,14 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 2, day 15 (2026-12-24):** the rest of #3432. Scripts fill choice lists (`addItem`, `clearItems`, `deleteItem`, `setItems`),
+  word captions and run other events (`execEvent`), all kept with the form when it is saved (`Overrides` in `crates/xfa/src/script.rs`);
+  script objects up to 2 MB. A script no longer starts from a copy of the whole form (`Nodes` in `crates/js/src/xfa/host.rs`), only from
+  what changed: about six times as many run in the same time. The last title of #4766 (a run's own typeface).
+- **Limits of day 15:** `execEvent` runs once the script that asked has ended, so that script can't read what it did, and an event
+  already running isn't started again. `execCalculate` and `execValidate` do nothing. A new caption loses the old one's rich text.
+  The scripts of one event have 5 s: the form of #3432 needs most of it here on opening, so a slow computer may leave its last
+  set-up scripts out, and the app says so. Some of its scripts name objects this form doesn't have, and are reported as errors.
 - **Round 2, day 14 (2026-12-24), six reports tried with the files their users attached (the files are not kept here), each fix with
   a test:** an edited line cut off by the clip macOS writes round every line (#5207: `roomier_clips` in
   `crates/edit/src/text/rewrite.rs`); a letter a Type 1 or bare CFF subset lacks written in it and drawn as nothing (#4966:
@@ -223,10 +231,7 @@ update the numbers.
   In the second half: redaction reads where a glyph's ink is from its outline (#5298: `crates/fonts/src/pdf/ink.rs`), besides the
   box of the font's metrics; letters a document's font joins are kept apart in the editor (#6377: `keep_letters_apart`). #4949 and
   #2841 worked already: radio buttons join a group by name and take a value each, and single page view draws the pages either side in advance.
-- **Limits of day 14:** #3432 is only partly there: its lists are filled by `addItem` and `clearItems`, its sections follow
-  `execEvent`, its labels are written by scripts, and its script objects are about 1 MB each where a script may have 256 KB. A
-  script object's variables last for one script, not for as long as the form is open. A FormCalc script object is not read. One
-  heading in #4766 wraps where it should not. A form with a `subformSet` filled and saved by an earlier version keeps those values
+- **Limits of day 14:** A script object's variables last for one script, not for as long as the form is open. A FormCalc script object is not read. A form with a `subformSet` filled and saved by an earlier version keeps those values
   where no viewer looks for them. A clip that hid part of a text before the edit stays, so a longer text is still cut there. Lines
   thinner than a pixel are drawn fainter than some viewers draw them. #4952's file was not at hand and #7099's holds a video only.
   Redaction uses the ink only to remove more: a glyph whose box is under a mark goes though its ink is beside it, and ink of which

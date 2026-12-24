@@ -47,8 +47,14 @@ mod preflight;
 /// would overflow the stack in boa's parser ([`crate::nesting`]), or with an arrow-function or
 /// right-associative chain longer than the document worker takes ([`preflight`]).
 pub(crate) fn refuse(source: &str) -> Option<String> {
-    if source.len() > MAX_SCRIPT_BYTES {
-        return Some(format!("the script is too long ({} KiB; the limit is {} KiB)", source.len() / 1024, MAX_SCRIPT_BYTES / 1024));
+    refuse_past(source, MAX_SCRIPT_BYTES)
+}
+
+/// [`refuse`] with `max` as the most bytes: an XFA script object holds a form's shared functions, which
+/// run to more than one script does.
+pub(crate) fn refuse_past(source: &str, max: usize) -> Option<String> {
+    if source.len() > max {
+        return Some(format!("the script is too long ({} KiB; the limit is {} KiB)", source.len() / 1024, max / 1024));
     }
     if crate::nesting::too_deep(source) {
         return Some("the script is nested too deeply to run safely".to_string());
@@ -59,9 +65,9 @@ pub(crate) fn refuse(source: &str) -> Option<String> {
         Some(rest) => {
             let end = rest.find(['\n', '\r', '\u{2028}', '\u{2029}']).map_or(source.len(), |i| i + 2);
             let blanked: String = source[..end].chars().map(|_| ' ').chain(source[end..].chars()).collect();
-            preflight::refuse(&blanked)
+            preflight::refuse(&blanked, max)
         }
-        None => preflight::refuse(source),
+        None => preflight::refuse(source, max),
     }
 }
 

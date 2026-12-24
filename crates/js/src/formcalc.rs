@@ -124,7 +124,7 @@ pub(crate) fn run_formcalc_at(
     script: &str,
     event: &XfaEvent,
     doc: &XfaDoc,
-    root: std::sync::Arc<XfaNode>,
+    root: impl Into<crate::xfa::FormNow>,
     reuse: bool,
     limits: Limits,
     deadline: Option<std::time::Duration>,

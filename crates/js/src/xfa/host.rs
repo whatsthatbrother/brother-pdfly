@@ -31,17 +31,91 @@ pub(crate) struct HNode {
     /// See [`XfaNode::props`]; instances a script adds share their first instance's.
     pub(crate) props: std::sync::Arc<super::XfaProps>,
     /// A choice list's entries as a script's list methods leave them, one list per `<items>`;
-    /// `None` while they are as the template lists them. The hook for Brother Pdfly's choice-list
-    /// methods (`addItem`, `clearItems`; the Series 1 work, not on main yet), which will set it so
-    /// that the `items` property reads (see [`super::props::list_entries`]) agree with them.
-    /// Nothing sets it yet, so reads follow the template.
+    /// `None` while they are as the template lists them. What is shown comes first, then what is saved.
     pub(crate) items: Option<Vec<super::props::ItemList>>,
+}
+
+/// The nodes a script works on: the flattened form, shared by every script it is sent to, and this
+/// script's own changes and additions. A form has thousands of nodes and a script touches a few.
+pub(crate) struct Nodes {
+    form: Arc<Vec<HNode>>,
+    own: HashMap<usize, HNode>,
+    added: Vec<HNode>,
+}
+
+impl Nodes {
+    fn new(form: Arc<Vec<HNode>>) -> Self {
+        Self { form, own: HashMap::new(), added: Vec::new() }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.form.len().saturating_add(self.added.len())
+    }
+
+    pub(crate) fn get(&self, i: usize) -> Option<&HNode> {
+        match i.checked_sub(self.form.len()) {
+            Some(at) => self.added.get(at),
+            None => self.own.get(&i).or_else(|| self.form.get(i)),
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self, i: usize) -> Option<&mut HNode> {
+        match i.checked_sub(self.form.len()) {
+            Some(at) => self.added.get_mut(at),
+            None => {
+                let node = self.form.get(i)?;
+                Some(self.own.entry(i).or_insert_with(|| node.clone()))
+            }
+        }
+    }
+
+    pub(crate) fn push(&mut self, node: HNode) {
+        self.added.push(node);
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &HNode> {
+        (0..self.len()).filter_map(|i| self.get(i))
+    }
+}
+
+/// The form a script starts from: `root`, but for the objects in `changed`, which are as they are there (their
+/// children aside). A caller that keeps sending one `root` spares each script a copy of the form.
+#[derive(Clone)]
+pub(crate) struct FormNow {
+    pub(crate) root: Arc<XfaNode>,
+    pub(crate) changed: Arc<Vec<XfaNode>>,
+}
+
+impl From<Arc<XfaNode>> for FormNow {
+    fn from(root: Arc<XfaNode>) -> Self {
+        Self { root, changed: Arc::default() }
+    }
+}
+
+/// A form flattened, and where each object is in it by SOM (the outermost, where unnamed ones share
+/// their parent's).
+#[derive(Clone)]
+struct Base {
+    root: Arc<XfaNode>,
+    nodes: Arc<Vec<HNode>>,
+    at: Arc<HashMap<Arc<str>, usize>>,
+}
+
+impl Base {
+    fn new(root: Arc<XfaNode>) -> Self {
+        let nodes = flattened(&root);
+        let mut at = HashMap::with_capacity(nodes.len());
+        for (i, n) in nodes.iter().enumerate().skip(1) {
+            at.entry(Arc::clone(&n.som)).or_insert(i);
+        }
+        Self { root, nodes: Arc::new(nodes), at: Arc::new(at) }
+    }
 }
 
 thread_local! {
     /// The form the last script on this thread started from, flattened: the next script of the
-    /// event starts from a copy of it while the engine sends the same form.
-    static BASE: std::cell::RefCell<Option<(Arc<XfaNode>, Vec<HNode>)>> = const { std::cell::RefCell::new(None) };
+    /// event starts from it while the engine sends the same form.
+    static BASE: std::cell::RefCell<Option<Base>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Let go of the form the scripts on this thread started from.
@@ -81,7 +155,7 @@ fn flattened(root: &XfaNode) -> Vec<HNode> {
 
 /// The form as a script sees and changes it, with the effects it records.
 pub(crate) struct XHost {
-    pub(crate) nodes: Vec<HNode>,
+    pub(crate) nodes: Nodes,
     pub(crate) effects: Vec<XfaEffect>,
     pub(crate) console: Vec<String>,
     pub(crate) doc: XfaDoc,
@@ -121,23 +195,30 @@ impl XHost {
     /// named by `target`. `xfa.form` is a synthetic root whose child is the root subform.
     /// With `reuse`, the flattened form is kept on this thread for the next script given the
     /// same `root` (the scripts of one event, [`crate::xfa_session`]).
-    pub(crate) fn new(root: Arc<XfaNode>, reuse: bool, target: &str, doc: &XfaDoc) -> XHost {
-        let nodes = if !reuse {
-            flattened(&root)
+    pub(crate) fn new(form: impl Into<FormNow>, reuse: bool, target: &str, doc: &XfaDoc) -> XHost {
+        let FormNow { root, changed } = form.into();
+        let base = if !reuse {
+            Base::new(root)
         } else {
             BASE.with(|b| {
                 let mut b = b.borrow_mut();
                 match b.as_ref() {
-                    Some((r, nodes)) if Arc::ptr_eq(r, &root) => nodes.clone(),
-                    _ => {
-                        let nodes = flattened(&root);
-                        *b = Some((root, nodes.clone()));
-                        nodes
-                    }
+                    Some(base) if Arc::ptr_eq(&base.root, &root) => base.clone(),
+                    _ => b.insert(Base::new(root)).clone(),
                 }
             })
         };
-        let current = nodes.iter().position(|n| &*n.som == target && n.kind != XfaKind::Form).unwrap_or(1.min(nodes.len().saturating_sub(1)));
+        let mut nodes = Nodes::new(base.nodes);
+        for now in changed.iter() {
+            if let Some(n) = base.at.get(now.som.as_str()).and_then(|i| nodes.get_mut(*i)) {
+                n.value.clone_from(&now.value);
+                n.presence = now.presence.as_str().into();
+                n.access = now.access.as_str().into();
+                n.formatted = now.formatted.as_deref().map(Into::into);
+                n.items = now.items.clone().map(super::props::item_lists);
+            }
+        }
+        let current = base.at.get(target).copied().unwrap_or(1.min(nodes.len().saturating_sub(1)));
         XHost {
             nodes,
             effects: Vec::new(),
@@ -290,7 +371,7 @@ impl XHost {
             self.dropped_effects += 1;
             return;
         }
-        if matches!(e, XfaEffect::AddInstance { .. } | XfaEffect::RemoveInstance { .. } | XfaEffect::ResetData(_)) {
+        if matches!(e, XfaEffect::AddInstance { .. } | XfaEffect::RemoveInstance { .. } | XfaEffect::ResetData(_) | XfaEffect::ExecEvent { .. }) {
             self.barrier = self.effects.len() + 1;
         }
         self.effects.push(e);
@@ -341,6 +422,19 @@ impl XHost {
             ));
         }
         out
+    }
+
+    /// Give choice list `i` the entries `items` (each shown and saved), when the effect is kept.
+    pub(super) fn set_items(&mut self, i: usize, items: Vec<(String, String)>) {
+        let Some(som) = self.nodes.get(i).filter(|n| !n.gone && n.kind == XfaKind::Field).map(|n| n.som.to_string()) else { return };
+        let e = XfaEffect::SetItems { som, items: items.clone() };
+        if !self.reserve(&e, payload(&e)) {
+            return;
+        }
+        if let Some(n) = self.nodes.get_mut(i) {
+            n.items = Some(super::props::item_lists(items));
+        }
+        self.record(e);
     }
 
     /// The value the exclusion group `group` holds when its `button` is the one picked: the button's
@@ -435,7 +529,7 @@ fn flatten(n: &XfaNode, parent: Option<usize>, out: &mut Vec<HNode>, depth: usiz
         gone: false,
         formatted: n.formatted.as_deref().map(Arc::from),
         props: Arc::clone(&n.props),
-        items: None,
+        items: n.items.clone().map(super::props::item_lists),
     });
     let mut kids = Vec::new();
     for c in &n.children {

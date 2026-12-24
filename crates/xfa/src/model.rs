@@ -841,6 +841,8 @@ pub struct Run {
     pub size: Option<f64>,
     /// `xfa-font-horizontal-scale`, as a fraction.
     pub h_scale: Option<f64>,
+    /// The standard family its `font-family` maps to.
+    pub family: Option<crate::text::Family>,
     /// A floating field embedded in the text (`xfa:embed="#id"`), shown by its value.
     pub embed: Option<String>,
     /// Where the text links to (`<a href="…">`), as the template writes it: shared by every run

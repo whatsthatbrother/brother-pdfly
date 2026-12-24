@@ -1096,6 +1096,40 @@ mod xfa_model {
         assert_eq!(run("this.selectedIndex = -1; this.selectedIndex").result.as_deref(), Some("-1"));
     }
 
+    /// #3432: a form fills its lists, words its captions and runs its other events from a script.
+    #[test]
+    fn a_script_fills_a_list_words_a_caption_and_runs_an_event() {
+        let list = |entries: &[&str]| XfaProp {
+            tag: "items".into(),
+            children: entries.iter().map(|e| XfaProp { tag: "text".into(), text: Some((*e).into()), ..Default::default() }).collect(),
+            ..Default::default()
+        };
+        let props = std::sync::Arc::new(XfaProps { attrs: Vec::new(), elements: vec![list(&["Old"])] });
+        let kind = XfaNode { props, ..field("Kind", "form1[0].Kind[0]", "Old", false) };
+        let root = XfaNode { name: "form1".into(), som: "form1[0]".into(), kind: Some(XfaKind::Subform), children: vec![kind], ..Default::default() };
+        let ev = XfaEvent { activity: "click".into(), target: "form1[0]".into(), ..Default::default() };
+        let run = |root: &XfaNode, script: &str| run_xfa(script, &ev, &XfaDoc::default(), root, Limits::default());
+        let som = || "form1[0].Kind[0]".to_string();
+        let pairs = |all: &[(&str, &str)]| all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        // What the list ends with is one change, before the value and the event that follow it.
+        let o = run(
+            &root,
+            "Kind.clearItems(); Kind.addItem('Oil', 'O'); Kind.addItem('Gas'); Kind.addItem('Air'); Kind.deleteItem(1); Kind.selectedIndex = 0; \
+             Kind.execEvent('exit'); Kind.length + Kind.getDisplayItem(0) + Kind.getSaveItem(0) + Kind.boundItem('Air')",
+        );
+        assert_eq!(o.result.as_deref(), Some("2OilOAir"), "{:?}", o.error);
+        let items = XfaEffect::SetItems { som: som(), items: pairs(&[("Oil", "O"), ("Air", "Air")]) };
+        let value = XfaEffect::SetValue { som: som(), value: "O".into() };
+        assert_eq!(o.effects, [items, value, XfaEffect::ExecEvent { som: som(), activity: "exit".into() }]);
+        // The next script reads the list as this one left it.
+        let mut next = root.clone();
+        next.children[0].items = Some(pairs(&[("Oil", "O"), ("Air", "A")]));
+        next.children[0].value = "A".into();
+        assert_eq!(run(&next, "Kind.selectedIndex + Kind.getDisplayItem(1)").result.as_deref(), Some("1Air"));
+        let o = run(&root, "xfa.resolveNode('xfa.form.form1.Kind.caption.value.#text').value = 'Coolant';");
+        assert_eq!(o.effects, [XfaEffect::SetCaption { som: som(), text: "Coolant".into() }], "{:?}", o.error);
+    }
+
     /// #4766: a script picks a button of an exclusion group by giving the button its on value; the group's
     /// value is what changes.
     #[test]
@@ -2798,6 +2832,7 @@ mod session {
             formcalc,
             event: XfaEvent { activity: activity.into(), target: target.into(), ..Default::default() },
             root: std::sync::Arc::new(form()),
+            changed: Default::default(),
             limits: Limits::default(),
             timeout: std::time::Duration::from_secs(3),
         }

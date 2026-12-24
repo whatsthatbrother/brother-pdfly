@@ -105,11 +105,11 @@ impl Face {
         }
     }
 
-    /// This face with what a rich-text run sets in place of its own: weight, posture,
-    /// underline, size and horizontal scale. The family and color stay.
+    /// This face with what a rich-text run sets in place of its own: typeface, weight,
+    /// posture, underline, size and horizontal scale. The color stays.
     pub fn with_run(&self, run: &Run) -> Face {
         Face {
-            family: self.family,
+            family: run.family.unwrap_or(self.family),
             bold: run.bold.unwrap_or(self.bold),
             italic: run.italic.unwrap_or(self.italic),
             size: run.size.unwrap_or(self.size).clamp(1.0, 300.0),

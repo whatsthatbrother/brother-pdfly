@@ -280,16 +280,52 @@ fn node_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
             let h = host(ctx)?.borrow();
             JsValue::from(selected_index(&h, idx).map_or(-1.0, |i| i as f64))
         }
-        "boundItem" => {
+        "length" if kind == super::model::XfaKind::Field => JsValue::from(props::item_pairs(&host(ctx)?.borrow(), idx).len() as f64),
+        "boundItem" => list_method(ctx, idx, |h, idx, args| {
             // The value a list saves for the text it shows (a text it doesn't list, as it is).
-            let bound = NativeFunction::from_copy_closure(move |_, args, ctx| {
-                let shown = text(&arg(args, 0), ctx)?;
-                let h = host(ctx)?.borrow();
-                let at = props::list_entries(&h, idx, 0).iter().position(|(_, t)| *t == shown);
-                Ok(s(&at.and_then(|i| saved_items(&h, idx).get(i).cloned()).unwrap_or(shown)))
-            });
-            function(ctx, bound).into()
-        }
+            let shown = args.first().cloned().unwrap_or_default();
+            Some(props::item_pairs(h, idx).into_iter().find(|(text, _)| *text == shown).map_or(shown, |(_, saved)| saved))
+        }),
+        "getDisplayItem" => list_method(ctx, idx, |h, idx, args| Some(entry(h, idx, args)?.0)),
+        "getSaveItem" => list_method(ctx, idx, |h, idx, args| Some(entry(h, idx, args)?.1)),
+        "clearItems" => list_method(ctx, idx, |h, idx, _| {
+            h.set_items(idx, Vec::new());
+            None
+        }),
+        "addItem" => list_method(ctx, idx, |h, idx, args| {
+            let shown = args.first().cloned().unwrap_or_default();
+            let mut items = props::item_pairs(h, idx);
+            if items.len() < props::MAX_LIST {
+                items.push((shown.clone(), args.get(1).cloned().unwrap_or(shown)));
+                h.set_items(idx, items);
+            }
+            None
+        }),
+        "deleteItem" => list_method(ctx, idx, |h, idx, args| {
+            let at = args.first().and_then(|a| as_number(a)).filter(|n| *n >= 0.0)? as usize;
+            let mut items = props::item_pairs(h, idx);
+            if at < items.len() {
+                items.remove(at);
+                h.set_items(idx, items);
+            }
+            None
+        }),
+        "setItems" => list_method(ctx, idx, |h, idx, args| {
+            let list = args.first().cloned().unwrap_or_default();
+            h.set_items(idx, list.split(',').map(str::trim).take(props::MAX_LIST).map(|t| (t.to_string(), t.to_string())).collect());
+            None
+        }),
+        "execEvent" => list_method(ctx, idx, |h, idx, args| {
+            let activity = args.first().map(|a| a.trim().to_string()).filter(|a| !a.is_empty())?;
+            let som = h.nodes.get(idx).filter(|n| !n.gone)?.som.to_string();
+            h.push(XfaEffect::ExecEvent { som, activity });
+            None
+        }),
+        "execInitialize" => list_method(ctx, idx, |h, idx, _| {
+            let som = h.nodes.get(idx).filter(|n| !n.gone)?.som.to_string();
+            h.push(XfaEffect::ExecEvent { som, activity: "initialize".into() });
+            None
+        }),
         "resolveNode" => resolver(ctx, idx, false)?,
         "resolveNodes" => resolver(ctx, idx, true)?,
         "recalculate" => function(ctx, NativeFunction::from_fn_ptr(recalculate)).into(),
@@ -297,7 +333,7 @@ fn node_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
         "getAttribute" => node_method(ctx, idx, props::get_attribute),
         "getElement" => node_method(ctx, idx, props::get_element),
         "isPropertySpecified" => node_method(ctx, idx, props::is_property_specified),
-        "setAttribute" | "execEvent" | "execInitialize" | "execCalculate" | "execValidate" | "setElement" | "loadXML" | "saveXML" | "clone" => {
+        "setAttribute" | "execCalculate" | "execValidate" | "setElement" | "loadXML" | "saveXML" | "clone" => {
             function(ctx, NativeFunction::from_fn_ptr(noop)).into()
         }
         "toString" | "valueOf" | "toJSON" => function(ctx, NativeFunction::from_fn_ptr(node_to_string)).into(),
@@ -327,21 +363,25 @@ fn node_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
     })
 }
 
-/// The values a choice list saves, in the order its items are shown: of its `<items>` the one marked
-/// `save="1"`, else the ones it shows.
-fn saved_items(h: &XHost, idx: usize) -> Vec<String> {
-    let lists = h.nodes.get(idx).map_or(0, |n| n.props.elements.iter().filter(|p| p.tag == "items").count());
-    let marked = h
-        .nodes
-        .get(idx)
-        .and_then(|n| n.props.elements.iter().filter(|p| p.tag == "items").position(|p| p.attrs.iter().any(|(k, v)| k == "save" && v.trim() == "1")));
-    props::list_entries(h, idx, marked.filter(|m| *m < lists).unwrap_or(0)).into_iter().map(|(_, text)| text).collect()
+/// A method of node `idx` given its arguments as text; it answers text, or nothing.
+fn list_method(ctx: &mut Context, idx: usize, f: fn(&mut XHost, usize, &[String]) -> Option<String>) -> JsValue {
+    let call = NativeFunction::from_copy_closure(move |_, args, ctx| {
+        let given = args.iter().take(2).filter(|a| !a.is_undefined()).map(|a| text(a, ctx)).collect::<JsResult<Vec<String>>>()?;
+        Ok(f(&mut host(ctx)?.borrow_mut(), idx, &given).map_or(JsValue::null(), |t| s(&t)))
+    });
+    function(ctx, call).into()
+}
+
+/// The entry of a choice list a method's first argument counts to, from 0.
+fn entry(h: &XHost, idx: usize, args: &[String]) -> Option<(String, String)> {
+    let at = args.first().and_then(|a| as_number(a)).filter(|n| *n >= 0.0)?;
+    props::item_pairs(h, idx).into_iter().nth(at as usize)
 }
 
 /// The place, from 0, of a choice list's value among its items; `None` with none picked.
 fn selected_index(h: &XHost, idx: usize) -> Option<usize> {
     let value = &h.nodes.get(idx).filter(|n| !n.value.is_empty())?.value;
-    saved_items(h, idx).iter().position(|item| item == value)
+    props::item_pairs(h, idx).iter().position(|(_, saved)| saved == value)
 }
 
 fn node_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
@@ -363,11 +403,12 @@ fn node_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
         }
         "selectedIndex" => {
             // Past the list, and -1, nothing is picked.
-            let items = saved_items(&h, idx);
+            let items = props::item_pairs(&h, idx);
             if items.is_empty() {
                 return Ok(JsValue::from(true));
             }
-            let picked = as_number(&value).filter(|n| *n >= 0.0).and_then(|n| items.get(n as usize).cloned()).unwrap_or_default();
+            let picked =
+                as_number(&value).filter(|n| *n >= 0.0).and_then(|n| items.get(n as usize)).map(|(_, saved)| saved.clone()).unwrap_or_default();
             h.set_value(idx, picked);
         }
         "presence" => {

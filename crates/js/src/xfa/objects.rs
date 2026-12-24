@@ -11,11 +11,14 @@
 use super::host::{XHost, host};
 use super::model::{MAX_DEPTH, XfaKind};
 use super::props::XfaProp;
-use super::{Attribute, Context, JsResult, JsString, JsValue, ObjectInitializer, Source, error, js_string, refuse, s};
+use super::{Attribute, Context, JsResult, JsString, JsValue, ObjectInitializer, Source, error, js_string, refuse_past, s};
 
 /// The global that holds the script objects made so far in the run, each under its node's index and
 /// its name, and the run's own global object under `run`.
 const MADE: &str = "__xfa_objects";
+
+/// Longest script object, in bytes: one form seen keeps its labels in ten languages, 1 MB each.
+const MAX_OBJECT_BYTES: usize = 2 << 20;
 
 /// Get ready for a run's script objects.
 pub(super) fn install(ctx: &mut Context) -> JsResult<()> {
@@ -82,7 +85,7 @@ pub(super) fn object(ctx: &mut Context, idx: usize, name: &str) -> JsResult<Opti
     if !known.is_undefined() {
         return Ok(Some(known));
     }
-    if let Some(why) = refuse(&content) {
+    if let Some(why) = refuse_past(&content, MAX_OBJECT_BYTES) {
         return Err(error(format!("script object {name}: {why}")));
     }
     let run = made.get(js_string!("run"), ctx)?;

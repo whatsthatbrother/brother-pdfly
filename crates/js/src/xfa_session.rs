@@ -40,6 +40,9 @@ pub struct Script {
     /// the next script then starts from the copy the last one was given, without flattening the
     /// form again.
     pub root: std::sync::Arc<XfaNode>,
+    /// Objects that are now other than in `root`, each without its children: a value or a list set, an object
+    /// hidden. Sent so, the form isn't copied for a change to one field.
+    pub changed: std::sync::Arc<Vec<XfaNode>>,
     pub limits: Limits,
     pub timeout: std::time::Duration,
 }
@@ -57,16 +60,17 @@ fn run_script(s: Script, doc: &XfaDoc, started: &dyn Fn()) -> XfaOutcome {
         }
         started();
     };
+    let form = crate::xfa::FormNow { root: s.root, changed: s.changed };
     if s.formcalc {
         // FormCalc has no engine to start: its time (and its own deadline) begins at once.
         started();
-        return crate::formcalc::run_formcalc_at(&s.source, &s.event, doc, s.root, true, s.limits, Some(s.timeout));
+        return crate::formcalc::run_formcalc_at(&s.source, &s.event, doc, form, true, s.limits, Some(s.timeout));
     }
     if let Some(why) = crate::refuse(&s.source) {
         started();
         return XfaOutcome { error: Some(why), ..Default::default() };
     }
-    crate::xfa::run_here(&s.source, &s.event, doc, s.root, true, s.limits, started)
+    crate::xfa::run_here(&s.source, &s.event, doc, form, true, s.limits, started)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

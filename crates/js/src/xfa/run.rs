@@ -131,7 +131,7 @@ pub(crate) fn run_here(
     script: &str,
     event: &XfaEvent,
     doc: &XfaDoc,
-    root: Arc<XfaNode>,
+    root: impl Into<super::FormNow>,
     reuse: bool,
     limits: Limits,
     started: &dyn Fn(),

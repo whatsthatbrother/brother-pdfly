@@ -1915,7 +1915,7 @@ fn a_refreshed_field_takes_its_value_from_its_own_template_field() {
     let mut live = form_tree(&tpl, Some(&data), &Overrides::default()).root;
     let value = |live: &crate::script::FormNode, som: &str| node_at(live, som).map(|n| n.value.clone());
     assert_eq!(value(&live, "form[0].x[1]").as_deref(), Some("second"));
-    assert_eq!(crate::script::refresh_value(&mut live, &tpl, Some(&data), "form[0].x[1]"), Some(false), "nothing to change");
+    assert_eq!(crate::script::refresh_value(&mut live, &tpl, Some(&data), "form[0].x[1]"), Some(Vec::new()), "nothing to change");
     assert_eq!(value(&live, "form[0].x[1]").as_deref(), Some("second"), "not the first x's default");
 }
 
@@ -1933,7 +1933,8 @@ fn scripts_read_a_date_as_iso_whatever_its_data_picture_writes() {
     assert_eq!(value(&live, "form[0].page[0].due[0]").as_deref(), Some("2026-10-18"));
     assert_eq!(value(&live, "form[0].page[0].when[0]").as_deref(), Some("2026-10-18"));
     let later = parse_datasets(&bound_date_template("<form><page><due>20261019</due><when>2026-10-18</when></page></form>")).unwrap();
-    assert_eq!(crate::script::refresh_value(&mut live, &tpl, Some(&later), "form[0].page[0].due[0]"), Some(true));
+    let changed = crate::script::refresh_value(&mut live, &tpl, Some(&later), "form[0].page[0].due[0]").unwrap();
+    assert!(changed.iter().any(|n| n.som == "form[0].page[0].due[0]"), "{changed:?}");
     assert_eq!(value(&live, "form[0].page[0].due[0]").as_deref(), Some("2026-10-19"));
 }
 
@@ -9166,4 +9167,17 @@ fn chinese_lines_break_by_the_face_they_are_drawn_in() {
         assert!(width(&format!("{}{}", pair[0].text, pair[1].text.chars().next().unwrap())) > 144.0, "room is left after {:?}", pair[0].text);
         assert_eq!(pair[0].face.faces(&pair[0].text), whole);
     }
+}
+
+/// #4766: a part of a text in a typeface of its own is drawn in it. All of it took the object's, and a
+/// title measured for a narrower face ran out of its box.
+#[test]
+fn a_part_of_a_text_is_drawn_in_its_own_typeface() {
+    let xml = r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1"><draw w="3in" h="1in"><value><exData contentType="text/html"><body xmlns="http://www.w3.org/1999/xhtml"><p>Plain <span style="font-family:'Times New Roman';font-weight:bold">Title</span></p></body></exData></value><font typeface="Arial"/></draw></subform></template>"#;
+    let (tpl, _) = crate::parse::parse(xml).unwrap();
+    let crate::model::Node::Draw(draw) = &tpl.root.children[0] else { panic!("a draw") };
+    let crate::model::Value::Rich(rich) = &draw.value else { panic!("rich text") };
+    let face = crate::text::Face::of(&crate::model::Font { typeface: "Arial".into(), ..Default::default() });
+    let names: Vec<&str> = rich.paragraphs.iter().flat_map(|p| &p.runs).map(|r| face.with_run(r).resource_name()).collect();
+    assert_eq!(names, ["Helv", "TiBo"]);
 }

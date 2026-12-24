@@ -435,6 +435,34 @@ pub(crate) struct ItemList {
     pub(crate) entries: Vec<(String, String)>,
 }
 
+/// The lists a script's entries (shown, saved) make.
+pub(super) fn item_lists(items: Vec<(String, String)>) -> Vec<ItemList> {
+    let (shown, saved): (Vec<_>, Vec<_>) = items.into_iter().map(|(a, b)| (("text".to_string(), a), ("text".to_string(), b))).unzip();
+    vec![ItemList { entries: shown }, ItemList { entries: saved }]
+}
+
+/// Most entries a script may give a choice list, as many as one is read with from a form.
+pub(super) const MAX_LIST: usize = 1000;
+
+/// A choice list's entries, each what it shows and what it saves: of the template's `<items>`, the one
+/// marked `save="1"` holds what is saved and the other what is shown; a list alone is both.
+pub(super) fn item_pairs(h: &XHost, node: usize) -> Vec<(String, String)> {
+    let Some(n) = h.nodes.get(node) else { return Vec::new() };
+    let (shown, saved) = if n.items.is_some() {
+        (0, 1)
+    } else {
+        let marks: Vec<bool> =
+            n.props.elements.iter().filter(|p| p.tag == "items").map(|p| p.attrs.iter().any(|(k, v)| k == "save" && v.trim() == "1")).collect();
+        let saved = marks.iter().position(|m| *m);
+        let shown = marks.iter().position(|m| !*m).or(saved).unwrap_or(0);
+        (shown, saved.unwrap_or(shown))
+    };
+    let saves = list_entries(h, node, saved);
+    let shows = list_entries(h, node, shown);
+    let at = |i: usize, own: &str| saves.get(i).map_or_else(|| own.to_string(), |(_, t)| t.clone());
+    shows.into_iter().enumerate().map(|(i, (_, text))| (text.clone(), at(i, &text))).collect()
+}
+
 /// The entries of the field's `<items>` number `list` (the first is the one the list shows),
 /// from the list state (`HNode::items`, which nothing sets yet), else as the template lists
 /// them.
@@ -1010,6 +1038,12 @@ impl XHost {
     fn store_prop(&mut self, node: usize, path: &str, name: Option<&str>, value: String) {
         let bytes = path.len().saturating_add(name.map_or(0, str::len)).saturating_add(value.len());
         if self.attr_room(node, path, name) && self.room(bytes) {
+            // A caption's words show on the page; the other properties are kept for this run only.
+            let words = matches!(steps(path).as_slice(), [("caption", 0), ("value", 0), (_, 0)]) && name.is_none_or(|n| n == "value");
+            let som = self.nodes.get(node).filter(|n| words && n.kind == super::XfaKind::Field).map(|n| n.som.to_string());
+            if let Some(som) = som {
+                self.push(super::XfaEffect::SetCaption { som, text: value.clone() });
+            }
             self.put_prop(node, path, name, value);
         }
     }

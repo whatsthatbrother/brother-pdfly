@@ -50,6 +50,8 @@ pub struct XfaNode {
     /// Fields: the value shown in the field's display picture, what `formattedValue` reads;
     /// `None` when the picture doesn't change it (the raw value is read then).
     pub formatted: Option<String>,
+    /// A choice list's entries (shown, saved) as scripts left them; `None` when they are the template's.
+    pub items: Option<Vec<(String, String)>>,
     /// The template's attributes and property elements of the object (border, ui, validate, …),
     /// shared: snapshots taken for each script point at the same tree.
     pub props: std::sync::Arc<super::XfaProps>,
@@ -107,6 +109,22 @@ pub enum XfaEffect {
     SetAccess {
         som: String,
         access: String,
+    },
+    /// A choice list's entries, each what it shows and what it saves.
+    SetItems {
+        som: String,
+        items: Vec<(String, String)>,
+    },
+    /// The words of a field's caption.
+    SetCaption {
+        som: String,
+        text: String,
+    },
+    /// `execEvent(activity)`: the object's scripts for that event run now, on what the effects before this
+    /// one made of the form. The script that asked has ended by then, so it can't read what they did.
+    ExecEvent {
+        som: String,
+        activity: String,
     },
     /// A new instance of a repeating subform, named by its own SOM (`…row[3]`).
     AddInstance {
@@ -233,6 +251,8 @@ pub(super) fn effect_key(e: &XfaEffect) -> Option<(u8, String)> {
         XfaEffect::SetValue { som, .. } => Some((0, som.clone())),
         XfaEffect::SetPresence { som, .. } => Some((1, som.clone())),
         XfaEffect::SetAccess { som, .. } => Some((2, som.clone())),
+        XfaEffect::SetItems { som, .. } => Some((3, som.clone())),
+        XfaEffect::SetCaption { som, .. } => Some((4, som.clone())),
         _ => None,
     }
 }
@@ -243,6 +263,10 @@ pub(super) fn payload(e: &XfaEffect) -> usize {
         XfaEffect::SetValue { som, value: s } | XfaEffect::SetPresence { som, presence: s } | XfaEffect::SetAccess { som, access: s } => {
             som.len().saturating_add(s.len())
         }
+        XfaEffect::SetItems { som, items } => {
+            items.iter().fold(som.len(), |n, (shown, saved)| n.saturating_add(shown.len()).saturating_add(saved.len()))
+        }
+        XfaEffect::SetCaption { som, text: s } | XfaEffect::ExecEvent { som, activity: s } => som.len().saturating_add(s.len()),
         XfaEffect::AddInstance { som } | XfaEffect::RemoveInstance { som } => som.len(),
         XfaEffect::OpenAttachment { name, .. } => name.len(),
         XfaEffect::MessageBox(m) => m.bytes(),

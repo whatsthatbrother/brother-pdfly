@@ -18,6 +18,10 @@ use crate::js::Request;
 
 /// Most scripts run for one event (calculates of a whole form, say).
 const MAX_SCRIPTS_PER_EVENT: usize = 2_000;
+/// Most objects sent to the scripts as changed before the form is copied for them again.
+const MAX_CHANGED: usize = 512;
+/// How many events may run each other in a chain (`execEvent`).
+const MAX_EXEC_DEPTH: usize = 8;
 /// Most times the form is laid out again for one event (a script adding rows in a loop).
 const MAX_RELAYOUTS_PER_EVENT: usize = 50;
 /// Most message boxes, console lines and errors kept for one event.
@@ -28,9 +32,9 @@ const MAX_ERRORS_PER_EVENT: usize = 100;
 /// `xfa.host.resetData` calls are applied together, in one scan, and count once.
 pub(crate) const MAX_RESETS_PER_EVENT: usize = 1_000;
 
-/// Time the scripts of one event may take in all before the rest are skipped: opening (and
-/// the calculations every change runs) is held tighter than a click.
-const OPEN_BUDGET_MS: u64 = 3_000;
+/// Time the scripts of one event may take in all before the rest are skipped. A form that sets itself up
+/// on opening with a thousand scripts takes most of it, and stopped halfway it can't be filled in (#3432).
+const OPEN_BUDGET_MS: u64 = 5_000;
 const EVENT_BUDGET_MS: u64 = 5_000;
 
 /// Engine limits for one script: initialize, calculate and validate scripts run without the
@@ -43,10 +47,11 @@ fn limits_for(activity: &str) -> pdfcraft_js::Limits {
 }
 
 /// Longest one script may run before it is abandoned (it can't be interrupted, only left
-/// behind): scripts that run unasked are held tighter than a click's.
+/// behind): the scripts every change runs are held tighter than a click's, and than those that
+/// set a form up once it is there, which can fill hundreds of lists and captions in one go (#3432).
 fn timeout_for(activity: &str) -> std::time::Duration {
     std::time::Duration::from_millis(match activity {
-        "click" | "change" | "exit" | "enter" => 3_000,
+        "click" | "change" | "exit" | "enter" | "ready" | "layoutReady" | "docReady" => 3_000,
         _ => 1_000,
     })
 }
@@ -282,6 +287,7 @@ fn to_js_with(n: &FormNode, copies: &HashMap<usize, Arc<XfaProps>>, depth: usize
         occur_min: n.occur_min,
         occur_max: n.occur_max,
         index: n.index,
+        items: n.items.clone(),
         children: if depth > 256 { Vec::new() } else { n.children.iter().map(|c| to_js_with(c, copies, depth + 1)).collect() },
         props: copies.get(&(Arc::as_ptr(&n.props) as usize)).cloned().unwrap_or_else(|| Arc::new(convert_props(&n.props))),
         formatted: n.display_picture.as_deref().and_then(|p| pdfcraft_xfa::formatted_value(p, &n.value)),
@@ -597,6 +603,15 @@ struct Runner<'a, 'b> {
     defer_relayout: bool,
     /// A deferred layout is owed.
     relayout_owed: bool,
+    /// Choice lists a script gave other entries since the form was last laid out: their widgets still
+    /// list the old ones, so a value goes to the data only, and the layout shows it.
+    relisted: HashSet<String>,
+    /// The events running now, each asked for by the one before it with `execEvent` (the object's SOM and the
+    /// activity): one of them asked for again is left out, as forms run each other's exits in circles.
+    chain: Vec<(String, String)>,
+    /// The first of `chain` was asked for by a script no click ran: a click script run so may no more print
+    /// or open links than that one.
+    unasked: bool,
     dropped_output: usize,
     truncated_warned: bool,
     data: Option<pdfcraft_xfa::DataNode>,
@@ -617,6 +632,9 @@ struct Runner<'a, 'b> {
     /// `cached` as the scripts get it, made once and sent to each script until the live form
     /// changes in any way (a value too): the script engine reuses what it built from it.
     js_root: Option<Arc<XfaNode>>,
+    /// The objects that changed since `js_root` was made, as they are now: at most [`MAX_CHANGED`], then it is
+    /// made again.
+    js_changed: Arc<Vec<XfaNode>>,
     /// The script engine for this event: one thread for all its scripts, each run in a fresh
     /// context on the form as it is then (`cached`, kept up to date in place for values and
     /// rebuilt when the structure changed).
@@ -650,6 +668,9 @@ impl<'a, 'b> Runner<'a, 'b> {
             laid_out: false,
             defer_relayout: false,
             relayout_owed: false,
+            relisted: HashSet::new(),
+            chain: Vec::new(),
+            unasked: false,
             dropped_output: 0,
             truncated_warned: false,
             data,
@@ -665,6 +686,7 @@ impl<'a, 'b> Runner<'a, 'b> {
             fields: None,
             cached: None,
             js_root: None,
+            js_changed: Arc::default(),
             session: None,
             changes: Changes::default(),
             numbered: HashSet::new(),
@@ -677,6 +699,33 @@ impl<'a, 'b> Runner<'a, 'b> {
     fn invalidate(&mut self) {
         self.cached = None;
         self.js_root = None;
+    }
+
+    /// Tell the scripts to come what `nodes` of the live form are now.
+    fn note_changed(&mut self, nodes: Vec<FormNode>) {
+        if self.js_root.is_none() {
+            return;
+        }
+        let changed = Arc::make_mut(&mut self.js_changed);
+        for n in &nodes {
+            let now = to_js_with(n, &HashMap::new(), 0);
+            match changed.iter_mut().find(|c| c.som == now.som) {
+                Some(c) => *c = now,
+                None => changed.push(now),
+            }
+        }
+        if changed.len() > MAX_CHANGED {
+            self.js_root = None;
+        }
+    }
+
+    /// A script set the presence, the access or the list of the object at `som`: only it changes in the live form.
+    fn state_changed(&mut self, som: &str) {
+        let Some(live) = self.cached.as_mut() else { return };
+        match pdfcraft_xfa::refresh_state(&mut live.root, &self.ov, som) {
+            Some(node) => self.note_changed(vec![node]),
+            None => self.invalidate(),
+        }
     }
 
     /// The form's signature fields by SOM name, and whether each is signed.
@@ -715,14 +764,13 @@ impl<'a, 'b> Runner<'a, 'b> {
         let op = pdfcraft_xfa::DataOp::Value { path, text };
         self.data.get_or_insert_with(Default::default).apply(&op);
         self.pending.push(op);
-        // The value changes in the live form below: the scripts' copy is made again.
-        self.js_root = None;
-        let refreshed = match self.cached.as_mut() {
-            Some(live) => pdfcraft_xfa::refresh_value(&mut live.root, self.tpl, self.data.as_ref(), som).is_some(),
-            None => true,
+        let Some(live) = self.cached.as_mut() else {
+            self.js_root = None;
+            return;
         };
-        if !refreshed {
-            self.invalidate();
+        match pdfcraft_xfa::refresh_value(&mut live.root, self.tpl, self.data.as_ref(), som) {
+            Some(changed) => self.note_changed(changed),
+            None => self.invalidate(),
         }
     }
 
@@ -855,6 +903,8 @@ impl<'a, 'b> Runner<'a, 'b> {
                 K::List if info.multi => info.value == new_value,
                 _ => info.value.first().map_or(value.is_empty(), |v| v == value),
             };
+            // The widget doesn't list the value yet; the layout this list waits for shows it.
+            let waits = self.relisted.contains(som);
             let updated = FieldInfo { value: new_value.clone(), ..info };
             if primary.as_deref() == Some(name.as_str()) {
                 text = data_text(&updated);
@@ -863,7 +913,9 @@ impl<'a, 'b> Runner<'a, 'b> {
                 continue;
             }
             self.fields().insert(name.clone(), updated);
-            self.field_changes.insert(name.clone(), new_value);
+            if !waits {
+                self.field_changes.insert(name.clone(), new_value);
+            }
             changed = true;
         }
         if self.data.as_ref().and_then(|d| d.text_at(&path)).unwrap_or("") != text {
@@ -954,6 +1006,7 @@ impl<'a, 'b> Runner<'a, 'b> {
         self.by_som = None;
         self.by_path = None;
         self.fields = None;
+        self.relisted.clear();
         self.invalidate();
         Ok(())
     }
@@ -1067,7 +1120,7 @@ impl<'a, 'b> Runner<'a, 'b> {
             // Only a click script may print, save, open links or move the focus (not the
             // calculations a click sets off, nor anything run on open or on a change).
             if let Some(what) = click_only(e)
-                && ev.activity != "click"
+                && (ev.activity != "click" || self.unasked)
             {
                 let note = format!("{} ({}): a script may only {what} when a button is clicked; ignored", ev.som, ev.activity);
                 self.console([note]);
@@ -1083,7 +1136,7 @@ impl<'a, 'b> Runner<'a, 'b> {
                     if self.ov.presence.insert(som.clone(), presence.clone()).as_ref() != Some(presence) {
                         self.ov_dirty = true;
                         self.changes.visibility += 1;
-                        self.invalidate();
+                        self.state_changed(som);
                         relayout = true;
                     }
                 }
@@ -1091,10 +1144,26 @@ impl<'a, 'b> Runner<'a, 'b> {
                     if self.ov.access.insert(som.clone(), access.clone()).as_ref() != Some(access) {
                         self.ov_dirty = true;
                         self.changes.visibility += 1;
-                        self.invalidate();
+                        self.state_changed(som);
                         relayout = true;
                     }
                 }
+                XfaEffect::SetItems { som, items } => {
+                    if self.ov.items.insert(som.clone(), items.clone()).as_ref() != Some(items) {
+                        self.ov_dirty = true;
+                        self.field_changes.retain(|name, _| self.by_som.as_ref().and_then(|m| m.get(som)) != Some(name));
+                        self.relisted.insert(som.clone());
+                        self.state_changed(som);
+                        relayout = true;
+                    }
+                }
+                XfaEffect::SetCaption { som, text } => {
+                    if self.ov.captions.insert(som.clone(), text.clone()).as_ref() != Some(text) {
+                        self.ov_dirty = true;
+                        relayout = true;
+                    }
+                }
+                XfaEffect::ExecEvent { som, activity } => relayout |= self.exec_event(ev, som, activity)?,
                 XfaEffect::AddInstance { som } | XfaEffect::RemoveInstance { som } => {
                     let Some((parent, parent_som, name, index)) = split_instance(self.tpl, som) else { continue };
                     let key = (parent_som, name.clone());
@@ -1169,6 +1238,47 @@ impl<'a, 'b> Runner<'a, 'b> {
         Ok(relayout)
     }
 
+    /// Run the scripts the object at `som` has for `activity`, which a script of `from` asked for with
+    /// `execEvent`. The form is laid out once for all of them, by the script that asked first. Returns whether it has to be.
+    fn exec_event(&mut self, from: &ScriptEvent, som: &str, activity: &str) -> Result<bool, String> {
+        let running = |(on, what): &(String, String)| on == som && what == activity;
+        if (from.som == som && from.activity == activity) || self.chain.iter().any(running) {
+            return Ok(false);
+        }
+        if self.chain.len() >= MAX_EXEC_DEPTH {
+            self.console([format!(
+                "{} ({}): events run each other more than {MAX_EXEC_DEPTH} deep; {som} ({activity}) was left out",
+                from.som, from.activity
+            )]);
+            return Ok(false);
+        }
+        let events: Vec<ScriptEvent> = self.live().events.iter().filter(|e| e.som == som && e.activity == activity).cloned().collect();
+        let (unasked, deferred, owed) = (self.unasked, self.defer_relayout, self.relayout_owed);
+        self.unasked |= from.activity != "click";
+        self.defer_relayout = true;
+        self.relayout_owed = false;
+        self.chain.push((from.som.clone(), from.activity.clone()));
+        let mut result = Ok(());
+        for event in &events {
+            match self.run(event, "") {
+                Ok(Some(o)) if activity == "calculate" && o.error.is_none() => {
+                    if let Some(value) = o.result {
+                        self.set_value(som, &value);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+        self.chain.pop();
+        let relayout = self.relayout_owed;
+        (self.unasked, self.defer_relayout, self.relayout_owed) = (unasked, deferred, owed);
+        result.map(|()| relayout)
+    }
+
     /// Run one event script against the form as it is now. `None`: it was skipped because
     /// the event's budget is spent, or its target is absent or inactive.
     fn run(&mut self, ev: &ScriptEvent, new_text: &str) -> Result<Option<pdfcraft_js::xfa::XfaOutcome>, String> {
@@ -1198,6 +1308,7 @@ impl<'a, 'b> Runner<'a, 'b> {
             None => {
                 let r = Arc::new(to_js(&self.live().root, tpl));
                 self.js_root = Some(Arc::clone(&r));
+                self.js_changed = Arc::default();
                 r
             }
         };
@@ -1206,6 +1317,7 @@ impl<'a, 'b> Runner<'a, 'b> {
             formcalc: ev.formcalc,
             event,
             root,
+            changed: Arc::clone(&self.js_changed),
             limits: limits_for(&ev.activity),
             timeout: timeout_for(&ev.activity).saturating_mul(self.run.time_scale),
         };

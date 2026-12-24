@@ -23,8 +23,9 @@
 - **Edit text:** typing "i" after "t", or other letters the document's font joins, no longer hides them while you type.
 - **Dynamic (XFA) forms** whose pages are grouped in sets show the values they were saved with; they opened empty. Table headings
   in such a set stand in their columns.
-- **Scripts in dynamic (XFA) forms** can use the form's shared functions, the place of a list's choice and the buttons of a radio
-  group. One value a list doesn't have no longer undoes everything the scripts did.
+- **Scripts in dynamic (XFA) forms** can use the form's shared functions, fill lists, change labels, run each other, and read and
+  set a list's choice by its place and a radio group's button. Forms that build their lists that way opened with empty ones, and
+  now also set themselves up several times faster. Text in more than one typeface is drawn in each of them. One value a list doesn't have no longer undoes everything the scripts did.
 - **Arabic, Hebrew and Persian** go to Word, PowerPoint, HTML and RTF in reading order, from the right. Every word was spelt
   backwards.
 - **Damaged files** with a wrong table for thousands of objects open at once. The window froze for minutes.

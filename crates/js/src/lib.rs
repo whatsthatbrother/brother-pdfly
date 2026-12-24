@@ -61,8 +61,8 @@ pub use model::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use run::SCRIPT_STACK;
-use run::refuse;
 pub(crate) use run::{CheckedCodeFromStrings, MAX_SCRIPT_BYTES};
+use run::{refuse, refuse_past};
 pub use run::{run, run_shared, run_shared_calculations};
 
 pub mod formcalc;

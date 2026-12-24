@@ -9350,6 +9350,65 @@ fn dynamic_xfa_forms_open_with_the_values_and_rows_of_their_data() {
     assert!(!doc.dirty);
 }
 
+/// #3432: a form whose scripts fill its lists, word its captions and run each other's events opens with all of it
+/// done, takes a choice from a list so filled, and keeps it when saved. An event run by a script no click started
+/// may not print.
+#[test]
+fn a_dynamic_form_opens_with_what_its_scripts_set_up() {
+    let list = |name: &str, scripts: &str| {
+        format!(
+            r#"<field name="{name}" w="2in" h="0.3in"><ui><choiceList/></ui><caption reserve="1in"><value><text>Label</text></value></caption>{scripts}</field>"#
+        )
+    };
+    let script = |activity: &str, code: &str| {
+        format!(r#"<event activity="{activity}"><script contentType="application/x-javascript">{code}</script></event>"#)
+    };
+    let setup = "Fluid.clearItems(); Fluid.addItem('Oil', 'O'); Fluid.addItem('Dry air', 'D'); Fluid.selectedIndex = 1; \
+                 Fluid.caption.value.resolveNode('#text').value = 'Coolant'; Fluid.execEvent('exit'); Fluid.execEvent('click');";
+    let exit = "Note.rawValue = Fluid.selectedIndex + ' of ' + Fluid.length; Extra.presence = (this.selectedIndex == 1) ? 'visible' : 'hidden';";
+    let xml = format!(
+        r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1" layout="tb"><pageSet><pageArea><contentArea x="0.5in" y="0.5in" w="7in" h="9in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>{}<field name="Note" w="2in" h="0.3in"><ui><textEdit/></ui></field><field name="Extra" presence="hidden" w="2in" h="0.3in"><ui><textEdit/></ui></field>{}</subform></template>"#,
+        list("Fluid", &(script("exit", exit) + &script("click", "xfa.host.print(1, 0, 0, 0, 0, 0, 0, 0);"))),
+        script("ready", setup),
+    );
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("form.pdf", None, Arc::new(pdfcraft_xfa::fixtures::shell(&xml)), None).expect("opens");
+    let field = |s: &Session, id, n: &str| s.get(id).unwrap().form.iter().find(|f| f.name == n).cloned();
+    let out = s.take_js_output(id);
+    assert!(out.errors.is_empty() && out.requests.is_empty(), "{out:?}");
+    let fluid = field(&s, id, "Fluid").unwrap();
+    assert_eq!(fluid.options, [("O".to_string(), "Oil".to_string()), ("D".into(), "Dry air".into())]);
+    assert_eq!(fluid.value, ["D"]);
+    assert_eq!(field(&s, id, "Note").unwrap().value, ["1 of 2"]);
+    assert!(field(&s, id, "Extra").is_some(), "the exit script showed it");
+    assert!(page_texts(&s, id)[0].contains("Coolant"), "{:?}", page_texts(&s, id));
+    s.apply(id, Edit::SetFieldValue { name: "Fluid".into(), value: FieldValue::Text("O".into()) }).unwrap();
+    assert_eq!(field(&s, id, "Note").unwrap().value, ["0 of 2"]);
+    assert!(field(&s, id, "Extra").is_none(), "and hides it again");
+}
+
+/// #3432: two fields whose exits run each other, as forms write them, each run once for one change.
+#[test]
+fn events_that_run_each_other_end() {
+    let field = |name: &str, other: &str| {
+        let exit = format!("{name}Count.rawValue = Number({name}Count.rawValue) + 1; {other}.execEvent('exit'); {other}.execEvent('exit');");
+        format!(
+            r#"<field name="{name}" w="2in" h="0.3in"><ui><textEdit/></ui><event activity="exit"><script contentType="application/x-javascript">{exit}</script></event></field><field name="{name}Count" w="2in" h="0.3in"><ui><textEdit/></ui></field>"#
+        )
+    };
+    let xml = format!(
+        r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1" layout="tb"><pageSet><pageArea><contentArea x="0.5in" y="0.5in" w="7in" h="9in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>{}{}</subform></template>"#,
+        field("A", "B"),
+        field("B", "A"),
+    );
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("form.pdf", None, Arc::new(pdfcraft_xfa::fixtures::shell(&xml)), None).expect("opens");
+    s.apply(id, Edit::SetFieldValue { name: "A".into(), value: FieldValue::Text("x".into()) }).unwrap();
+    // A's exit asks for B's twice; B's asks for A's, which is still running.
+    assert_eq!((field_text(&s, id, "ACount"), field_text(&s, id, "BCount")), ("1".into(), "2".into()));
+    assert!(s.take_js_output(id).errors.is_empty());
+}
+
 /// A dynamic form a viewer saved with its pages drawn holds only its signature box, so it opened as
 /// a picture with nothing to fill in. When its configuration says it must be rendered dynamically
 /// it is laid out from its template on opening, and its text field can be filled; once signed, it

@@ -18,7 +18,7 @@ const MAX_NODES: u32 = 2_000_000;
 /// Largest decoded inline image.
 const MAX_IMAGE: usize = 32 << 20;
 /// Most items a choice list keeps.
-const MAX_ITEMS: usize = 1000;
+pub(crate) const MAX_ITEMS: usize = 1000;
 /// Longest text run kept.
 const MAX_TEXT: usize = 1 << 20;
 /// Most content areas kept on one page area. A master page has a handful (the most in the
@@ -344,6 +344,10 @@ const MAX_PROP_ATTRS: usize = 64;
 /// Longest validation script, calculation script or script object kept for scripts to read, in bytes: the script
 /// engine's own limit on a script (`pdfcraft_js`'s `MAX_SCRIPT_BYTES`), past which it would not run anyway.
 const MAX_VALIDATE_SCRIPT_BYTES: usize = 256 * 1024;
+/// Longest script object kept, in bytes (the script engine's own limit on one), and the most one
+/// subform's `variables` keep together: a form seen keeps its labels in ten languages, 1 MB each.
+const MAX_SCRIPT_OBJECT_BYTES: usize = 2 << 20;
+const MAX_SCRIPT_OBJECTS_BYTES: usize = 32 << 20;
 /// The warning when an object's properties passed a limit.
 pub const PROPS_CUT_WARNING: &str = "an object has more property elements, attributes or text than scripts are given; the rest are left out";
 
@@ -352,6 +356,9 @@ struct PropBudget {
     elements: usize,
     bytes: usize,
     cut: bool,
+    /// The longest script kept, and the bytes left for scripts together.
+    script: usize,
+    scripts: usize,
 }
 
 impl PropBudget {
@@ -471,9 +478,10 @@ fn parse_props(n: XmlNode, warnings: &mut Vec<String>) -> Props {
             // engine's own limit on a script, past which it would not run anyway.
             let t = text_of(n);
             let t = t.trim();
-            if t.len() > MAX_VALIDATE_SCRIPT_BYTES {
+            if t.len() > b.script.min(b.scripts) {
                 b.cut = true;
             } else if !t.is_empty() {
+                b.scripts = b.scripts.saturating_sub(t.len());
                 p.text = Some(std::sync::Arc::from(t));
             }
             return Some(p);
@@ -518,7 +526,8 @@ fn parse_props(n: XmlNode, warnings: &mut Vec<String>) -> Props {
         }
         Some(p)
     }
-    let mut b = PropBudget { elements: MAX_OBJECT_PROPS, bytes: MAX_OBJECT_PROP_BYTES, cut: false };
+    let budget = |script, scripts| PropBudget { elements: MAX_OBJECT_PROPS, bytes: MAX_OBJECT_PROP_BYTES, cut: false, script, scripts };
+    let mut b = budget(MAX_VALIDATE_SCRIPT_BYTES, usize::MAX);
     let attrs = b.attrs(n);
     let mut out = Vec::new();
     // `desc` and `extras` last: they can hold the most (forms keep data there), so a cut falls
@@ -542,7 +551,7 @@ fn parse_props(n: XmlNode, warnings: &mut Vec<String>) -> Props {
     // On a budget of their own: a form keeps dozens of script objects in its root subform, which
     // must not cost it the properties above.
     for c in elements(n, "").filter(|c| c.tag_name().name() == "variables").take(1) {
-        let mut own = PropBudget { elements: MAX_OBJECT_PROPS, bytes: MAX_OBJECT_PROP_BYTES, cut: false };
+        let mut own = budget(MAX_SCRIPT_OBJECT_BYTES, MAX_SCRIPT_OBJECTS_BYTES);
         out.extend(prop(c, 1, false, &mut own));
         b.cut |= own.cut;
     }
@@ -562,10 +571,11 @@ fn parse_rich(body: XmlNode) -> RichText {
         underline: Option<bool>,
         size: Option<f64>,
         h_scale: Option<f64>,
+        family: Option<crate::text::Family>,
         /// The `href` of the `<a>` the text is in.
         link: Option<std::sync::Arc<str>>,
     }
-    /// `base` with the CSS declarations in `css` applied: weight, style, underline, size and
+    /// `base` with the CSS declarations in `css` applied: typeface, weight, style, underline, size and
     /// `xfa-font-horizontal-scale`. Anything else is ignored.
     fn styled(base: &Style, css: Option<&str>) -> Style {
         let mut s = base.clone();
@@ -576,6 +586,7 @@ fn parse_rich(body: XmlNode) -> RichText {
                 "font-weight" => s.bold = Some(v == "bold" || v.parse::<u32>().is_ok_and(|w| w >= 600)),
                 "font-style" => s.italic = Some(v == "italic" || v == "oblique"),
                 "text-decoration" => s.underline = Some(v.contains("underline")),
+                "font-family" => s.family = Some(crate::text::Family::of(v)),
                 "font-size" => s.size = measure_css(v).filter(|x| *x > 0.0),
                 "xfa-font-horizontal-scale" => s.h_scale = scale(v),
                 _ => {}
@@ -607,6 +618,7 @@ fn parse_rich(body: XmlNode) -> RichText {
                             underline: style.underline,
                             size: style.size,
                             h_scale: style.h_scale,
+                            family: style.family,
                             embed: None,
                             link: style.link.clone(),
                         },
@@ -661,6 +673,7 @@ fn parse_rich(body: XmlNode) -> RichText {
                                 underline: st.underline,
                                 size: st.size,
                                 h_scale: st.h_scale,
+                                family: st.family,
                                 embed: Some(e),
                                 link: st.link.clone(),
                             },
