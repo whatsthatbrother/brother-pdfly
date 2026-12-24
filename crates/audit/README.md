@@ -24,10 +24,11 @@ holds no word, so a redaction box over it alone does not count.
 Limits, by design and documented rather than hidden:
 
 - only filled rectangles count as covers, drawn with `re` or as an `m`/`l` subpath whose
-  corners form an axis-aligned rectangle (not other paths, shadings, patterns or Type 3 glyphs),
+  corners form an axis-aligned rectangle or by a letter of a Type 3 font
+  (not other paths, shadings or patterns; nor a letter whose place follows other fonts' letters on
+  its line, or whose font is written directly in the resources),
   and pictures that are dark, or white, in every pixel, inline ones and stencils that paint their
-  whole box included; a picture with a mask, of mixed colours, in special colours, JPEG 2000 or
-  a CMYK JPEG is not judged, and a translucent cover (`/ca` below 1) is not flagged; every rectangular subpath of a filled path
+  whole box included; a picture with a mask, of mixed colours or in special colours is not judged, and a translucent cover (`/ca` below 1) is not flagged; every rectangular subpath of a filled path
   counts, and under the even-odd rule or with opposite windings an overlap cuts a hole;
 - annotation rectangles are compared in unrotated user space, so `/Rotate` pages may misalign;
 - a cover that hides less than half of every word it touches, less than 40% of a line's box and

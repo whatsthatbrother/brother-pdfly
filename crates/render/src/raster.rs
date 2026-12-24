@@ -36,6 +36,7 @@ use hayro::{RenderSettings, render_into};
 use crate::{Pixels, ReadingColors};
 
 mod comment_layers;
+mod overprint;
 mod pool;
 
 use pool::lock;
@@ -547,9 +548,19 @@ fn render_page<'a>(
         preview_settings.preview = req.preview;
         // A print preview shows what prints, and printing is not the View event.
         preview_settings.view_auto_state &= req.tag & PRINT_TAG == 0;
-        let mut render = || shared_raster::render_into(page, cache, &preview_settings, &options, pixels.bytes_mut());
+        // A preview is replaced by the final render, so it leaves overprint out, as reading colours do.
+        let overprint = !req.preview && !config.transparent && color_replacement.is_none() && overprint::asked_for(pdf, page);
+        let (preview_settings, spots) =
+            if overprint { overprint::noting_spots(&preview_settings) } else { (preview_settings, overprint::Spots::default()) };
+        let mut render = || {
+            shared_raster::render_into(page, cache, &preview_settings, &options, pixels.bytes_mut())?;
+            if overprint {
+                overprint::simulate(page, &preview_settings, &spots, &options, [pw, ph], pixels.bytes_mut())?;
+            }
+            Ok(())
+        };
         // What prints keeps its exact outlines, in the preview too.
-        let done = if config.screen_text && !print { hayro::with_screen_text(render) } else { render() };
+        let done: Result<(), shared_raster::Error> = if config.screen_text && !print { hayro::with_screen_text(render) } else { render() };
         done.map_err(|error| match error {
             shared_raster::Error::BackendPanic => (format!("renderer crashed on page {}", req.page.saturating_add(1)), true),
             other => (other.to_string(), false),

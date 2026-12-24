@@ -214,6 +214,18 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 2, day 11 (2026-12-24), what the shared libraries held up, each with a test:** the reader crates are ours to
+  change now (`vendor/README.md`). Objects glued to the `endobj` before them lost in repair (#7082); a page or bookmark lost
+  by a full save when an update put its object back to an earlier generation (#6401); a Type 3 glyph that shows itself
+  taking half a minute (#7385); Type 1 fonts labelled as CFF drawn from a stand-in (#6990); letters without widths piling
+  up; spot inks that overprint hiding what is under them in PDF/X files (#5323: `crates/render/src/raster/overprint.rs`, by
+  drawing each ink's plate); images of several pages decoded at once asking for memory without a common limit (#7790, the
+  first of its stages); the redaction audit passing over a black box in JPEG 2000, in a CMYK JPEG or drawn as a letter of a
+  Type 3 font (`crates/audit/src/cover/glyphs.rs`).
+- **Limits of day 11:** overprint is drawn only in files that say they are PDF/X, and not while a page is still a preview;
+  a page takes ten to fifteen times as long to draw with it, and one with more than 24 spot inks is drawn without; its colours
+  come from the usual CMYK conversion, not the file's own output profile. #7790's other stages (one parser for
+  inspection, a limit on opening a file as a whole, the buffers made from a decoded picture) are not done.
 - **Round 2, day 10 (2026-12-24), left over from day 9, each with a test:** Hindi, Marathi, Nepali and Georgian drawn as `?`
   or refused; a PDF made from a plain text file, and a comment summary or compare report, refusing or escaping every
   script but Latin, Greek and Cyrillic (`crates/create/src/text_font.rs`: Arabic and Hebrew paragraphs start at the right
@@ -238,9 +250,9 @@ update the numbers.
   audit (#3117); Find text and redact freezing the window on more than a few pages (#3920; Combine Files and label
   printing also no longer read a file or page again when only the order or the range changes).
 - **Read on day 8 and left:** a black box in JPEG 2000 or a CMYK JPEG, and one drawn as a Type 3 glyph, over text
-  (#3117: the audit has no decoder for the first two, and reads no glyph outlines); the first read of up to 50 label
+  (#3117), done on day 11; the first read of up to 50 label
   pages is still on the UI thread (#3920); a document font for turned text (#3804, gap 3; letters the font lacks do
-  draw); letters without widths piling up (their advance comes from the shared interpreter). Already right in this code:
+  draw); letters without widths piling up, done on day 11. Already right in this code:
   form scripts that keep state between events (#4154).
 - **Round 2, day 7 (2026-12-23), left over from days 1 to 5, each with a test:** the replacement text of a structure
   element ignored in reading, Find and Copy (#3660: only for an element that is one line of the page's own content); two columns of prose read alternately when their paragraphs
@@ -254,8 +266,7 @@ update the numbers.
   looked up under that section, as the specification's empty data group for it has it (#5442).
 - **Round 2, day 6 (2026-12-23), left over from days 1 to 5, each with a test:** the redaction audit passing over text
   under a picture that is black or white all over, inline ones and stencils included (#3117: a picture with a mask, of
-  mixed colours or in a format listed in `crates/audit/README.md`, and a box drawn as a Type 3 glyph, are still not
-  judged), and over text a form XObject draws (#3218); one mark written over a radio group whose buttons have marks of
+  mixed colours or in a format listed in `crates/audit/README.md`, are still not judged), and over text a form XObject draws (#3218); one mark written over a radio group whose buttons have marks of
   their own (#6682); a typed password kept in the file when its field, listed by a parent it does not name, is flattened
   or deleted (#7979).
 - **Checked on day 6 and already right:** italic and bold words inside a paragraph stay in it in the Word file (#4158;
@@ -269,9 +280,8 @@ update the numbers.
   such as `$.ORDER.NUMBER` or `$.ITEMS[*]` showing nothing (#5442: predicates, `..` and data connections are still not
   followed); "Lock document after signing" ignored (#6865: a document an earlier signature locked with `/P 1` is not
   signed again, and later changes are judged by that level).
-- **Read on day 5 and left:** overprint of spot colours is not simulated (reproduced, #5323: the interpreter in the shared
-  libraries drops it); `event.target.getField` in XFA scripts (#4761); the text editing reports #3962, #3877, #3744,
-  #2413, #2378 (gap 3); upright vertical Chinese read as rows (#3712); one memory budget for all decoders (#7790); the
+- **Read on day 5 and left:** overprint of spot colours (#5323) and one memory budget for all decoders (#7790), see day 11; `event.target.getField` in XFA scripts (#4761); the text editing reports #3962, #3877, #3744,
+  #2413, #2378 (gap 3); upright vertical Chinese read as rows (#3712); the
   redaction proof and referenced `/Subtype` (#6770: nothing ships that uses it); phone numbers without separators are
   found only after a label such as "tel." (#3205, on purpose). Already right in this code: Reduce File Size on a PDF of
   pictures (#7597), a picture's crop buttons over text (#6420), a reload under an open dialog (#3917), page labels in
@@ -283,11 +293,11 @@ update the numbers.
   scan with an OCR layer keeps the rest of the scan (#5745). Already right in this code: a high-bit certificate
   serial (#6861), `/Rows 0` scans (#2352).
 - **Read on day 2 and left:** an object header glued to `endobj` in a file whose table needs repair is lost
-  (reproduced, #7082) and Type 1 data declared as CFF is drawn wrong (#6990), both in the shared libraries; a justified paragraph loses its alignment on the next edit (#2515, gap 3);
+  (#7082) and Type 1 data declared as CFF is drawn wrong (#6990), both done on day 11; a justified paragraph loses its alignment on the next edit (#2515, gap 3);
   signature labels and redaction overlay text still draw only WinAnsi; Chinese,
   Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?` (both done on day 9);
   about 25 printing, startup and display reports name no file or cause to test.
-- **Read on day 1 and left:** #7385 and #6401 are in the shared libraries.
+- **Read on day 1 and left:** #7385 and #6401 (both done on day 11).
 - **Fix verified (2026-10-14):** raw-deflate fallback returns a decoding-limit error instead of
   accepting an empty partial stream when a misleading zlib header triggers a retry. Synthetic
   filter and COS stream regressions cover refusal at the limit and decoding within it.

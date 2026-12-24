@@ -17,8 +17,8 @@
 //! of that text object from its own cover findings and retains potential covers on independently
 //! drawn text. Form XObjects are followed read-only with a depth and decode budget. A picture
 //! (image, inline image or stencil) counts as the box it fills when it is all dark or all white
-//! (#3117). Other filled paths, slanted or bent strokes, shadings, patterns, Type 3 glyphs and
-//! pictures of mixed colours remain out of scope.
+//! (#3117). Other filled paths, slanted or bent strokes, shadings, patterns, and
+//! pictures of mixed colours remain out of scope; a box drawn as a Type 3 glyph is read in [`glyphs`].
 //!
 //! Paint order: a page's content streams are one stream in pieces (ISO 32000-2 §7.8.2), so they
 //! are parsed joined and walked once with a single graphics state — state set in an earlier
@@ -37,6 +37,8 @@ use pdfcraft_content::{Matrix, Op, Pieces, ops};
 use pdfcraft_cos::{DecodeBudget, Dict, Document, ImageBudget, ObjRef, Object};
 
 use crate::AuditError;
+
+mod glyphs;
 
 /// Maximum form-XObject nesting followed. Deeper nesting (including a cycle) fails the audit: a
 /// cover drawn below the cut could otherwise go unseen and the page be reported clean.
@@ -155,6 +157,7 @@ struct Gs {
     width: f64,
     /// Line cap (`J`, `/LC`): 0 butt, 1 round, 2 projecting square.
     cap: i64,
+    text: glyphs::Text,
 }
 
 /// Most subpaths in one path whose painted region is worked out exactly when the fill rule can
@@ -588,6 +591,7 @@ impl Default for Gs {
             glyph_source: None,
             width: 1.0,
             cap: 0,
+            text: glyphs::Text::default(),
         }
     }
 }
@@ -609,6 +613,8 @@ struct Walker<'a> {
     images: ImageBudget,
     /// What each picture covers as ([`Walker::picture`]), by object: a page may draw one many times.
     pictures: HashMap<ObjRef, Option<Picture>>,
+    /// The Type 3 fonts read, by object; `None` for the other kinds.
+    type3: HashMap<ObjRef, Option<Rc<glyphs::Type3>>>,
     off_layers: HashSet<ObjRef>,
     blank_clips: &'a HashSet<usize>,
     /// Indexed lookup streams already decoded, by object: at most the bytes a table can use
@@ -794,6 +800,7 @@ impl<'a> Walker<'a> {
         let mut glyph_source_painted = false;
         let mut text_start = 0;
         let mut hidden_depth = 0usize;
+        let mut spot = glyphs::Spot::default();
         for (i, op) in ops.enumerate() {
             self.bump()?;
             let op = &op;
@@ -803,6 +810,9 @@ impl<'a> Walker<'a> {
                 Some(w) => Place { pos: w.pos, inside: Some(Inside { forms: w.forms.clone(), op: i }) },
                 None => Place { pos: (self.pieces.pieces_of(op).0, i), inside: None },
             };
+            if op.op.first().is_some_and(|c| matches!(c, b'T' | b'B' | b'\'' | b'"')) {
+                self.text_op(op, gs, &mut spot, resources, (depth, hidden_depth == 0), &at)?;
+            }
             match op.op.as_slice() {
                 b"q" => stack.push(gs.clone()),
                 b"Q" => {
@@ -1061,8 +1071,7 @@ impl<'a> Walker<'a> {
     }
 
     /// What the picture `image` covers as: `None` for one with a mask, one with lighter and darker
-    /// parts (a photo, a scan over its own recognized text), and one that isn't read here (JPEG 2000, a
-    /// CMYK JPEG, special colours).
+    /// parts (a photo, a scan over its own recognized text), and one in special colours.
     fn picture(&mut self, image: &pdfcraft_cos::Stream) -> Option<Picture> {
         let set = |key: &[u8]| image.dict.get(key).is_some_and(|o| !matches!(&*held(self.doc, o), Object::Null));
         if matches!(image.dict.get(b"ImageMask").map(|o| self.doc.resolve(o)).as_deref(), Some(Object::Bool(true))) {
@@ -1423,6 +1432,7 @@ pub fn filled_rects(doc: &Document, page: &Dict, blank_clips: &HashSet<usize>) -
         budget,
         images: ImageBudget::new(doc),
         pictures: HashMap::new(),
+        type3: HashMap::new(),
         off_layers: off_layers(doc),
         blank_clips,
         lookups: HashMap::new(),
@@ -1493,6 +1503,7 @@ impl AppearanceCheck {
             budget: std::mem::replace(&mut self.budget, DecodeBudget::new(0, 0)),
             images: ImageBudget::new(doc),
             pictures: HashMap::new(),
+            type3: HashMap::new(),
             off_layers: std::mem::take(&mut self.off_layers),
             blank_clips: &blank_clips,
             lookups: HashMap::new(),

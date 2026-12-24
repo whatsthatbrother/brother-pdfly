@@ -21,8 +21,7 @@
 //! flags: Hidden or NoView hides the mark, not the text.
 //!
 //! Detection limits (documented, not hidden): other filled paths, slanted or bent strokes,
-//! shadings, patterns, boxes drawn as Type 3 glyphs, and pictures with a mask, of mixed colours or in
-//! CMYK, indexed colour, JPEG 2000, JBIG2 or fax are not considered; a cover drawn with a translucent ExtGState
+//! shadings, patterns, and pictures with a mask or of mixed colours are not considered; a cover drawn with a translucent ExtGState
 //! (`/ca`, `/CA < 1`) or a highlight or square with `/CA < 1` is not flagged; annotation rectangles are
 //! compared in unrotated user space, so pages with `/Rotate` may misalign; a `/Highlight` is judged by its own
 //! `/QuadPoints`, `/C` and `/CA`, never by its appearance stream (`/AP`), so a finding can differ

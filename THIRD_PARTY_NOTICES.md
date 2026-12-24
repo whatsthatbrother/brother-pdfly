@@ -75,6 +75,9 @@ changes against the upstream commit above are:
   draws faster on Windows' software renderer (vendor/README.md lists the changes in both).
 - Fixes for bugs reported to the original project (redaction, saving, forms, comments, printing in a process of its
   own on Windows; `docs/gaps.md` gap 6 lists them) and a limit on the lines of one curve in `vendor/vello_common`.
+- `vendor/hayro-interpret`, `vendor/hayro-syntax` and `vendor/craft-pdf` repair files and fonts the shared copies lost, and
+  share one memory allowance between images (vendor/README.md); PDF/X pages are drawn with overprint
+  (`crates/render/src/raster/overprint.rs`).
 - On screen, small upright text is fitted to the rows of pixels (`vendor/hayro/src/screen_text.rs`).
 - The menus no longer rebuild their model on frames whose only input is pointer movement, and
   command lookups use an index (`pdfcraft_engine::commands::command`).

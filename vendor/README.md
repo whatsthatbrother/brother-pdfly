@@ -11,6 +11,27 @@ they run only by hand, inside `vendor/hayro`, with `cargo test --lib --config <f
 `[patch.crates-io]` entries in that file. When craft-libs moves to a new `rev`,
 copy its `vendor/hayro` here and put the patches back.
 
+## hayro-interpret, hayro-syntax and craft-pdf
+
+The PDF interpreter, the renderer's file reader and the object layer behind `crates/cos`, from storytold/craft-libs
+`3d597d241e1480be136940bfa5b5ec39f19d73ee` (`vendor/hayro-interpret`, `vendor/hayro-syntax`, `crates/pdf`), under their
+MIT and Apache-2.0 licences (the stand-in fonts and the CMYK profile in `hayro-interpret/assets` under their own; see
+`ATTRIBUTION.toml`). Left out: examples, craft-pdf's `tests/` and fuzz targets, and the `[[example]]` entries; craft-pdf's
+workspace dependencies are written out. Changes of ours, marked `Brother Pdfly patch`, tested in
+`crates/render/tests/it/reader_repairs.rs`:
+
+- an object whose header follows the `endobj` before it with no space is found when a file's table is repaired, in both
+  readers (#7082);
+- an object that an update put back to the generation before is reached by references to either (#6401), in both readers;
+- a Type 3 glyph is not drawn inside itself (#7385);
+- a Type 1 program in a `/FontFile3` is read as one (#6990);
+- a font without `/Widths` takes the letters' own advances, and those of the spare letters (`font::set_spare_widths`);
+- images decode out of one memory allowance for the whole program (`src/memory.rs`, #7790; its test runs by hand).
+
+Their own unit tests run by hand, as hayro's do; craft-pdf's with
+`--features cos,crypt,filters,test-support`. When craft-libs moves to a new `rev`, copy the crates here and put the
+patches back.
+
 ## craft-update
 
 The updater (check, download, install, restart), from storytold/craft-libs

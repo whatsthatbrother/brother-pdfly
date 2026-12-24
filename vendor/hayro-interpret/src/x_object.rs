@@ -1036,6 +1036,8 @@ struct DecodeContext<'a> {
     bits_per_component: u8,
     dict_bpc: Option<u8>,
     decode_arr: SmallVec<[(f32, f32); 4]>,
+    /// Brother Pdfly patch: the memory the image may take, until it is decoded.
+    _held: crate::memory::Held,
 }
 
 fn decode_context<'a>(
@@ -1064,6 +1066,15 @@ fn decode_context<'a>(
         .or_else(|| dict.get::<u8>(BITS_PER_COMPONENT));
     let color_space = obj.color_space.clone();
     let is_indexed = obj.color_space.as_ref().is_some_and(|cs| cs.is_indexed());
+
+    // Brother Pdfly patch: the memory for it comes out of one allowance for all images (#7790).
+    let components = color_space.as_ref().map_or(1, |c| c.num_components());
+    let bytes = crate::memory::image_bytes(obj.width, obj.height, components, dict_bpc.unwrap_or(8));
+    let Some(held) = crate::memory::hold(bytes) else {
+        crate::cache::note_stream_limited(true);
+        (obj.warning_sink)(InterpreterWarning::ContentTruncated);
+        return None;
+    };
 
     let decode_params = ImageDecodeParams {
         is_indexed,
@@ -1165,6 +1176,7 @@ fn decode_context<'a>(
         bits_per_component,
         dict_bpc,
         decode_arr,
+        _held: held,
     })
 }
 

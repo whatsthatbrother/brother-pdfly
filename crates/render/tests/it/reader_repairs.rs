@@ -194,3 +194,21 @@ fn letters_without_widths_are_set_side_by_side() {
     let shown = |text: &str| ink(&drawn(pdf(&page(&format!("BT /F 40 Tf 20 20 Td ({text}) Tj ET"), cyrillic, Vec::new()), false))).0;
     assert!(shown("AAAA") > shown("A") * 3, "{} {}", shown("AAAA"), shown("A"));
 }
+
+/// #7790: images decode out of one memory allowance. A small file can declare one that takes more than all of
+/// it: that image is left out and reported, and the rest of the page draws.
+#[test]
+fn an_image_larger_than_the_memory_allowance_is_left_out() {
+    let inks: String = (0..32).map(|i| format!("/I{i} ")).collect();
+    let image =
+        format!("/Type /XObject /Subtype /Image /Width 12000 /Height 12000 /BitsPerComponent 8 /ColorSpace [/DeviceN [{inks}] /DeviceGray 7 0 R]");
+    let mut objects = page("0 0 50 50 re f q 100 0 0 100 100 0 cm /Im Do Q", "<< >>", vec![stream(&image, b"\0")]);
+    objects[2] = b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /Im 6 0 R >> >> >>".to_vec();
+    objects.push(stream(&format!("/FunctionType 4 /Domain [{}] /Range [0 1]", "0 1 ".repeat(32)), format!("{{ {} }}", "pop ".repeat(31)).as_bytes()));
+    let mut renderer = PageRenderer::new(Arc::new(pdf(&objects, false)), RenderConfig::default());
+    let start = Instant::now();
+    let drawn = renderer.render(RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+    assert!(drawn.error.is_none() && drawn.warnings.contains(&pdfcraft_render::RenderWarning::ContentTruncated), "{:?}", drawn.warnings);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(ink(&drawn.rgba).1, 50, "the square beside it is drawn");
+}

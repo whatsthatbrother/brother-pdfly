@@ -2144,6 +2144,63 @@ fn a_solid_picture_is_a_cover_in_any_plain_format() {
     let jbig2 = "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode";
     let coded = |bits: [u8; 2]| pdfcraft_filters::encode_jbig2_generic(&bits, 8, 2).unwrap();
     assert_eq!((found(jbig2, &coded([0, 0])), found(jbig2, &coded([0, 0xF0]))), (1, 0), "JBIG2");
+    // Eight by eight pixels, made here: JPEG 2000 all black and half white, a CMYK JPEG all black.
+    let bytes = |hex: &str| {
+        hex.as_bytes().as_chunks::<2>().0.iter().map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap()).collect::<Vec<u8>>()
+    };
+    let square = |rest: &str, data: &[u8]| {
+        let none: (&str, &[u8]) = ("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ImageMask true", &[0]);
+        let picture = format!("/Type /XObject /Subtype /Image /Width 8 /Height 8 {rest}");
+        audit_redactions(&open(with_xobjects(content, [(&picture, data), none])))
+            .expect("audit must run")
+            .into_iter()
+            .map(|f| f.kind)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(square("/Filter /JPXDecode", &bytes(JPX_BLACK)), [FindingKind::CoveredText]);
+    assert_eq!(square("/Filter /JPXDecode", &bytes(JPX_HALF)), []);
+    // Adobe's CMYK is stored turned around, which `/Decode` undoes; without it the same ink is white.
+    let ink = "/ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode";
+    assert_eq!(square(&format!("{ink} /Decode [1 0 1 0 1 0 1 0]"), &bytes(JPEG_CMYK_BLACK)), [FindingKind::CoveredText]);
+    assert_eq!(square(ink, &bytes(JPEG_CMYK_BLACK)), [FindingKind::CoveredText], "all of C, M and Y is black too");
+}
+
+const JPX_BLACK: &str = "ff4fff51002f000000000008000000080000000000000000000000080000000800000000000000000003070101070101070101ff52000c00000001000004040001ff5c00044040ff640025000143726561746564206279204f70656e4a5045472076657273696f6e20322e352e34ff90000a0000000000260001ff93df8028115054a36fdf8028115054a36fdf8028115054a36fffd9";
+const JPX_HALF: &str = "ff4fff51002f000000000008000000080000000000000000000000080000000800000000000000000003070101070101070101ff52000c00000001000004040001ff5c00044040ff640025000143726561746564206279204f70656e4a5045472076657273696f6e20322e352e34ff90000a0000000000b90001ff93df81b011504276c2c3a74738061204fd600002fc4e5d51b569fb11cd87e6c3f361f9b0fcd87e6c3f361f9b0fcd87e6c3f361f9b0fcd87e6c3fdf81b011504276c2c3a74738061204fd600002fc4e5d51b569fb11cd87e6c3f361f9b0fcd87e6c3f361f9b0fcd87e6c3f361f9b0fcd87e6c3fdf81b011504276c2c3a74738061204fd600002fc4e5d51b569fb11cd87e6c3f361f9b0fcd87e6c3f361f9b0fcd87e6c3f361f9b0fcd87e6c3fffd9";
+const JPEG_CMYK_BLACK: &str = "ffd8ffee000e41646f626500640000000000ffdb0043000302020302020303030304030304050805050404050a070706080c0a0c0c0b0a0b0b0d0e12100d0e110e0b0b1016101113141515150c0f171816141812141514ffc000140800080008044311004d11005911004b1100ffc4001f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda000e0443004d0059004b00003f00fd53afd53afd53afcaaaffd9";
+
+/// A black square that is a letter of a Type 3 font hides the text under it, alone or several side by side,
+/// in the text's colour or its own; one over other text, a small one, or one under the text doesn't.
+#[test]
+fn a_box_drawn_as_a_type3_letter_is_a_cover() {
+    let secret = "BT /F1 24 Tf 100 700 Td (SECRET) Tj ET\n";
+    let found = |content: &str| {
+        let mut b = Builder::new();
+        b.add("<< /Type /Catalog /Pages 2 0 R >>");
+        b.add("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        b.add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /T3 6 0 R >> >> >>");
+        b.add_stream(content.as_bytes());
+        b.add(FONT);
+        b.add(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [.001 0 0 .001 0 0] /FirstChar 97 /LastChar 98 /Widths [1000 1000] \
+             /Encoding << /Differences [97 /ink /red] >> /CharProcs << /ink 7 0 R /red 8 0 R >> >>",
+        );
+        b.add_stream(b"1000 0 0 0 1000 1000 d1 0 0 1000 1000 re f");
+        b.add_stream(b"1000 0 d0 .3 0 0 rg 0 0 1000 1000 re f");
+        audit_redactions(&open(b.build())).expect("audit must run").len()
+    };
+    let covers = "BT /T3 32 Tf 0 g 98 690 Td (aaaaa) Tj ET\n";
+    assert_eq!(found(&format!("{secret}{covers}")), 1, "five squares over the word");
+    assert_eq!(found(&format!("{secret}q 5 0 0 1 98 690 cm BT /T3 32 Tf 1 g (b) Tj ET Q\n")), 1, "one, stretched, in its own colour");
+    assert_eq!(found(&format!("{secret}BT /T3 1 Tf 32 0 0 32 98 690 Tm [(a) 0 (a) 0 (a)] TJ T* (a) Tj ET\n")), 1);
+    for (what, content) in [
+        ("under the text", format!("{covers}{secret}")),
+        ("elsewhere", format!("{secret}{}", covers.replace("690", "500"))),
+        ("tiny", format!("{secret}{}", covers.replace("32 Tf", "2 Tf"))),
+        ("invisible", format!("{secret}{}", covers.replace("0 g", "3 Tr"))),
+    ] {
+        assert_eq!(found(&content), 0, "{what}");
+    }
 }
 
 /// Text a form XObject draws is audited like the page's own, whether the box over it is drawn by the

@@ -119,21 +119,24 @@ pub fn stencil_paints_all(doc: &Document, s: &Stream, budget: &mut ImageBudget) 
 
 /// The darkest and the lightest colour the picture `s` can hold, as red, green and blue from 0 to 1: the
 /// two corners of the box around all its colours, so every pixel is between them. It reads fax, JBIG2,
-/// CMYK and indexed pictures and any bit depth; `None` for a JPEG that isn't grey or RGB, for JPEG 2000,
-/// and for other colour spaces.
+/// CMYK and indexed pictures, any bit depth, JPEG and JPEG 2000; `None` for other colour spaces.
 pub fn colour_range(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> Option<[[f64; 3]; 2]> {
     let d = &s.dict;
-    if is_dct(s) == Some(true) {
+    let inks = d.get(b"ColorSpace").is_some_and(|space| paint_components(doc, &doc.resolve(space)) == Some(4));
+    if is_dct(s) == Some(true) && !inks {
         let px = decode_samples(doc, s, budget).ok()?;
         let (lo, hi) = component_range(&px.data, px.components, 8, usize::try_from(px.width).ok()?)?;
         return Some([rgb(&lo)?, rgb(&hi)?]);
+    }
+    if s.filters().iter().any(|(f, _)| *f == pdfcraft_filters::Filter::Jpx) {
+        return jpx_range(doc, s, budget);
     }
     let space = doc.resolve(d.get(b"ColorSpace")?);
     let indexed = space.as_array().filter(|a| a.first().and_then(Object::as_name).is_some_and(|n| matches!(n, b"Indexed" | b"I")));
     let n = if indexed.is_some() { 1 } else { paint_components(doc, &space)? };
     let bits = usize::try_from(doc.resolve(d.get(b"BitsPerComponent")?).as_int()?).ok().filter(|b| matches!(b, 1 | 2 | 4 | 8))?;
     let width = usize::try_from(doc.resolve(d.get(b"Width")?).as_int()?).ok()?;
-    let data = raw_samples(doc, s, n.checked_mul(bits)?, budget)?;
+    let data = if is_dct(s) == Some(true) { ink_jpeg(doc, s, budget)? } else { raw_samples(doc, s, n.checked_mul(bits)?, budget)? };
     let top = f64::from((1u32 << bits) - 1);
     // Each component runs from 0 to 1, or the other way round.
     let turned = match d.get(b"Decode").map(|v| doc.resolve(v)) {
@@ -171,6 +174,48 @@ fn paint_components(doc: &Document, space: &Object) -> Option<usize> {
         },
         _ => components(doc, space),
     }
+}
+
+/// The samples of a CMYK JPEG as its file stores them, before `/Decode`.
+fn ink_jpeg(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> Option<Vec<u8>> {
+    let size = |key: &[u8]| u32::try_from(doc.resolve(s.dict.get(key)?).as_int()?).ok().filter(|v| *v > 0);
+    let (w, h) = (size(b"Width")?, size(b"Height")?);
+    let pixels = u64::from(w) * u64::from(h);
+    if pixels > MAX_PIXELS || !budget.pay_jpeg(pixels * 4, &s.raw) {
+        return None;
+    }
+    let mut limits = craft_jpeg::Limits::default();
+    limits.max_pixels = MAX_PIXELS;
+    let decoded = craft_jpeg::decode(&s.raw, &limits, craft_jpeg::adobe_transform(&s.raw)).ok()?;
+    let craft_jpeg::Samples::U8(mut inks) = decoded.samples else { return None };
+    if (decoded.width, decoded.height, decoded.components) != (w, h, 4) || decoded.damaged {
+        return None;
+    }
+    // The decoder takes them as Adobe stores them, turned around, and gives the ink; what the file has
+    // is what `/Decode` applies to.
+    inks.iter_mut().for_each(|v| *v = 255 - *v);
+    Some(inks)
+}
+
+/// How many pixels' work one JPEG 2000 pixel takes: its wavelets and arithmetic coding.
+const JPX_WORK: u64 = 64;
+
+/// [`colour_range`] of a JPEG 2000 picture, whose data gives its size and mostly its colours.
+fn jpx_range(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> Option<[[f64; 3]; 2]> {
+    if s.filters().len() != 1 {
+        return None;
+    }
+    let image = hayro_jpeg2000::Image::new(&s.raw, &hayro_jpeg2000::DecodeSettings::default()).ok()?;
+    let n = usize::from(image.color_space().num_channels());
+    let named = s.dict.get(b"ColorSpace").map(|space| paint_components(doc, &doc.resolve(space)));
+    let pixels = u64::from(image.width()) * u64::from(image.height());
+    if image.has_alpha() || named.is_some_and(|named| named != Some(n)) || pixels > MAX_PIXELS || !budget.pay_pixels(pixels.saturating_mul(JPX_WORK))
+    {
+        return None;
+    }
+    let (lo, hi) = component_range(&image.decode().ok()?, n, 8, usize::try_from(image.width()).ok()?)?;
+    let (one, other) = (rgb(&lo)?, rgb(&hi)?);
+    Some(if n == 4 { [other, one] } else { [one, other] })
 }
 
 /// Grey, RGB or CMYK values as red, green and blue; CMYK plainly, which tells dark from light.

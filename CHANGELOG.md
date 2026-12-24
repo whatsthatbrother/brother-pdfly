@@ -16,6 +16,13 @@
 ### Fixed
 
 - **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
+- **Print files (PDF/X)** show spot colours that overprint as they print: what is under them shows through. They hid it.
+- **Fonts** that a program stored under the wrong label, and fonts without letter widths, are drawn with their own letters,
+  side by side. They came out as another font, or all on one spot.
+- **Damaged files:** pages and fonts whose place in the file has to be searched for are found in more files, and saving a
+  file that another program had updated carelessly no longer fails or loses a page.
+- **Memory:** very large pictures on several pages wait for each other instead of using up the computer's memory.
+- A page whose drawn letters draw themselves opens at once; it could take half a minute.
 - **Copying, Find and reading text** go down one column and then the next on pages set in two or more columns, and use
   the corrected words a tagged file gives for a line, as good scans do. Export to Word and HTML writes those words too.
 - **Vertical Chinese and Japanese** written without a vertical font, as in many scans, is selected and copied down its
@@ -46,7 +53,7 @@
 - **Replace image** no longer changes another picture on the page that happened to have the new one's name.
 - **Extract, split and combine** keep the names that links and other files call the pages by.
 - **Audit redactions** finds grey, coloured and white text under a dark box, not only black text, text hidden under a
-  black or white picture (fax, indexed and CMYK ones too), and text that a page draws through a form, as stamps and headers often are.
+  black or white picture (fax, indexed, CMYK and JPEG 2000 ones too) or under a box drawn as a letter, and text that a page draws through a form, as stamps and headers often are.
 - **Forms:** radio buttons and check boxes of one group keep marks of their own when one of them is changed.
 - A password typed into a damaged form stays out of the saved file after the form is flattened or the field deleted.
 - **PDF/A check** also finds fonts that are not embedded when they are written directly in a page's resources.

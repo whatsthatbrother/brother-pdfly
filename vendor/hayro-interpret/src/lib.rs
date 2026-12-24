@@ -39,6 +39,7 @@ mod convert;
 mod device;
 mod function;
 mod interpret;
+mod memory;
 mod ocg;
 #[cfg(test)]
 mod path_tests;
