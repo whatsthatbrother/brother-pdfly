@@ -91,6 +91,9 @@ pub struct Document {
     pub(crate) alpha: crate::image_alpha::AlphaCache,
 }
 
+/// [`EditNotice::TextRunsOver`] in words; the interface says it in the same ones, translated.
+pub const TEXT_RUNS_OVER: &str = "The longer text runs into what is below it on the page. Shorten it, or move one of them.";
+
 /// Something the last successful edit did that the user should hear about, never left silent
 /// (app-agents.md rule 13).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +105,9 @@ pub enum EditNotice {
     /// turning it on could paint over something (`pdfcraft_edit::backdrops_left_off`). They look
     /// the same on white paper.
     BackdropsLeftOff { pages: Vec<usize> },
+    /// The edited paragraph took more rows and now runs into what is below it on the page, which
+    /// stayed where it was: something beside or under it could not move along.
+    TextRunsOver,
     /// Applying redactions left these places as they were, and they still hold the removed text
     /// (bookmark titles, attachments, the comments that remain, XMP on other objects; see
     /// [`RedactionElsewhere`](crate::RedactionElsewhere)). Only when one is counted, or the text
@@ -131,6 +137,7 @@ impl std::fmt::Display for EditNotice {
                     page_runs(pages)
                 )
             }
+            EditNotice::TextRunsOver => write!(f, "{TEXT_RUNS_OVER}"),
             EditNotice::RedactionElsewhere(e) => elsewhere_text(e, f),
             EditNotice::RedactionIdentification(id) => {
                 use pdfcraft_redact::Claim;

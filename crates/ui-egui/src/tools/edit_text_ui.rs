@@ -2036,6 +2036,36 @@ mod tests {
         assert!(sizes.iter().all(|size| (size - 11.0).abs() < 0.05), "every word at the phrase's 11 pt: {sizes:?}");
     }
 
+    /// Words a row has no room for run on into the next source row while they are typed, as on the page
+    /// once applied, not on a short row of their own; the text keeps its line breaks.
+    #[test]
+    fn typed_words_run_on_into_the_next_source_row() {
+        let (mut app, mut ed) = preview_app();
+        let words = "The quick brown fox jumps over the lazy dog and keeps running through the field. ".repeat(5);
+        let bytes = app.session.create_from_text("Rows", words.trim()).unwrap();
+        app.open_bytes(&egui::Context::default(), "rows.pdf", None, bytes.as_ref().clone()).unwrap();
+        let doc = app.session.get(app.views.last().unwrap().id).unwrap();
+        let block = doc.text_blocks(0).remove(0);
+        assert!(block.rows.len() > 3, "{block:?}");
+        ed.original = block.editor_text.clone();
+        ed.look = look_of(&block);
+        ed.look0 = look_of(&block);
+        ed.text = block.editor_text.replacen("quick", "quick and quite friendly", 1);
+        let width = (block.rect[2] - block.rect[0]) as f32;
+        ed.source = Some((block, doc.text_lines(0)));
+        let ctx = egui::Context::default();
+        let mut widths = Vec::new();
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let galley = editor_galley(ui.ctx(), &ed, &BTreeMap::new(), &ed.text, 1.0, width);
+            assert_eq!(galley.text().chars().count(), ed.text.chars().count(), "the caret counts the same characters");
+            widths = galley.rows.iter().map(|row| row.rect().width()).collect();
+        })
+        .textures_delta
+        .clear();
+        let (_, rows) = widths.split_last().unwrap();
+        assert!(rows.iter().all(|w| *w > width * 0.6), "no short row in the middle: {widths:?} of {width}");
+    }
+
     #[test]
     fn a_refused_paragraph_stays_open_with_its_text() {
         let (mut app, mut ed) = preview_app();

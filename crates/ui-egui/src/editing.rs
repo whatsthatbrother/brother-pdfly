@@ -404,6 +404,9 @@ impl PdfCraftApp {
             self.notify(match &n {
                 pdfcraft_engine::EditNotice::Undrawn(t) => crate::content_ui::undrawn_message(t),
                 pdfcraft_engine::EditNotice::BackdropsLeftOff { pages } => crate::marks_ui::backdrops_left_off_message(pages),
+                pdfcraft_engine::EditNotice::TextRunsOver => {
+                    tl!("The longer text runs into what is below it on the page. Shorten it, or move one of them.").to_string()
+                }
                 pdfcraft_engine::EditNotice::RedactionElsewhere(e) => crate::redact_ui::still_holding_note(e).unwrap_or_else(|| n.to_string()),
                 pdfcraft_engine::EditNotice::RedactionIdentification(id) => {
                     crate::redact_ui::identification_note(id).unwrap_or_else(|| n.to_string())
@@ -1888,7 +1891,7 @@ impl PdfCraftApp {
             || v.session.forms.focus.as_ref().is_some_and(|f| crate::forms_ui::draft_edit(f, &doc.form).is_some())
             || v.session.fill_text.as_ref().is_some_and(|t| !t.text.trim().is_empty())
             || new_text_typed(v)
-            || v.session.line_editor.as_ref().map_or_else(|| false, |ed| ed.has_unsaved_text())
+            || v.session.line_editor.as_ref().is_some_and(|ed| ed.has_unsaved_text())
             || crate::panels::comments_panel::has_draft(doc, v, &self.comment_prefs)
     }
 }

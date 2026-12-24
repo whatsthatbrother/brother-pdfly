@@ -128,6 +128,22 @@ pub(crate) fn with_source_rows(block: &TextBlock, draft: &str) -> Option<String>
     Some(out)
 }
 
+/// The line breaks of `draft` (byte positions) that are only wraps of the paragraph's own rows, which a
+/// row that no longer fits runs over when the edit is applied: what an editor needs to show the draft
+/// as it will be. A row that ends in a hyphen keeps its break.
+pub fn draft_wraps(block: &TextBlock, lines: &[TextLine], draft: &str) -> Vec<usize> {
+    let flow = Flow::new(block, lines, draft, &BlockStyle::default(), false, false);
+    let mut before = None;
+    let mut out = Vec::new();
+    for (i, (at, c)) in draft.char_indices().enumerate() {
+        if c == '\n' && flow.wraps_at(i) && before != Some('-') {
+            out.push(at);
+        }
+        before = Some(c);
+    }
+    out
+}
+
 /// How a draft of a paragraph falls into rows.
 pub(super) struct Flow {
     /// Per character of the draft: a line break that is only a wrap of the source, which a row

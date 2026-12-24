@@ -436,7 +436,8 @@ fn embed_shaped_resources(doc: &mut Document, fonts: &mut Dict, runs: &ShapedRun
             ShapedFont::Existing(codes) => codes.clone(),
             ShapedFont::ThaiOutlines => crate::added::thai_glyph_resources(doc, fonts, &shaped.run)?,
             ShapedFont::Program { bytes, family } => {
-                let mappings: Vec<_> = shaped.run.glyphs.iter().map(|glyph| (glyph.text.clone(), glyph.id)).collect();
+                let mappings: Vec<_> =
+                    glyph_texts(&shaped.run.glyphs).into_iter().zip(&shaped.run.glyphs).map(|(text, glyph)| (text, glyph.id)).collect();
                 let resource = pdfcraft_fonts::embedding::embed_mapping(doc, fonts, bytes, family, &mappings).map_err(EditError::Invalid)?;
                 (0..shaped.run.glyphs.len())
                     .map(|i| {
@@ -449,6 +450,53 @@ fn embed_shaped_resources(doc: &mut Document, fonts: &mut Dict, runs: &ShapedRun
         resources.insert(*key, glyphs);
     }
     Ok(resources)
+}
+
+/// The text each glyph of a shaped run stands for, for its `/ToUnicode`. Shaping gives a cluster's text
+/// to its first glyph; read that way, the marks after it copied as blanks in a reader that doesn't
+/// honour `/ActualText` (#4919). So the cluster's characters are shared out one to a glyph, what is
+/// left over going to the last glyph. Right-to-left clusters stay as shaped: their glyphs run the
+/// other way.
+fn glyph_texts(glyphs: &[pdfcraft_fonts::source_shaping::ShapedGlyph]) -> Vec<String> {
+    let mut texts = Vec::with_capacity(glyphs.len());
+    for cluster in glyphs.chunk_by(|_, next| next.text.is_empty()) {
+        let whole = cluster.first().map(|glyph| glyph.text.as_str()).unwrap_or_default();
+        if whole.chars().any(crate::bidi::is_rtl) {
+            texts.extend(cluster.iter().map(|glyph| glyph.text.clone()));
+            continue;
+        }
+        let mut chars = whole.chars();
+        for left in (0..cluster.len()).rev() {
+            texts.push(if left == 0 { chars.by_ref().collect() } else { chars.next().map(String::from).unwrap_or_default() });
+        }
+    }
+    texts
+}
+
+/// The words of a shaped run, as the ranges of its glyphs that each takes one `/ActualText`: a reader
+/// selects, finds and copies a word by itself then, not only the whole run (#4919). Text between
+/// spaces is cut where a line could break in it too, as Thai has no spaces between its words. A
+/// word takes the spaces after it, which the font's own codes may give no text. Text with
+/// right-to-left letters is one range: its `/ActualText` is also what says its order.
+fn word_ranges(glyphs: &[pdfcraft_fonts::source_shaping::ShapedGlyph], text: &str) -> Vec<(usize, String)> {
+    if text.chars().any(crate::bidi::is_rtl) || glyphs.iter().map(|glyph| glyph.text.as_str()).collect::<String>() != text {
+        return vec![(0, text.to_owned())];
+    }
+    let breaks: Vec<bool> = text.split_inclusive(char::is_whitespace).flat_map(crate::linebreak::breaks_before_chars).collect();
+    let blank = |text: &str| text.chars().all(char::is_whitespace);
+    let mut words: Vec<(usize, String)> = Vec::new();
+    let mut at = 0;
+    for (i, glyph) in glyphs.iter().enumerate() {
+        let starts = !blank(&glyph.text)
+            && words.last().is_none_or(|(_, word)| !blank(word))
+            && (words.last().is_none_or(|(_, word)| word.ends_with(char::is_whitespace)) || breaks.get(at).copied().unwrap_or(false));
+        at += glyph.text.chars().count();
+        match words.last_mut() {
+            Some((_, word)) if !starts => word.push_str(&glyph.text),
+            _ => words.push((i, glyph.text.clone())),
+        }
+    }
+    words
 }
 
 /// A positioned glyph run, kept in one text object across Type 3 font shards.
@@ -469,9 +517,12 @@ impl ShapedRunDrawing<'_> {
         let Self { doc, fonts, shaped, resources, text, matrix: tm, size, thai } = *self;
         let n = pdfcraft_content::num;
         let (resource, _) = self.resources.first().ok_or_else(|| EditError::Invalid("shaped run has no glyphs".into()))?;
-        let mut properties = Dict::new();
-        properties.set(b"ActualText".to_vec(), Object::String(PdfString::text(text)));
-        block_ops.push(Op::new("BDC", vec![Object::name("Span"), Object::Dict(properties)]));
+        let words = word_ranges(&shaped.glyphs, text);
+        let open = |word: &str| {
+            let mut properties = Dict::new();
+            properties.set(b"ActualText".to_vec(), Object::String(PdfString::text(word)));
+            Op::new("BDC", vec![Object::name("Span"), Object::Dict(properties)])
+        };
         state.font = Some((resource.clone(), size));
         // One text object for the run: each glyph is placed where shaping put it by a TJ
         // adjustment from where the glyph before it ends (its advance in the embedded
@@ -500,7 +551,17 @@ impl ShapedRunDrawing<'_> {
         let mut shown_glyphs: Vec<Object> = Vec::new();
         let mut cluster_spacing = 0.0;
         let mut current_resource = resource.as_str();
+        let mut next_word = words.iter().peekable();
         for (i, glyph) in shaped.glyphs.iter().enumerate() {
+            if let Some((_, word)) = next_word.next_if(|(start, _)| *start == i) {
+                if !shown_glyphs.is_empty() {
+                    block_ops.push(Op::new("TJ", vec![Object::Array(std::mem::take(&mut shown_glyphs))]));
+                }
+                if i > 0 {
+                    block_ops.push(Op::new("EMC", vec![]));
+                }
+                block_ops.push(open(word));
+            }
             let (name, code) = resources.get(i).ok_or_else(|| EditError::Invalid("shaped glyph resource is missing".into()))?;
             let shown = shown_fonts.get(name).ok_or_else(|| EditError::Invalid("shaped font is missing".into()))?;
             if name != current_resource {
@@ -548,13 +609,13 @@ impl ShapedRunDrawing<'_> {
         if !shown_glyphs.is_empty() {
             block_ops.push(Op::new("TJ", vec![Object::Array(shown_glyphs)]));
         }
+        block_ops.push(Op::new("EMC", vec![]));
         if (raised - rise).abs() > 1e-9 {
             block_ops.push(Op::new("Ts", vec![n(rise)]));
         }
         block_ops.push(Op::new("ET", vec![]));
         (state.char_spacing, state.word_spacing) = (char_spacing, word_spacing);
         extra += cluster_spacing;
-        block_ops.push(Op::new("EMC", vec![]));
         Ok(shaped.advance * size + extra)
     }
 }

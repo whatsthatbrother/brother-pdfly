@@ -4960,7 +4960,8 @@ fn a_leading_space_does_not_make_a_source_font_run() {
     let mut doc = text_page("BT /F2 10 Tf 72 600 Td (ab) Tj ET");
     text::replace_line(&mut doc, 0, 0, "ab  ba cab").unwrap();
     let doc = reopen(&doc);
-    assert!(flat(&doc).contains("(ab) Tj [-330] TJ [-330] TJ (ba) Tj"), "{}", flat(&doc));
+    // The two moves end the first word's `/ActualText`, so the words are selected one by one (#4919).
+    assert!(flat(&doc).contains("(ab) Tj [-330] TJ [-330] TJ EMC (ba) Tj"), "{}", flat(&doc));
     // Before a substitute word, the leading spaces are the substitute's to show, all of them.
     let mut doc = text_page("BT /F2 10 Tf 72 600 Td (ab) Tj ET");
     text::replace_line(&mut doc, 0, 0, "  cab ab").unwrap();
@@ -12359,11 +12360,13 @@ fn a_shaped_run_is_one_text_object_with_each_glyph_where_shaping_put_it() {
     text::rewrite_block(&mut doc, 0, 0, Some(typed), &style).unwrap();
     assert_eq!(text::text_blocks(&reopen(&doc), 0).unwrap()[0].editor_text, typed);
     let ops = pdfcraft_content::parse(&page_content_bytes(&doc, 0)).ops;
-    let start = ops.iter().position(|o| o.is("BDC")).unwrap();
-    let end = start + ops[start..].iter().position(|o| o.is("EMC")).unwrap();
+    let start = ops.iter().position(|o| o.is("BT")).unwrap();
+    let end = start + ops[start..].iter().position(|o| o.is("ET")).unwrap();
     let run = &ops[start..end];
     let count = |name: &str| run.iter().filter(|o| o.is(name)).count();
     assert_eq!((count("BT"), count("Tm"), count("Tj")), (1, 1, 0), "{run:?}");
+    // Each word is selected and copied by itself (#4919).
+    assert_eq!((count("BDC"), count("EMC")), (3, 3), "{run:?}");
     // Each glyph's origin, read back with the text-space displacements of ISO 32000-1 §9.4.4.
     let font = run.iter().find(|o| o.is("Tf")).unwrap();
     let (resource, size) = (font.operands[0].as_name().unwrap().to_vec(), font.operands[1].as_f64().unwrap());

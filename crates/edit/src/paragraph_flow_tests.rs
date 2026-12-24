@@ -146,3 +146,32 @@ fn rows_grown_past_a_shared_clip_are_shown() {
         assert_eq!(clip_bottom < lowest, widened, "{clip}: {clip_bottom} against {lowest}");
     }
 }
+
+/// A word of an edited line is found and copied by itself, not only with the whole line (#4919): as a
+/// reader takes the text of one `/ActualText` whole.
+#[test]
+fn each_word_of_an_edited_line_has_its_own_replacement_text() {
+    let spans = |doc: &Document| -> Vec<String> {
+        let ops = pdfcraft_content::parse(&crate::tests::page_content_bytes(doc, 0)).ops;
+        let texts =
+            ops.iter().filter(|o| o.is("BDC")).filter_map(|o| o.operands.get(1)?.as_dict()?.get(b"ActualText")?.as_string().map(|s| s.to_text()));
+        texts.collect()
+    };
+    let edited = |typed: &str, resource: &dyn Fn(&mut Document) -> String| {
+        let mut doc = page("BT /F1 16 Tf 72 700 Td (Line) Tj ET");
+        let resource = resource(&mut doc);
+        rewrite_block(&mut doc, 0, 0, Some(typed), &BlockStyle { resource: Some(resource), width: Some(400.0), ..Default::default() }).unwrap();
+        assert_eq!(text_blocks(&reopen(&doc), 0).unwrap()[0].editor_text, typed);
+        assert_eq!(spans(&doc).concat(), typed);
+        spans(&doc)
+    };
+    let inter: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+    let words = edited("q\u{301}x\u{323} first middle last", &|doc| text::register_text_font(doc, 0, inter).unwrap());
+    assert!(words.iter().any(|w| w.trim() == "middle"), "{words:?}");
+    // The Thai face is only in builds with craft-fonts.
+    if pdfcraft_fonts::document_thai_font().is_some() {
+        let thai = |doc: &mut Document| text::text_editor_fonts(doc, 0).unwrap().into_iter().find(|f| f.choice_only).unwrap().resource;
+        let words = edited("ที่ดิน น้ำ กิ่ ผู้ใช้", &thai);
+        assert!(words.iter().any(|w| w.trim() == "น้ำ"), "{words:?}");
+    }
+}

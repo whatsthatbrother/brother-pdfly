@@ -214,19 +214,27 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 3, day 17 (2026-12-24), each with a test:** a paragraph that grows moves the ones below it down (`crates/edit/src/make_room.rs`),
+  or says that it runs over them (`EditNotice::TextRunsOver`); the editor shows words running on into the next row while they are typed
+  (`draft_wraps`); each word of a shaped line, or of one in a font without a space, has its own `/ActualText`, and a cluster's
+  characters are shared out over its glyphs in `/ToUnicode` (#4919). Already right: #3962 (codes in the Macintosh glyph order, read by
+  their glyph's name since an earlier version, with tests; its own file was not at hand) and #3804 (tried on a turned page: ș and ț are
+  drawn, and a loaded document font can be chosen).
+- **Limits of day 17:** Paragraphs move only when nothing but text is between and beside them, so in a table or a page of two columns
+  they stay, with the notice. A clip that ends among them, as macOS writes round every line, keeps them too. A paragraph that gets shorter pulls
+  nothing up. The push is seen once the edit is applied. Right-to-left lines keep one `/ActualText` for the whole line. #4919 was not tried
+  in Acrobat or Foxit. Choosing a font for part of turned text is still refused.
 - **Round 3, day 16 (2026-12-24), text that must not move when it is edited, each fix with a test:** whether a paragraph is justified is
   read off its rows (#2515: `TextBlock::justified`, `crates/edit/src/text_regions/flow.rs`) and kept, mixed styles included; words that
   no longer fit run into the next source row; a first row's indent is kept, and a deeply indented one is in its paragraph
   (`opens_indented`), not a line on the right margin; a space the font lacks is measured on the page, so letters are not squeezed;
   a clip that holds other text too grows with its text, which wraps at the clip's edge (#3877: `clip_reach`, `roomier_clips`); a line
   of the hidden text layer is edited as its phrase (#2413). #3744's four columns are four paragraphs here; its own file was not at hand.
-- **Limits of day 16:** While you type, the box still shows an overflowing row broken in two and a justified text from the left; the page
-  gets it right when the edit is applied. A justified paragraph of which only one row is full is known by gaps clearly wider than its
+- **Limits of day 16:** While you type, the box shows a justified text from the left; the page gets it right when the edit is applied. A justified paragraph of which only one row is full is known by gaps clearly wider than its
   last row's; otherwise it becomes left-aligned. A row that ends in a hyphen keeps its break, as the hyphen may be the word's own, so
   words before it can still stand on a short row. Rows that wrap by chance in a list or an address are told from wraps only by width
-  (20 letters' sizes or more). Paragraphs with Arabic, Thai or joined marks can't be justified. A paragraph that grows a row is not
-  followed by the ones under it. #3962 (letters shifted by 29) and a missing letter that turns a whole paragraph into
-  Helvetica (#2378; a single line keeps its own font) are open.
+  (20 letters' sizes or more). Paragraphs with Arabic, Thai or joined marks can't be justified. A missing letter that turns a whole paragraph into
+  Helvetica (#2378; a single line keeps its own font) is open.
 - **Round 2, day 15 (2026-12-24):** the rest of #3432. Scripts fill choice lists (`addItem`, `clearItems`, `deleteItem`, `setItems`),
   word captions and run other events (`execEvent`), all kept with the form when it is saved (`Overrides` in `crates/xfa/src/script.rs`);
   script objects up to 2 MB. A script no longer starts from a copy of the whole form (`Nodes` in `crates/js/src/xfa/host.rs`), only from
@@ -279,7 +287,7 @@ update the numbers.
   run, as justified text would otherwise fall apart; invisible text that is edited is shown, as before; a value reached
   through two references in a row is not written out (a form matrix given that way is refused); Traditional Chinese is
   drawn by the Simplified face, in one weight; the languages show as "still all of them" until Tesseract has answered;
-  hard links are still broken by a save (#2658), and an edited Thai line is still selected whole (#4919).
+  hard links are still broken by a save (#2658).
 - **Round 2, day 11 (2026-12-24), what the shared libraries held up, each with a test:** the reader crates are ours to
   change now (`vendor/README.md`). Objects glued to the `endobj` before them lost in repair (#7082); a page or bookmark lost
   by a full save when an update put its object back to an earlier generation (#6401); a Type 3 glyph that shows itself
@@ -317,7 +325,7 @@ update the numbers.
   printing also no longer read a file or page again when only the order or the range changes).
 - **Read on day 8 and left:** a black box in JPEG 2000 or a CMYK JPEG, and one drawn as a Type 3 glyph, over text
   (#3117), done on day 11; the first read of up to 50 label
-  pages is still on the UI thread (#3920); a document font for turned text (#3804, gap 3; letters the font lacks do
+  pages is still on the UI thread (#3920); a document font for turned text (#3804: done, see day 17; letters the font lacks do
   draw); letters without widths piling up, done on day 11. Already right in this code:
   form scripts that keep state between events (#4154).
 - **Round 2, day 7 (2026-12-23), left over from days 1 to 5, each with a test:** the replacement text of a structure
@@ -353,7 +361,7 @@ update the numbers.
   pictures (#7597), a picture's crop buttons over text (#6420), a reload under an open dialog (#3917), page labels in
   Extract (#2670).
 - **Read on day 4 and left:** the mouse wheel over a long multi-line field scrolls the page, not the field, whose text
-  follows the caret (#4792: the page view takes the wheel before the field); text turned a quarter can't take a document font (#3804); cells of a printed table selected as one (#7086);
+  follows the caret (#4792: the page view takes the wheel before the field); cells of a printed table selected as one (#7086);
   forms scripts that need state between events (#4154, #4743). A shrunk scan mask is averaged here, not jagged (#4800).
 - **Tried on day 2 and not reproduced:** a first signature stays valid after a second (#4817); redacting a word on a
   scan with an OCR layer keeps the rest of the scan (#5745). Already right in this code: a high-bit certificate

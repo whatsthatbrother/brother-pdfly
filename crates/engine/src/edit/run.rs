@@ -360,6 +360,8 @@ pub(crate) struct EditCtx {
     pub(crate) xfa_answers: xfa::XfaAnswers,
     /// The form's scripts or new data laid it out again: its pages and widgets were replaced.
     pub(crate) xfa_relaid: bool,
+    /// An edited paragraph grew over text below it that could not move.
+    pub(crate) text_runs_over: bool,
     pub(crate) xfa_instances_removed: Vec<String>,
     /// The edit took the XFA out of the form: what went with it, for the document's warnings.
     pub(crate) xfa_removed: Vec<String>,
@@ -437,6 +439,7 @@ impl EditCtx {
             xfa_time_scale: 1,
             xfa_answers: Default::default(),
             xfa_relaid: false,
+            text_runs_over: false,
             xfa_instances_removed: Vec::new(),
             xfa_removed: Vec::new(),
             pages: 0,
@@ -1137,7 +1140,17 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::DeleteObjects { page, objects } => crate::object_clip::delete(doc, *page, objects, |doc, edit| run_edit(doc, edit, cx))?,
         Edit::PasteObjects { page, clip, offset } => crate::object_clip::paste(doc, *page, clip, *offset)?,
         Edit::EditTextBlock { page, block, text, style } => {
+            // A paragraph moved, widened or restyled by hand goes where it was put.
+            let typed = style.offset.is_none() && style.width.is_none();
+            let source = if typed {
+                pdfcraft_edit::text_lines(doc, *page).ok().zip(pdfcraft_edit::text_blocks(doc, *page)?.into_iter().nth(*block))
+            } else {
+                None
+            };
             pdfcraft_edit::rewrite_block(doc, *page, *block, Some(text), style)?;
+            if let Some((lines, source)) = source {
+                cx.text_runs_over |= pdfcraft_edit::make_room(doc, *page, &lines, &source)? == pdfcraft_edit::Room::Missing;
+            }
         }
         Edit::PrepareText { page } => {
             let result = pdfcraft_edit::text::forms::prepare(doc, *page)?;

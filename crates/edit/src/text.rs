@@ -26,6 +26,7 @@ mod regions;
 #[path = "text_session.rs"]
 mod session;
 pub use fallback::strip_subset_tag;
+pub use regions::draft_wraps;
 use regions::{
     alignment_frame, existing_gap, group_blocks, is_centred, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step,
     with_source_rows,

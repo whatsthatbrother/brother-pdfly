@@ -17,6 +17,7 @@ mod ocr_words;
 #[path = "text_regions/styled.rs"]
 mod styled;
 
+pub use flow::draft_wraps;
 pub(super) use flow::with_source_rows;
 pub(super) use grouping::{alignment_frame, group_blocks, group_reading_blocks, is_centred, opens_with_marker};
 pub(super) use ocr_words::rewrite_changed_words;

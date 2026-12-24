@@ -155,164 +155,6 @@ impl PagePictures {
     }
 }
 
-#[cfg(test)]
-mod picture_tests {
-    use super::*;
-    use craft::host::{AppInfo, Host, ManualJobs};
-    use egui_kittest::Harness;
-
-    /// A page (200 × 300) with a square comment over 20..80 × 20..80 and a link over 120..180 ×
-    /// 220..280, in a file past `SMALL_FILE`, so its pictures are found on the job queue.
-    fn page_with_a_comment_and_a_link() -> Vec<u8> {
-        let objs = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 300] >>",
-            "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R] >>",
-            "<< /Type /Annot /Subtype /Square /Rect [20 20 80 80] /C [1 0 0] /Border [0 0 2] >>",
-            "<< /Type /Annot /Subtype /Link /Rect [120 220 180 280] /Border [0 0 0] /A << /S /URI /URI (https://example.org/) >> >>",
-        ];
-        let mut out = b"%PDF-1.7\n%".to_vec();
-        out.extend(std::iter::repeat_n(b'x', PagePictures::SMALL_FILE));
-        out.push(b'\n');
-        let mut offsets = Vec::new();
-        for (i, o) in objs.iter().enumerate() {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
-        }
-        let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
-        for o in offsets {
-            out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
-        out
-    }
-
-    /// The page open with the Select tool on an app whose jobs wait in `jobs`, once it is on screen, and where a point
-    /// on it is. The jobs are run only while the page settles.
-    fn open_page(ctx: &egui::Context) -> (Harness<'static, PdfCraftApp>, Arc<ManualJobs>, impl Fn(f32, f32) -> egui::Pos2) {
-        let jobs = Arc::new(ManualJobs::new());
-        let host_jobs = jobs.clone();
-        // 1400 × 970: the document area a 900-high window had before the three top rows and the status bar.
-        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 1200.0)).build_eframe(move |cc| {
-            crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
-            {
-                let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" }).jobs(host_jobs).build();
-                let services = crate::AppServices::new(
-                    Wake::none(),
-                    craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::SystemClipboard::new()),
-                    None,
-                    None,
-                    craft::platform::open::FileIntake::new(Wake::none()).0,
-                    craft::platform::watch::FileWatch::new(Wake::none()).inline(),
-                );
-                let mut app = PdfCraftApp::with_host(Arc::new(host), services);
-                app.set_option(&cc.egui_ctx, "language", "en").unwrap();
-                app.open_bytes(ctx, "marks.pdf", None, page_with_a_comment_and_a_link()).unwrap();
-                app
-            }
-        });
-        let mut on_screen = None;
-        for _ in 0..600 {
-            jobs.run_all();
-            h.run_steps(2);
-            on_screen = h.state().views[0].page_screen_rect(0);
-            if on_screen.is_some() {
-                break;
-            }
-        }
-        let r = on_screen.expect("the page is on screen");
-        let k = r.width() / 200.0;
-        (h, jobs, move |x, y| r.min + egui::vec2(x * k, (300.0 - y) * k))
-    }
-
-    fn click(h: &mut Harness<'static, PdfCraftApp>, p: egui::Pos2) {
-        h.hover_at(p);
-        h.run_steps(1);
-        h.drag_at(p);
-        h.run_steps(1);
-        h.drop_at(p);
-        h.run_steps(4);
-    }
-
-    /// A click on a blank part of the page whose pictures are still being found, as on a dense drawing: the search waits
-    /// in the jobs, which the test does not run.
-    fn click_still_being_looked_into(h: &mut Harness<'static, PdfCraftApp>, at: &impl Fn(f32, f32) -> egui::Pos2) {
-        click(h, at(100.0, 150.0));
-        h.run_steps(2);
-        let _test = std::thread::current().name().and_then(|n| n.rsplit("::").next()).unwrap_or_default().to_owned();
-        let _s = h.state();
-        assert!(h.state().views[0].session.pending_pick.is_some(), "the click waits for its page");
-    }
-
-    /// A search that takes its time doesn't hold the window: the click returns before the search runs, and its answer is
-    /// taken in the pass after the job has.
-    #[test]
-    fn a_slow_page_does_not_hold_up_the_window() {
-        let ctx = &egui::Context::default();
-        let (mut h, jobs, at) = open_page(ctx);
-        click_still_being_looked_into(&mut h, &at);
-        assert!(jobs.waiting() > 0, "the search is queued as a job");
-        assert_eq!(h.state().views[0].session.picked_image, None);
-        jobs.run_all();
-        h.run_steps(3);
-        assert_eq!(h.state().views[0].session.pending_pick, None, "the answer came: no picture there");
-    }
-
-    /// Escape takes back a click whose picture isn't known yet: it isn't selected when it is.
-    #[test]
-    fn escape_cancels_a_click_on_a_page_still_being_read() {
-        let ctx = &egui::Context::default();
-        let (mut h, _jobs, at) = open_page(ctx);
-        click_still_being_looked_into(&mut h, &at);
-        h.key_press(egui::Key::Escape);
-        h.run_steps(2);
-        assert_eq!(h.state().views[0].session.pending_pick, None);
-    }
-
-    /// Another tool lets go of the click, even while its page isn't drawn (Organize pages).
-    #[test]
-    fn another_tool_takes_back_a_click_on_a_page_not_drawn() {
-        let ctx = &egui::Context::default();
-        let (mut h, _jobs, at) = open_page(ctx);
-        click_still_being_looked_into(&mut h, &at);
-        let ctx = h.ctx.clone();
-        assert!(h.state_mut().execute(&ctx, "page.organize"));
-        h.run_steps(2);
-        assert!(h.state().views[0].session.pending_pick.is_some(), "the click waits while the page isn't drawn");
-        h.state_mut().quick_tool = crate::QuickTool::Hand;
-        h.run_steps(1);
-        h.state_mut().quick_tool = crate::QuickTool::Select;
-        h.run_steps(1);
-        assert_eq!(h.state().views[0].session.pending_pick, None);
-    }
-
-    /// A click a comment takes lets go of the earlier click: its picture isn't picked after the
-    /// comment is selected.
-    #[test]
-    fn a_click_on_a_comment_takes_back_the_earlier_click() {
-        let ctx = &egui::Context::default();
-        let (mut h, _jobs, at) = open_page(ctx);
-        click_still_being_looked_into(&mut h, &at);
-        h.run_steps(30);
-        click(&mut h, at(50.0, 50.0));
-        assert!(h.state().views[0].session.comments.primary().is_some(), "the comment is selected");
-        assert_eq!(h.state().views[0].session.pending_pick, None);
-    }
-
-    /// A click on a link follows it and lets go of the earlier click too.
-    #[test]
-    fn a_click_on_a_link_takes_back_the_earlier_click() {
-        let ctx = &egui::Context::default();
-        let (mut h, _jobs, at) = open_page(ctx);
-        click_still_being_looked_into(&mut h, &at);
-        h.run_steps(30);
-        click(&mut h, at(150.0, 250.0));
-        assert!(h.state().pending_link.is_some(), "the link is followed");
-        assert_eq!(h.state().views[0].session.pending_pick, None);
-    }
-}
-
 /// Forget the selected picture once the document has been edited since it was picked: Edit text &
 /// images (or Undo) may have deleted or moved it, and its highlight would stay behind on an empty
 /// spot of the page.
@@ -550,5 +392,163 @@ mod tests {
             let _ = std::fs::remove_file(&linked);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use craft::host::{AppInfo, Host, ManualJobs};
+    use egui_kittest::Harness;
+
+    /// A page (200 × 300) with a square comment over 20..80 × 20..80 and a link over 120..180 ×
+    /// 220..280, in a file past `SMALL_FILE`, so its pictures are found on the job queue.
+    fn page_with_a_comment_and_a_link() -> Vec<u8> {
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 300] >>",
+            "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R] >>",
+            "<< /Type /Annot /Subtype /Square /Rect [20 20 80 80] /C [1 0 0] /Border [0 0 2] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [120 220 180 280] /Border [0 0 0] /A << /S /URI /URI (https://example.org/) >> >>",
+        ];
+        let mut out = b"%PDF-1.7\n%".to_vec();
+        out.extend(std::iter::repeat_n(b'x', PagePictures::SMALL_FILE));
+        out.push(b'\n');
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+        for o in offsets {
+            out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
+        out
+    }
+
+    /// The page open with the Select tool on an app whose jobs wait in `jobs`, once it is on screen, and where a point
+    /// on it is. The jobs are run only while the page settles.
+    fn open_page(ctx: &egui::Context) -> (Harness<'static, PdfCraftApp>, Arc<ManualJobs>, impl Fn(f32, f32) -> egui::Pos2) {
+        let jobs = Arc::new(ManualJobs::new());
+        let host_jobs = jobs.clone();
+        // 1400 × 970: the document area a 900-high window had before the three top rows and the status bar.
+        let mut h = Harness::builder().with_size(egui::vec2(1400.0, 1200.0)).build_eframe(move |cc| {
+            crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
+            {
+                let host = Host::builder(AppInfo { id: "pdfcraft", name: "Brother Pdfly", version: "0" }).jobs(host_jobs).build();
+                let services = crate::AppServices::new(
+                    Wake::none(),
+                    craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::SystemClipboard::new()),
+                    None,
+                    None,
+                    craft::platform::open::FileIntake::new(Wake::none()).0,
+                    craft::platform::watch::FileWatch::new(Wake::none()).inline(),
+                );
+                let mut app = PdfCraftApp::with_host(Arc::new(host), services);
+                app.set_option(&cc.egui_ctx, "language", "en").unwrap();
+                app.open_bytes(ctx, "marks.pdf", None, page_with_a_comment_and_a_link()).unwrap();
+                app
+            }
+        });
+        let mut on_screen = None;
+        for _ in 0..600 {
+            jobs.run_all();
+            h.run_steps(2);
+            on_screen = h.state().views[0].page_screen_rect(0);
+            if on_screen.is_some() {
+                break;
+            }
+        }
+        let r = on_screen.expect("the page is on screen");
+        let k = r.width() / 200.0;
+        (h, jobs, move |x, y| r.min + egui::vec2(x * k, (300.0 - y) * k))
+    }
+
+    fn click(h: &mut Harness<'static, PdfCraftApp>, p: egui::Pos2) {
+        h.hover_at(p);
+        h.run_steps(1);
+        h.drag_at(p);
+        h.run_steps(1);
+        h.drop_at(p);
+        h.run_steps(4);
+    }
+
+    /// A click on a blank part of the page whose pictures are still being found, as on a dense drawing: the search waits
+    /// in the jobs, which the test does not run.
+    fn click_still_being_looked_into(h: &mut Harness<'static, PdfCraftApp>, at: &impl Fn(f32, f32) -> egui::Pos2) {
+        click(h, at(100.0, 150.0));
+        h.run_steps(2);
+        let _test = std::thread::current().name().and_then(|n| n.rsplit("::").next()).unwrap_or_default().to_owned();
+        let _s = h.state();
+        assert!(h.state().views[0].session.pending_pick.is_some(), "the click waits for its page");
+    }
+
+    /// A search that takes its time doesn't hold the window: the click returns before the search runs, and its answer is
+    /// taken in the pass after the job has.
+    #[test]
+    fn a_slow_page_does_not_hold_up_the_window() {
+        let ctx = &egui::Context::default();
+        let (mut h, jobs, at) = open_page(ctx);
+        click_still_being_looked_into(&mut h, &at);
+        assert!(jobs.waiting() > 0, "the search is queued as a job");
+        assert_eq!(h.state().views[0].session.picked_image, None);
+        jobs.run_all();
+        h.run_steps(3);
+        assert_eq!(h.state().views[0].session.pending_pick, None, "the answer came: no picture there");
+    }
+
+    /// Escape takes back a click whose picture isn't known yet: it isn't selected when it is.
+    #[test]
+    fn escape_cancels_a_click_on_a_page_still_being_read() {
+        let ctx = &egui::Context::default();
+        let (mut h, _jobs, at) = open_page(ctx);
+        click_still_being_looked_into(&mut h, &at);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        assert_eq!(h.state().views[0].session.pending_pick, None);
+    }
+
+    /// Another tool lets go of the click, even while its page isn't drawn (Organize pages).
+    #[test]
+    fn another_tool_takes_back_a_click_on_a_page_not_drawn() {
+        let ctx = &egui::Context::default();
+        let (mut h, _jobs, at) = open_page(ctx);
+        click_still_being_looked_into(&mut h, &at);
+        let ctx = h.ctx.clone();
+        assert!(h.state_mut().execute(&ctx, "page.organize"));
+        h.run_steps(2);
+        assert!(h.state().views[0].session.pending_pick.is_some(), "the click waits while the page isn't drawn");
+        h.state_mut().quick_tool = crate::QuickTool::Hand;
+        h.run_steps(1);
+        h.state_mut().quick_tool = crate::QuickTool::Select;
+        h.run_steps(1);
+        assert_eq!(h.state().views[0].session.pending_pick, None);
+    }
+
+    /// A click a comment takes lets go of the earlier click: its picture isn't picked after the
+    /// comment is selected.
+    #[test]
+    fn a_click_on_a_comment_takes_back_the_earlier_click() {
+        let ctx = &egui::Context::default();
+        let (mut h, _jobs, at) = open_page(ctx);
+        click_still_being_looked_into(&mut h, &at);
+        h.run_steps(30);
+        click(&mut h, at(50.0, 50.0));
+        assert!(h.state().views[0].session.comments.primary().is_some(), "the comment is selected");
+        assert_eq!(h.state().views[0].session.pending_pick, None);
+    }
+
+    /// A click on a link follows it and lets go of the earlier click too.
+    #[test]
+    fn a_click_on_a_link_takes_back_the_earlier_click() {
+        let ctx = &egui::Context::default();
+        let (mut h, _jobs, at) = open_page(ctx);
+        click_still_being_looked_into(&mut h, &at);
+        h.run_steps(30);
+        click(&mut h, at(150.0, 250.0));
+        assert!(h.state().pending_link.is_some(), "the link is followed");
+        assert_eq!(h.state().views[0].session.pending_pick, None);
     }
 }

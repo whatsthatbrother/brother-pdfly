@@ -4419,7 +4419,13 @@ fn the_live_editor_groups_a_repeated_step_and_keeps_the_neighbour() {
     };
     assert_eq!(blocks, ["Alpha first row. Two Three", "Neighbor stays."]);
     save_live_shot(&mut h, "live-after-adding-a-row.png");
-    click_page(&mut h, 120.0, 660.0);
+    // It moved down with the row that was added, so the two don't touch.
+    let rect = {
+        let s = h.state();
+        s.session.get(s.views[0].id).unwrap().text_blocks(0)[1].rect
+    };
+    assert!(rect[3] < 656.8, "{rect:?}");
+    click_page(&mut h, 120.0, rect[1] as f32 + 4.0);
     let neighbour = h.state().views[0].session.line_editor.clone().expect("the neighbour opens on its own");
     assert_eq!(neighbour.text, "Neighbor stays.");
     save_live_shot(&mut h, "live-neighbour-open.png");

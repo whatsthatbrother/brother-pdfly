@@ -63,13 +63,15 @@ pub use images::{
     ArrangeOrder, ImageChange, PageImage, change_image, page_images, reading_images, rect_to_rect, shown_images, turn_about_centre, turn_by_degrees,
 };
 pub mod bidi;
+mod make_room;
+pub use make_room::{Room, make_room};
 pub mod indic;
 mod linebreak;
 pub mod paragraph_align;
 pub mod text;
 pub use text::{
     BlockKey, BlockStyle, FormLine, LineEdit, MAX_FORM_DEPTH, MAX_FORM_VISITS, RangeStyle, ReadingBlocks, RunSources, TextBlock, TextLine,
-    TextSession, block_overlapping, clear_block, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, reading_blocks,
+    TextSession, block_overlapping, clear_block, draft_wraps, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, reading_blocks,
     reading_blocks_checked, replace_block, replace_line, rewrite_block, shown_blocks_checked, text_blocks, text_lines,
 };
 pub mod printer_marks;

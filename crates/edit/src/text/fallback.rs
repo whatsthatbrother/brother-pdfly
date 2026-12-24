@@ -769,24 +769,52 @@ pub(crate) fn source_show(metrics: &Metrics, text: &str, size: f64, space: f64, 
     if !adjustment.is_finite() {
         return Err(EditError::Invalid("the source font's space advance is invalid".into()));
     }
+    let plain = !metrics.visual_order && !text.chars().any(crate::bidi::is_rtl);
     let mut out = Vec::new();
-    for (i, word) in text.split(' ').enumerate() {
-        if i > 0 {
-            out.push(Op::new("TJ", vec![Object::Array(vec![pdfcraft_content::num(adjustment)])]));
+    // A reader selects and copies what one `/ActualText` stands for only as a whole, so each word has
+    // its own, with the spaces after it (#4919). Reordered text keeps one for the run, which says its
+    // order.
+    for part in if plain { words_with_spaces(text) } else { vec![text] } {
+        let mut shown = Vec::new();
+        for (i, word) in part.split(' ').enumerate() {
+            if i > 0 {
+                shown.push(Op::new("TJ", vec![Object::Array(vec![pdfcraft_content::num(adjustment)])]));
+            }
+            if !word.is_empty() {
+                let bytes = metrics.encode(word).ok_or_else(|| EditError::Invalid("the source font cannot show the replacement text".into()))?;
+                shown.push(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]));
+            }
         }
-        if !word.is_empty() {
-            let bytes = metrics.encode(word).ok_or_else(|| EditError::Invalid("the source font cannot show the replacement text".into()))?;
-            out.push(Op::new("Tj", vec![Object::String(PdfString::literal(bytes))]));
+        if shown.iter().any(|op| op.is("Tj")) && (!plain || part.contains(' ')) {
+            let logical = crate::bidi::to_logical(&if metrics.visual_order { crate::indic::to_logical(part) } else { part.to_owned() });
+            let mut properties = Dict::new();
+            properties.set(b"ActualText".to_vec(), Object::String(PdfString::text(&logical)));
+            shown.insert(0, Op::new("BDC", vec![Object::name("Span"), Object::Dict(properties)]));
+            shown.push(Op::new("EMC", Vec::new()));
         }
-    }
-    if out.iter().any(|op| op.is("Tj")) {
-        let logical = crate::bidi::to_logical(&if metrics.visual_order { crate::indic::to_logical(text) } else { text.to_owned() });
-        let mut properties = Dict::new();
-        properties.set(b"ActualText".to_vec(), Object::String(PdfString::text(&logical)));
-        out.insert(0, Op::new("BDC", vec![Object::name("Span"), Object::Dict(properties)]));
-        out.push(Op::new("EMC", Vec::new()));
+        out.extend(shown);
     }
     Ok(out)
+}
+
+/// `text` cut before each word but the first: every part is a word and the spaces after it, the first
+/// one with those before it too.
+fn words_with_spaces(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut start, mut word, mut space) = (0, false, false);
+    for (at, c) in text.char_indices() {
+        if c == ' ' {
+            space = word;
+        } else {
+            if space {
+                parts.push(text.get(start..at).unwrap_or_default());
+                (start, space) = (at, false);
+            }
+            word = true;
+        }
+    }
+    parts.push(text.get(start..).unwrap_or_default());
+    parts
 }
 
 /// `text` split into runs of words `metrics` can show (`true`) and words it can't (`false`), in

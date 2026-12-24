@@ -249,6 +249,49 @@ pub(super) fn editor_job(
     job
 }
 
+/// Shows the words a typed row has no room for running on into the next source rows, as the rewrite
+/// puts them on the page, rather than on a short row of their own: the wraps after that row become
+/// spaces in `job`, up to a line break that was typed. The job's text keeps its length, so the caret
+/// and the selection stay with the text being edited. False when every row has room.
+fn run_over_wraps(
+    job: &mut egui::text::LayoutJob,
+    galley: &egui::Galley,
+    block: &pdfcraft_engine::TextBlock,
+    lines: &[pdfcraft_engine::TextLine],
+    text: &str,
+) -> bool {
+    // The lines of the text the layout broke in two, by number. A source row as it was fits, however wide
+    // the editor's face draws it.
+    let own: std::collections::HashSet<&str> = block.editor_text.split('\n').collect();
+    let drafted: Vec<&str> = text.split('\n').collect();
+    let mut broken = std::collections::HashSet::new();
+    let mut line = 0_usize;
+    for (row, next) in galley.rows.iter().zip(galley.rows.iter().skip(1).map(Some).chain([None])) {
+        if row.ends_with_newline {
+            line = line.saturating_add(1);
+        } else if next.is_some() && drafted.get(line).is_some_and(|l| !own.contains(l)) {
+            broken.insert(line);
+        }
+    }
+    if broken.is_empty() || job.text != text {
+        return false;
+    }
+    let wraps = pdfcraft_engine::draft_wraps(block, lines, text);
+    let mut bytes = std::mem::take(&mut job.text).into_bytes();
+    let (mut spilling, mut line, mut joined) = (false, 0_usize, false);
+    for (at, _) in text.match_indices('\n') {
+        spilling |= broken.contains(&line);
+        spilling &= wraps.binary_search(&at).is_ok();
+        if spilling && let Some(byte) = bytes.get_mut(at) {
+            *byte = b' ';
+            joined = true;
+        }
+        line = line.saturating_add(1);
+    }
+    job.text = String::from_utf8(bytes).unwrap_or_else(|_| text.to_owned());
+    joined
+}
+
 /// Align the editable galley's baselines to the source rows instead of egui's interface
 /// leading. Glyphs, meshes, caret and selection receive the same transform.
 pub(super) fn editor_galley(
@@ -262,8 +305,12 @@ pub(super) fn editor_galley(
     let mut job = editor_job(ctx, ed, faces, text, scale, width);
     let centered = job.halign == egui::Align::Center;
     job.halign = egui::Align::LEFT;
-    let mut galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
-    let Some((block, lines)) = &ed.source else { return galley };
+    let Some((block, lines)) = &ed.source else { return ctx.fonts_mut(|fonts| fonts.layout_job(job)) };
+    let reflows = text != ed.original && block.rows.len() > 1 && ed.look.aligns.is_empty();
+    let mut galley = ctx.fonts_mut(|fonts| fonts.layout_job(job.clone()));
+    if reflows && run_over_wraps(&mut job, &galley, block, lines, text) {
+        galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
+    }
     let sources: Vec<_> = block
         .rows
         .iter()
