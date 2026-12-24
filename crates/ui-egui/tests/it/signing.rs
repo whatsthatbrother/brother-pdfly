@@ -758,8 +758,8 @@ fn the_signature_labels_follow_the_interface_language() {
     let p12 = concat!(env!("CARGO_MANIFEST_DIR"), "/../sign/tests/data/ec-p256.p12");
     let cert = pdfcraft_engine::sign::pkcs12::open(&std::fs::read(p12).unwrap(), "test").unwrap().certificate;
     let note = "The labels are in English: the signature's font can't draw them in this language.";
-    for (code, labels, in_english) in [("de", ["(Digital", "(Grund:", "(Datum:"], false), ("zh-hans", ["(Digitally", "(Reason:", "(Date:"], true)] {
-        // Only the Chinese case needs a face that draws Chinese; German still runs without one.
+    for (code, labels, in_english) in [("de", ["(Digital", "(Grund:", "(Datum:"], false), ("ar", ["(Digitally", "(Reason:", "(Date:"], true)] {
+        // Only the Arabic case, whose labels stay English, needs a face that draws Arabic; German still runs without one.
         if in_english && crate::support::skip_without_glyphs("the_signature_labels_follow_the_interface_language", code, "") {
             continue;
         }

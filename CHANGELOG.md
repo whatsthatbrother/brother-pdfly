@@ -4,6 +4,9 @@
 
 ### New
 
+- **Chinese, Japanese, Korean, Arabic and Hebrew** are drawn in added text, text boxes, form fields, Fill & Sign, stamps, headers,
+  footers, watermarks, visible signatures and redaction overlay text, Arabic joined and right to left. They came out as
+  question marks or were refused.
 - **Č, ć, đ, ğ, ş, Greek and Cyrillic letters** are drawn in text boxes, Fill & Sign text, headers, footers and
   watermarks, stamp and line captions, and XFA forms. They came out as question marks or were refused.
 
@@ -12,6 +15,8 @@
 - **Greek and Cyrillic text** in a font the PDF does not carry is drawn. It left blank space.
 - **Copying, Find and reading text** go down one column and then the next on pages set in two or more columns, and use
   the corrected words a tagged file gives for a line, as good scans do. Export to Word and HTML writes those words too.
+- **Vertical Chinese and Japanese** written without a vertical font, as in many scans, is selected and copied down its
+  columns, not across them.
 - **Edit text:** the cells of a table without lines are selected one by one, not as one long line.
 - **Forms:** the mouse wheel over a long field scrolls its text before the page.
 - **Find text and redact** no longer freezes the window on long documents: it runs in the background, with progress and

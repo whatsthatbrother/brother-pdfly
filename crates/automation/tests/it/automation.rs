@@ -6190,12 +6190,28 @@ fn fill_and_sign_through_tools() {
     assert!(page_text(&mut a, doc)[0].contains("14 de noviembre"));
     assert!(matches!(a.call("fill_sign_date_format", &json!({ "format": "yyy" })), Err(ToolError::InvalidArgs(_))));
     // A date the PDF's text font can't hold is refused, not saved as "?".
-    match a.call("fill_sign_add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 300], "format": "dddd", "language": "ja" })) {
-        Err(ToolError::InvalidArgs(e)) => assert!(e.contains("火曜日") && e.contains("can't be written into the PDF yet"), "{e}"),
+    match a.call("fill_sign_add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 300], "format": "dddd", "language": "hi" })) {
+        Err(ToolError::InvalidArgs(e)) => assert!(e.contains("मंगलवार") && e.contains("can't be written into the PDF"), "{e}"),
         other => panic!("expected a refusal, got {other:?}"),
     }
-    let f = ok(&mut a, "fill_sign_date_format", json!({ "format": "dddd", "language": "ja" }));
-    assert_eq!((f["today"].as_str(), f["unwritable"].as_str()), (Some("火曜日"), Some("火曜日")));
+    let f = ok(&mut a, "fill_sign_date_format", json!({ "format": "dddd", "language": "hi" }));
+    assert_eq!(
+        (f["today"].as_str(), f["unwritable"].as_str()),
+        (
+            Some("मंगलवार"),
+            Some(
+                "मंगलवार"
+                    .chars()
+                    .fold(String::new(), |mut all, c| {
+                        if !all.contains(c) {
+                            all.push(c);
+                        }
+                        all
+                    })
+                    .as_str()
+            )
+        )
+    );
     ok(&mut a, "fill_sign_date_format", json!({ "format": "d. mmmm yyyy", "language": "cs" }));
     assert!(matches!(a.call("fill_sign_date_format", &json!({ "format": "dd", "language": "xx" })), Err(ToolError::InvalidArgs(_))));
     assert!(matches!(
@@ -6525,9 +6541,10 @@ fn creating_from_text_refuses_what_the_font_cannot_draw() {
     // WinAnsi characters, line breaks and tabs are still fine.
     let d = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Price: 5 € at café\r\n\tnext\u{c}page two" }))["doc"].as_u64().unwrap();
     assert_eq!(page_text(&mut a, d).len(), 2);
-    // #959: page_add_text refuses it too.
+    // #959: page_add_text, which draws more scripts, refuses what it can't too.
     let doc = ok(&mut a, "doc_create", json!({ "from": "blank" }))["doc"].as_u64().unwrap();
-    refused(a.call("page_add_text", &json!({ "doc": doc, "page": 1, "text": "ABC 제안서 시험", "at": [20, 20] })));
+    let r = a.call("page_add_text", &json!({ "doc": doc, "page": 1, "text": "ABC ᚠᚢ", "at": [20, 20] }));
+    assert!(matches!(&r, Err(ToolError::InvalidArgs(m) | ToolError::Failed(m)) if m.contains("U+16A0")), "{r:?}");
 }
 
 #[test]
@@ -9325,25 +9342,25 @@ fn text_the_standard_fonts_cannot_draw_is_never_silent_through_tools() {
     ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 180, 42], "name": "who" }));
     let out = ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "who": "Ada" } }));
     assert!(out.get("warnings").is_none(), "{out}");
-    let out = ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "who": "张三" } }));
-    warned(&out, &["form field \"who\"", "\"张\" (U+5F20)", "other PDF viewers redraw the field"]);
+    let out = ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "who": "ᛗᚢ" } }));
+    warned(&out, &["form field \"who\"", "\"ᛗ\" (U+16D7)", "other PDF viewers redraw the field"]);
     let fields = ok(&mut a, "form_fields", json!({ "doc": doc }));
-    assert_eq!(fields["fields"][0]["value"], "张三", "{fields}");
-    let out = ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": "button", "rect": [20, 60, 120, 82], "caption": "提交" }));
-    warned(&out, &["\"提\" (U+63D0)"]);
+    assert_eq!(fields["fields"][0]["value"], "ᛗᚢ", "{fields}");
+    let out = ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": "button", "rect": [20, 60, 120, 82], "caption": "ᛈᚢ" }));
+    warned(&out, &["\"ᛈ\" (U+16C8)"]);
     // Comments and Fill & Sign text: kept, and said.
-    let out = ok(&mut a, "comment_add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "contents": "欢迎" }));
-    warned(&out, &["a comment on page 1", "\"欢\" (U+6B22)", "every viewer"]);
-    let out = ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "text", "at": [20, 300], "text": "签名" }));
-    warned(&out, &["U+7B7E"]);
+    let out = ok(&mut a, "comment_add", json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "contents": "ᚱᚢ" }));
+    warned(&out, &["a comment on page 1", "\"ᚱ\" (U+16B1)", "every viewer"]);
+    let out = ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "text", "at": [20, 300], "text": "ᛋᚢ" }));
+    warned(&out, &["U+16CB"]);
     // A sticky note draws an icon, not its text: nothing to say.
     let out = ok(&mut a, "comment_add", json!({ "doc": doc, "page": 1, "type": "note", "at": [40, 40], "contents": "签名 OK", "author": "Ada" }));
     assert!(out.get("warnings").is_none(), "{out}");
     // Permanent `?`: refused.
-    refused(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [20, 340], "text": "张三" }), "pass `path`");
+    refused(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [20, 340], "text": "ᛗᚢ" }), "pass `path`");
     // Cyrillic comes from the script font's Inter fallback (#963), so it isn't refused.
     ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [20, 380], "text": "Саша" }));
-    refused(&mut a, "redact_mark", json!({ "doc": doc, "page": 1, "rect": [10, 400, 190, 420], "overlay": "机密" }), "\"机\" (U+673A)");
+    refused(&mut a, "redact_mark", json!({ "doc": doc, "page": 1, "rect": [10, 400, 190, 420], "overlay": "ᚲᚢ" }), "\"ᚲ\" (U+16B2)");
     refused(&mut a, "doc_flatten", json!({ "doc": doc }), "nothing was flattened");
     refused(&mut a, "doc_create", json!({ "from": "text", "text": "Notes\n第二行" }), "(line 2)");
     // A summary quotes the note: escaped, not refused, not `?`.
@@ -9926,11 +9943,11 @@ fn signing_with_translated_labels_through_tools() {
     };
     for (extra, why, says) in [
         (
-            json!({ "labels": { "signed_by": "数字签名者" } }),
+            json!({ "labels": { "signed_by": "ᚢᚠ" } }),
             "a label Helvetica can't draw",
-            "labels.signed_by: the standard fonts can't draw \"数\" (U+6570)",
+            "labels.signed_by: the standard fonts can't draw \"ᚢ\" (U+16A2)",
         ),
-        (json!({ "labels": { "reason": "Причина: " } }), "even one this signature doesn't show", "labels.reason"),
+        (json!({ "labels": { "reason": "ᛒᛃ: " } }), "even one this signature doesn't show", "labels.reason"),
         (json!({ "labels": { "signer": "Von" } }), "an unknown label", "unknown label \"signer\""),
         (json!({ "labels": { "date": 1 } }), "not a string", "labels.date must be a string"),
         (json!({ "labels": "Datum" }), "not an object", "labels must be an object"),
@@ -9943,8 +9960,8 @@ fn signing_with_translated_labels_through_tools() {
         let r = a.call("sign_document", &args(doc, extra, "bad.pdf"));
         assert!(matches!(&r, Err(ToolError::InvalidArgs(m)) if m.contains(says)), "{why}: {r:?}");
     }
-    let r = a.call("sign_document", &args(doc, json!({ "labels": { "signed_by": "数字签名者" } }), "bad.pdf"));
-    assert!(matches!(&r, Err(ToolError::InvalidArgs(m)) if m.contains("signed_by label") && m.contains("Western European")), "{r:?}");
+    let r = a.call("sign_document", &args(doc, json!({ "labels": { "signed_by": "ᚢᚠ" } }), "bad.pdf"));
+    assert!(matches!(&r, Err(ToolError::InvalidArgs(m)) if m.contains("signed_by label") && m.contains("other letters")), "{r:?}");
     assert!(!dir.join("bad.pdf").exists(), "nothing is written for a refused call");
 
     // German labels, with the reason and the location shown: stamped as given.

@@ -1,4 +1,4 @@
-//! Arabic, Hebrew and Thai text shaping with the matching craft-fonts face and bounded glyph outlines.
+//! Arabic, Hebrew, Thai, Japanese, Chinese and Korean text shaping with the matching craft-fonts face and bounded glyph outlines.
 
 use std::sync::OnceLock;
 
@@ -32,6 +32,12 @@ pub enum ShapedScript {
     /// ([`crate::document_latin_fonts`]), which every build has: for the ones WinAnsiEncoding
     /// lacks, beside the standard font that draws the rest.
     Latin,
+    /// Kana, and Han as Japanese writes it.
+    Japanese,
+    /// Han, for text with characters the Japanese face lacks.
+    Chinese,
+    /// Hangul.
+    Korean,
 }
 
 impl ShapedScript {
@@ -41,6 +47,9 @@ impl ShapedScript {
             Self::Hebrew => crate::document_hebrew_font(false),
             Self::Thai => crate::document_thai_font(),
             Self::Latin => crate::document_latin_fonts(false).into_iter().next(),
+            Self::Japanese => crate::document_japanese_font_for_style(false, false),
+            Self::Chinese => crate::document_chinese_font(),
+            Self::Korean => crate::document_korean_font(),
         }
     }
 }
@@ -50,11 +59,17 @@ fn face(script: ShapedScript) -> Option<&'static (FontRef<'static>, ShaperData)>
     static HEBREW: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static THAI: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static LATIN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static JAPANESE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static CHINESE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static KOREAN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     let cache = match script {
         ShapedScript::Arabic => &FACE,
         ShapedScript::Hebrew => &HEBREW,
         ShapedScript::Thai => &THAI,
         ShapedScript::Latin => &LATIN,
+        ShapedScript::Japanese => &JAPANESE,
+        ShapedScript::Chinese => &CHINESE,
+        ShapedScript::Korean => &KOREAN,
     };
     cache
         .get_or_init(|| {
@@ -110,6 +125,16 @@ pub fn shape_latin(text: &str) -> Result<Vec<ShapedCluster>, GlyphError> {
     shape_script(text, false, ShapedScript::Latin)
 }
 
+/// Whether the document face of `script` has a glyph for `c` (false without the face).
+pub fn script_has(script: ShapedScript, c: char) -> bool {
+    face(script).is_some_and(|(font, _)| font.charmap().map(c).is_some_and(|g| g.to_u32() != 0))
+}
+
+/// Shape one directional run of `text` with the document face of `script`, clusters in drawing order.
+pub fn shape(script: ShapedScript, text: &str, rtl: bool) -> Result<Vec<ShapedCluster>, GlyphError> {
+    shape_script(text, rtl, script)
+}
+
 /// The scripts the bundled face's runs are shaped as.
 #[derive(Clone, Copy, PartialEq)]
 enum LatinRun {
@@ -146,11 +171,14 @@ fn shape_script(text: &str, rtl: bool, kind: ShapedScript) -> Result<Vec<ShapedC
             LatinRun::Cyrillic => script::CYRILLIC,
             LatinRun::Latin => script::LATIN,
         },
+        ShapedScript::Japanese if text.chars().any(|c| matches!(c, '\u{3041}'..='\u{30ff}')) => script::HIRAGANA,
+        ShapedScript::Japanese | ShapedScript::Chinese => script::HAN,
+        ShapedScript::Korean => script::HANGUL,
     });
     // Preserve the historical Arabic per-character mapping; Hebrew, Thai and Latin marks stay with their base.
     buffer.set_cluster_level(match kind {
         ShapedScript::Arabic => BufferClusterLevel::Characters,
-        ShapedScript::Hebrew | ShapedScript::Thai | ShapedScript::Latin => BufferClusterLevel::MonotoneGraphemes,
+        _ => BufferClusterLevel::MonotoneGraphemes,
     });
     let shaped = shaper.shape(buffer, ShapeOptions::new());
     // Clusters are byte offsets into `text`; a cluster shows the characters up to the next one.

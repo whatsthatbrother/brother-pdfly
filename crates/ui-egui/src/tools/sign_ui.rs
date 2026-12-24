@@ -999,10 +999,13 @@ mod tests {
         }
         use crate::i18n::{Lang, has, tr};
         let english = AppearanceLabels::default();
+        // Chinese and Japanese with the craft-fonts faces, which release builds have.
+        let faces = AppearanceLabels { reason: "数字签名者 東京".into(), ..english.clone() }.first_undrawable().is_none();
+        let han: &[&str] = if faces { &["zh-hans", "ja"] } else { &[] };
         assert_eq!(appearance_labels(Lang::EN), (english.clone(), false));
-        // Latin-script catalogs the signature's font can draw: stamped in the language once every
+        // Languages the signature's fonts can draw: stamped in the language once every
         // label is translated there.
-        for code in ["de", "es", "fr", "it", "pt-br", "pl", "tr", "sl", "hu"] {
+        for code in ["de", "es", "fr", "it", "pt-br", "pl", "tr", "sl", "hu", "cs", "lt", "ru", "uk", "bg", "kk", "el"].iter().chain(han) {
             let lang = Lang::from_code(code).unwrap();
             if !english.fields().into_iter().all(|(_, source)| has(lang, source)) {
                 continue;
@@ -1013,7 +1016,7 @@ mod tests {
                 assert_eq!(ours, tr(lang, source), "{code}: {field}");
             }
         }
-        for code in ["zh-hans", "zh-hant", "ja", "ru", "uk", "bg", "kk", "el", "te", "cs", "lt", "ar"] {
+        for code in ["te", "ar"] {
             assert_eq!(appearance_labels(Lang::from_code(code).unwrap()), (english.clone(), true), "{code}");
         }
         for lang in Lang::all() {

@@ -41,6 +41,7 @@ impl TextFilter {
 }
 
 mod search;
+mod stacked;
 
 /// Whether `(x, y)` lies in or on the convex quadrilateral `quad`, whichever way it winds. A
 /// quad with a NaN corner, or no area, holds nothing.

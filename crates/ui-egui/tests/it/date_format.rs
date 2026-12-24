@@ -188,7 +188,7 @@ fn a_date_the_pdf_cannot_hold_is_refused_with_a_warning_first() {
     if crate::support::skip_without_glyphs(
         "a_date_the_pdf_cannot_hold_is_refused_with_a_warning_first",
         "en",
-        "日曜日月曜日火曜日水曜日木曜日金曜日土曜日",
+        "रविवारसोमवारमंगलवारबुधवारगुरुवारशुक्रवारशनिवार",
     ) {
         return;
     }
@@ -199,19 +199,19 @@ fn a_date_the_pdf_cannot_hold_is_refused_with_a_warning_first() {
             app.set_option(&egui::Context::default(), "language", "en").unwrap();
             app.open_bytes(&egui::Context::default(), "form.pdf", None, PDF.to_vec()).expect("opens");
             app.set_option(&egui::Context::default(), "left", "closed").unwrap();
-            // Japanese weekday names: Fill & Sign text can't hold them yet.
+            // Hindi weekday names: Fill & Sign text can't hold them yet.
             app.set_option(&egui::Context::default(), "date-format", "dddd").unwrap();
-            app.set_option(&egui::Context::default(), "date-language", "ja").unwrap();
+            app.set_option(&egui::Context::default(), "date-language", "hi").unwrap();
             app.set_option(&egui::Context::default(), "dialog", "preferences").unwrap();
             app
         }
     });
     h.run_steps(3);
-    h.get_by_label_contains("can't be written into the PDF yet");
+    h.get_by_label_contains("can't be written into the PDF");
 
     h.set_option("dialog", "none").unwrap();
     h.run_steps(2);
-    assert!(h.query_by_label_contains("can't be written into the PDF yet").is_none(), "Preferences was closed");
+    assert!(h.query_by_label_contains("can't be written into the PDF").is_none(), "Preferences was closed");
     assert!(h.execute("sign.fill.date"));
     h.run_steps(2);
     let r = h.state().views[0].page_screen_rect(0).expect("on screen");
@@ -227,5 +227,5 @@ fn a_date_the_pdf_cannot_hold_is_refused_with_a_warning_first() {
         assert!(s.session.get(s.views[0].id).unwrap().info.annotations.is_empty(), "nothing placed");
     }
     let notice = crate::support::shown_notice(&h).unwrap_or_default();
-    assert!(notice.contains("can't be written into the PDF yet"), "{notice}");
+    assert!(notice.contains("can't be written into the PDF"), "{notice}");
 }

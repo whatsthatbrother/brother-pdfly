@@ -606,7 +606,7 @@ fn settings_a_file_makes_up_are_not_listed() {
         ("a million boxes", Box::new(|_, d| d.set(b"Text".to_vec(), Object::Array(vec![Object::Null; 1_000_000])))),
         ("a box too long", Box::new(move |_, d| d.set(b"Text".to_vec(), texts(vec![&b""[..], &long[..], &b""[..], &b""[..], &b""[..], &b""[..]])))),
         ("no text", Box::new(move |_, d| d.set(b"Text".to_vec(), texts(vec![&b""[..]; 6])))),
-        ("undrawable", Box::new(|_, d| d.set(b"Text".to_vec(), Object::Array(vec![Object::String(pdfcraft_cos::PdfString::text("中")); 6])))),
+        ("undrawable", Box::new(|_, d| d.set(b"Text".to_vec(), Object::Array(vec![Object::String(pdfcraft_cos::PdfString::text("ᚠ")); 6])))),
         ("size not a number", Box::new(|_, d| d.set(b"Size".to_vec(), Object::Real(f64::NAN)))),
         ("size too big", Box::new(|_, d| d.set(b"Size".to_vec(), Object::Real(300.0)))),
         ("a negative margin", Box::new(|_, d| d.set(b"Margins".to_vec(), Object::Array(vec![Object::Real(-1.0); 4])))),
@@ -1862,35 +1862,35 @@ fn flattening_refuses_what_would_bake_in_question_marks() {
         ]);
         let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
         let err = flatten(&mut doc, &[0], comments, fields).unwrap_err().to_string();
-        assert!(err.contains(what) && err.contains("page 1") && err.contains("\"欢\" (U+6B22)") && err.contains("nothing was flattened"), "{err}");
+        assert!(err.contains(what) && err.contains("page 1") && err.contains("\"ᚱ\" (U+16B1)") && err.contains("nothing was flattened"), "{err}");
         assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before, "a refused flatten changes nothing");
         assert!(pdfcraft_model::pages(&doc)[0].dict.contains(b"Annots"), "the annotation is still there");
     };
     refused(
-        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 150 40] /DA (0 g /Helv 12 Tf) /Contents <FEFF6B228FCE> /F 4 >>",
+        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 150 40] /DA (0 g /Helv 12 Tf) /Contents <FEFF16B116A2> /F 4 >>",
         true,
         false,
         "a comment",
     );
     refused(
-        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 150 40] /DA (0 g /Helv 12 Tf) /Contents <FEFF6B228FCE> /F 4 /AP << /N 6 0 R >> /PCUndrawn <FEFF6B22> >>",
+        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 150 40] /DA (0 g /Helv 12 Tf) /Contents <FEFF16B116A2> /F 4 /AP << /N 6 0 R >> /PCUndrawn <FEFF16B1> >>",
         true,
         false,
         "a comment",
     );
     refused(
-        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V <FEFF6B228FCE> /Rect [10 10 150 40] /F 4 /AP << /N 6 0 R >> /PCUndrawn <FEFF6B22> >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V <FEFF16B116A2> /Rect [10 10 150 40] /F 4 /AP << /N 6 0 R >> /PCUndrawn <FEFF16B1> >>",
         false,
         true,
         "a form field",
     );
-    // Drawn by another program, with a font that has 欢: no mark, so it flattens.
+    // Drawn by another program, with a font that has ᚱ: no mark, so it flattens.
     let mut doc = build(&[
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R /Annots [5 0 R] >>",
         &page,
-        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 150 40] /DA (0 g /Helv 12 Tf) /Contents <FEFF6B228FCE> /F 4 /AP << /N 6 0 R >> >>",
+        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 150 40] /DA (0 g /Helv 12 Tf) /Contents <FEFF16B116A2> /F 4 /AP << /N 6 0 R >> >>",
         "<< /Type /XObject /Subtype /Form /BBox [0 0 140 30] /Length 0 >>\nstream\n\nendstream",
     ]);
     assert_eq!(flatten(&mut doc, &[0], true, false).unwrap(), 1);
@@ -9665,7 +9665,7 @@ fn header_and_watermark_drawability_matches_what_applying_refuses() {
         ..HeaderFooter::default()
     };
     for (text, refused) in [
-        ("第 <<1>> 页 / Page <<1>> of 1", Some('第')),
+        ("ᚠ <<1>> ᚢ / Page <<1>> of 1", Some('ᚠ')),
         ("Страница <<1>> из 1 / Page <<1>> of 1", None),
         ("Ćiro Đurđić <<1>>", None),
         ("TEST-001 <<Page 1 of n>>", None),
@@ -9673,7 +9673,7 @@ fn header_and_watermark_drawability_matches_what_applying_refuses() {
         ("Left\r\nRight", None),
         ("A\rB", Some('\r')),
         ("line one\nΕλληνικά", None),
-        ("line one\nΕλληνικά 中", Some('中')),
+        ("line one\nΕλληνικά ᛒ", Some('ᛒ')),
     ] {
         let hf = footer(text);
         assert_eq!(hf.first_undrawable(), refused, "{text:?}");
@@ -9748,16 +9748,16 @@ fn thai_headers_footers_and_watermarks_are_drawn_from_the_thai_face() {
 fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let mut doc = fixture();
     let before: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();
-    let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "日本語のテキスト".into(), ..AddedText::default() };
+    let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "ᚠᚢᛒ".into(), ..AddedText::default() };
     let err = add_content(&mut doc, 0, &Content::Text(text)).unwrap_err().to_string();
-    assert!(err.contains("\"日\" (U+65E5)"), "{err}");
+    assert!(err.contains("\"ᚠ\" (U+16A0)"), "{err}");
     let hf = HeaderFooter {
-        text: ["页眉".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
+        text: ["ᚢᚠ".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
         ..HeaderFooter::default()
     };
-    assert!(add_header_footer(&mut doc, &[0, 1], &hf, true, &cx()).unwrap_err().to_string().contains("U+9875"));
-    let wm = Watermark { text: "机密".into(), ..Watermark::default() };
-    assert!(add_watermark(&mut doc, &[0], &wm, true).unwrap_err().to_string().contains("U+673A"));
+    assert!(add_header_footer(&mut doc, &[0, 1], &hf, true, &cx()).unwrap_err().to_string().contains("U+16A2"));
+    let wm = Watermark { text: "ᛒᛃ".into(), ..Watermark::default() };
+    assert!(add_watermark(&mut doc, &[0], &wm, true).unwrap_err().to_string().contains("U+16D2"));
     let after: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();
     assert_eq!(before, after, "a refused edit changes nothing");
     // Western European text, including what only WinAnsi (not Latin-1) has, still works.
@@ -9765,8 +9765,8 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     add_content(&mut doc, 0, &Content::Text(text.clone())).unwrap();
     // Retyping existing text is refused the same way, and the whole document is left as it was.
     let saved = write_incremental(&doc, &SaveOptions::default()).unwrap();
-    let retyped = AddedText { text: "Café 中".into(), ..text.clone() };
-    assert!(update_content(&mut doc, 0, 0, &Content::Text(retyped)).unwrap_err().to_string().contains("U+4E2D"));
+    let retyped = AddedText { text: "Café ᛃ".into(), ..text.clone() };
+    assert!(update_content(&mut doc, 0, 0, &Content::Text(retyped)).unwrap_err().to_string().contains("U+16C3"));
     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), saved, "a refused update changes nothing");
     // A carriage return is checked where it would be drawn: added text splits on LF only, so
     // CRLF would leave a `?`; headers and watermarks split CRLF into lines, but not a lone CR.
@@ -9783,13 +9783,13 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let arabic = |text: &str| AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: text.into(), ..AddedText::default() };
     // U+061C is in the Arabic block but is a direction mark that's dropped, not shaped: it never
     // makes text drawable, nor (with the face) undrawable.
-    assert!(add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}中"))).is_err());
+    assert!(add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}ᛃ"))).is_err());
     if pdfcraft_fonts::arabic_has('م') {
         add_content(&mut doc, 0, &Content::Text(arabic("مرحبا Hello"))).unwrap();
         add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}Hello"))).unwrap();
-        for text in ["مرحبا 中", "\u{061C}中"] {
+        for text in ["مرحبا ᛃ", "\u{061C}ᛃ"] {
             let err = add_content(&mut doc, 0, &Content::Text(arabic(text))).unwrap_err().to_string();
-            assert!(err.contains("U+4E2D"), "{text:?}: {err}");
+            assert!(err.contains("U+16C3"), "{text:?}: {err}");
         }
     } else {
         // #403's own refusal says what's missing; the Add-text editor still keeps the draft.
@@ -9800,8 +9800,8 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
         // the standard font would write as `?`.
         let n = list_added(&doc).iter().filter(|a| a.page == 0).count();
         add_content(&mut doc, 0, &Content::Text(arabic("x"))).unwrap();
-        let err = update_content(&mut doc, 0, n, &Content::Text(arabic("ب中"))).unwrap_err().to_string();
-        assert!(err.contains("U+4E2D"), "{err}");
+        let err = update_content(&mut doc, 0, n, &Content::Text(arabic("بᛃ"))).unwrap_err().to_string();
+        assert!(err.contains("U+16C3"), "{err}");
         update_content(&mut doc, 0, n, &Content::Text(arabic("ب"))).unwrap();
     }
 }
@@ -10338,7 +10338,7 @@ fn added_thai_text_wraps_clusters_and_survives_reopen() {
     assert_eq!(super::added::lines(&narrow), ["กิ่", "กิ่", "กิ่"]);
     update_content(&mut doc, 0, 0, &Content::Text(AddedText { text: "แก้ไข น้ำ".into(), ..t.clone() })).unwrap();
     assert!(!own(&doc, 0).is_empty());
-    let bad = Content::Text(AddedText { text: "ไทย 日".into(), ..t });
+    let bad = Content::Text(AddedText { text: "ไทย ᚠ".into(), ..t });
     let before = list_added(&doc);
     assert!(update_content(&mut doc, 0, 0, &bad).is_err());
     assert_eq!(list_added(&doc), before);
@@ -10386,13 +10386,16 @@ fn added_thai_text_wraps_between_dictionary_words() {
     // A first word that fits a row alone but not after the opening spaces breaks between clusters
     // on the first row rather than running past its end.
     let word = "ประปา";
-    let word_w = super::added::shaped_width(&t, word, false);
-    let indent_w = super::added::shaped_width(&t, "      ", false);
+    let word_w = super::added::shaped_width(&t, word, false, pdfcraft_fonts::shaped_text::Han::of(&t.text));
+    let indent_w = super::added::shaped_width(&t, "      ", false, pdfcraft_fonts::shaped_text::Han::of(&t.text));
     let width = word_w + indent_w / 2.0;
     let indented = AddedText { rect: [0.0, 0.0, width, 400.0], text: format!("      {word}"), ..t.clone() };
     let rows = super::added::lines(&indented);
     for row in &rows {
-        assert!(super::added::shaped_width(&t, row, false) <= width + 0.5, "{row:?} overflows {width}: {rows:?}");
+        assert!(
+            super::added::shaped_width(&t, row, false, pdfcraft_fonts::shaped_text::Han::of(&t.text)) <= width + 0.5,
+            "{row:?} overflows {width}: {rows:?}"
+        );
     }
     assert!(rows.len() > 1 && rows[0].starts_with("      "), "{rows:?}");
     assert_eq!(rows.concat().trim_start(), word);
@@ -19529,4 +19532,24 @@ fn an_export_reads_the_replacement_text_of_a_tag() {
         "/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (corrcet) Tj ET EMC\n/P <</MCID 1>> BDC BT /F1 12 Tf 72 600 Td (first) Tj 0 -40 Td (second) Tj ET EMC",
     );
     assert_eq!(lines, ["correct", "first", "second"]);
+}
+
+/// Chinese, Japanese and Korean page text is drawn from the bundled faces, breaks between characters at the
+/// box's edge, and reads back as typed (#4713). A build without the faces refuses it.
+#[test]
+fn added_text_in_east_asian_scripts_is_drawn_and_wrapped() {
+    for (text, rows) in [("请所有员工阅读并签字确认这份文件", 2), ("東京タワーへようこそ", 2), ("안녕하세요 반갑습니다", 2)]
+    {
+        let item = AddedText { rect: [72.0, 600.0, 182.0, 700.0], text: text.into(), size: 12.0, ..AddedText::default() };
+        let mut doc = fixture();
+        let added = add_content(&mut doc, 0, &Content::Text(item.clone()));
+        if pdfcraft_fonts::document_korean_font().is_none() || pdfcraft_fonts::document_chinese_font().is_none() {
+            assert!(added.is_err());
+            continue;
+        }
+        added.unwrap();
+        assert_eq!((first_undrawable(&item), crate::added::lines(&item).len()), (None, rows), "{:?}", crate::added::lines(&item));
+        let read: String = text::text_lines(&reopen(&doc), 0).unwrap().into_iter().map(|l| l.text).collect();
+        assert!(read.replace(' ', "").contains(&text.replace(' ', "")), "{read}");
+    }
 }

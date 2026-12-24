@@ -1061,6 +1061,29 @@ fn vertical_ligatures_stay_in_their_column() {
     assert_eq!(text.line_rects(0..3).len(), 1, "one column");
 }
 
+/// Upright characters placed one below the other in columns, without a vertical font, are read down the
+/// columns from right to left, the short last one with them; a list of single characters is not a column,
+/// nor are rows of text drawn one below the other (#3712).
+#[test]
+fn upright_characters_stacked_in_columns_are_read_down_them() {
+    let read = |lines: &[(&str, f32, f32, f32, f32)]| {
+        let glyphs = lines.iter().flat_map(|&(text, x, y, dx, dy)| {
+            text.chars().enumerate().map(move |(i, c)| {
+                let (x, y) = (x + dx * i as f32, y + dy * i as f32);
+                let quad = [[x, y + 12.0], [x + 12.0, y + 12.0], [x + 12.0, y], [x, y]];
+                (0, [1.0, 0.0], TextGlyph { text: c.to_string(), rect: [x, y, x + 12.0, y + 12.0], quad, direction: [1.0, 0.0] })
+            })
+        });
+        let mut glyphs: Vec<_> = glyphs.collect();
+        super::stacked::turn_columns(&mut glyphs);
+        glyphs.iter().map(|g| g.0).collect::<Vec<_>>()
+    };
+    let columns = [("春天來得很早，", 200.0, 50.0, 0.0, 12.0), ("山上開滿櫻花。", 182.0, 50.0, 0.0, 12.0), ("慢慢", 164.0, 50.0, 0.0, 12.0)];
+    assert_eq!(read(&columns), vec![1; 16]);
+    assert_eq!(read(&[("一二三四", 50.0, 50.0, 0.0, 14.0)]), vec![0; 4], "a short list on its own");
+    assert_eq!(read(&[("春天來得很早", 50.0, 50.0, 12.0, 0.0), ("山上開滿櫻花", 50.0, 64.0, 12.0, 0.0)]), vec![0; 12], "rows");
+}
+
 /// A column of Latin capitals in a vertical font, tracked out with negative character spacing
 /// (pdf.js issue 20930: `-40 Tc` puts 40 pt between 24 pt letters). Across the column each glyph
 /// is as wide as its `/W` width w0 and centred on the column (ISO 32000-2 §9.7.4.3), so the

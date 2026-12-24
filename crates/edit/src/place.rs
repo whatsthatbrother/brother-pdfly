@@ -603,7 +603,16 @@ pub fn stamp_with_fonts(
 /// [`stamp`] for the boxes of an applied redaction. The content under the marks is already gone,
 /// so a page too large to check for open marked content (see [`stamp`]) still takes the box, with
 /// the original content wrapped whole, rather than failing the whole redaction.
-pub fn stamp_redaction(doc: &mut Document, page: usize, tag: &str, content: Vec<u8>) -> Result<ObjRef, EditError> {
+///
+/// `fonts` are the fonts the overlay text needs beside the standard ones, by names free on the page, whose
+/// streams may still be direct objects.
+pub fn stamp_redaction(doc: &mut Document, page: usize, tag: &str, content: Vec<u8>, mut fonts: Dict) -> Result<ObjRef, EditError> {
+    if !fonts.is_empty() {
+        let all = page_list(doc);
+        check(&[page], all.len())?;
+        pdfcraft_fonts::shaped_text::store_streams(doc, &mut fonts);
+        add_page_fonts(doc, &all[page], &fonts)?;
+    }
     stamp_sized(doc, page, tag, &mut pdfcraft_fonts::TextPlan::default(), |_| content, true)
 }
 
@@ -701,5 +710,5 @@ pub(crate) fn undrawable(c: char) -> EditError {
 
 /// The wording of the refusal for text with `c`, which the standard fonts can't draw.
 pub fn undrawable_message(c: char) -> String {
-    format!("the standard fonts can't draw \"{c}\" (U+{:04X}); only Western European characters can be added as text for now", u32::from(c))
+    format!("the standard fonts can't draw \"{c}\" (U+{:04X}), and no other font here has that letter; write it in other letters", u32::from(c))
 }

@@ -603,14 +603,13 @@ pub fn use_form_date_language(code: &str) {
     }
 }
 
-/// The characters of `text` that Fill & Sign can't write into a PDF yet, each once. Its text is
-/// drawn in Helvetica with WinAnsi encoding (Western European letters), so anything else (`ř`,
-/// Japanese, Chinese) would become `?` in the file.
+/// The characters of `text` that Fill & Sign can't write into a PDF, each once: those that neither
+/// Helvetica nor the bundled faces of the other scripts have, which would become `?` in the file.
 pub fn unwritable(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         let mut buf = [0u8; 4];
-        if c != '?' && pdfcraft_fonts::win_ansi(c.encode_utf8(&mut buf)) == b"?" && !out.contains(c) {
+        if pdfcraft_fonts::shaped_text::first_undrawable_with_latin(c.encode_utf8(&mut buf)).is_some() && !out.contains(c) {
             out.push(c);
         }
     }
@@ -771,9 +770,7 @@ impl Session {
         let text = self.today_text(fmt, lang)?;
         match unwritable(&text) {
             bad if bad.is_empty() => Ok(text),
-            bad => Err(format!(
-                "\"{text}\" can't be written into the PDF yet: Fill & Sign text is Western European only ({bad}); pick a numeric format such as dd.mm.yyyy"
-            )),
+            bad => Err(format!("\"{text}\" can't be written into the PDF: no font here has {bad}; pick a numeric format such as dd.mm.yyyy")),
         }
     }
 }
@@ -947,7 +944,12 @@ mod tests {
         let mut s = Session::new().with_clock(|| 1_700_000_000);
         for code in ["hi", "ko"] {
             s.set_date_language(Some(code)).unwrap();
-            assert!(s.today_text_for_pdf(Some("d mmmm yyyy"), None).unwrap_err().contains("dd.mm.yyyy"), "{code}");
+            let text = s.today_text_for_pdf(Some("d mmmm yyyy"), None);
+            if code == "ko" && pdfcraft_fonts::document_korean_font().is_some() {
+                assert_eq!(text.as_deref(), Ok("14 11월 2023"));
+            } else {
+                assert!(text.unwrap_err().contains("dd.mm.yyyy"), "{code}");
+            }
         }
     }
 
@@ -996,10 +998,9 @@ mod tests {
         assert_eq!(s.today_text(None, None).as_deref(), Ok("noiembrie 2023"));
         s.set_date_format("ddd, d mmm").unwrap();
         assert_eq!(s.today_text(None, None).as_deref(), Ok("mar., 14 nov."));
-        // `14 noiembrie 2023` is WinAnsi; the weekday `marți` (ț, comma below) is not, so Fill & Sign refuses that format.
+        // The weekday `marți` (ț, comma below) is not in Helvetica: the bundled Inter face draws it.
         assert_eq!(s.today_text_for_pdf(Some("d mmmm yyyy"), Some("ro")).as_deref(), Ok("14 noiembrie 2023"));
-        let e = s.today_text_for_pdf(Some("dddd d mmmm yyyy"), Some("ro")).unwrap_err();
-        assert!(e.contains("can't be written into the PDF yet"), "{e}");
+        assert!(s.today_text_for_pdf(Some("dddd d mmmm yyyy"), Some("ro")).is_ok_and(|t| t.starts_with("marți")));
     }
 
     #[test]
@@ -1013,27 +1014,28 @@ mod tests {
         assert_eq!(s.today_text(None, None).as_deref(), Ok("Tháng 11 2023"));
         s.set_date_format("ddd, d mmm").unwrap();
         assert_eq!(s.today_text(None, None).as_deref(), Ok("T3, 14 Thg 11"));
-        // Encoding follows the spelled text: `14 tháng 11 2023` is WinAnsi-representable;
-        // a weekday name such as `Thứ Ba` is not, so Fill & Sign refuses that format.
+        // `14 tháng 11 2023` is in Helvetica; a weekday name such as `Thứ Ba` is drawn from the bundled Inter face.
         assert_eq!(s.today_text_for_pdf(Some("d mmmm yyyy"), Some("vi")).as_deref(), Ok("14 tháng 11 2023"));
-        let e = s.today_text_for_pdf(Some("dddd d mmmm yyyy"), Some("vi")).unwrap_err();
-        assert!(e.contains("can't be written into the PDF yet") && e.contains("dd.mm.yyyy"), "{e}");
+        assert!(s.today_text_for_pdf(Some("dddd d mmmm yyyy"), Some("vi")).is_ok_and(|t| t.starts_with("Thứ")));
         assert!(s.today_text_for_pdf(Some("dd.mm.yyyy"), Some("vi")).is_ok());
     }
 
     #[test]
     fn dates_the_pdf_cannot_hold_are_refused_not_damaged() {
-        assert_eq!(unwritable("8. října 2026"), "ř");
-        assert_eq!(unwritable("2026年10月8日"), "年月日");
+        assert_eq!(unwritable("8. října 2026"), "", "the bundled Inter face has ř");
+        let japanese = pdfcraft_fonts::document_japanese_font().is_some();
+        assert_eq!(unwritable("2026年10月8日"), if japanese { "" } else { "年月日" });
+        assert_eq!(unwritable("ᚠ 2026 ᚢᚠ"), "ᚠᚢ", "each once");
         assert_eq!(unwritable("sábado, 7 de março – 2026?"), "", "Western European, dashes and ? are fine");
         assert_eq!(unwritable("lørdag 7. mars, søn. 8. mai (æøå ÆØÅ)"), "", "Norwegian letters are Western European");
         let mut s = Session::new().with_clock(|| 1_700_000_000);
         s.set_date_format("d. mmmm yyyy").unwrap();
         assert_eq!(s.today_text_for_pdf(None, Some("es")).as_deref(), Ok("14. noviembre 2023"));
         assert_eq!(s.today_text_for_pdf(None, Some("cs")).as_deref(), Ok("14. listopadu 2023"), "no letter outside WinAnsi");
-        let e = s.today_text_for_pdf(Some("dddd"), Some("ja")).unwrap_err();
-        assert!(e.contains("火曜日") && e.contains("can't be written into the PDF yet"), "{e}");
+        assert_eq!(s.today_text_for_pdf(Some("dddd"), Some("ja")).is_ok(), japanese);
+        let e = s.today_text_for_pdf(Some("dddd"), Some("hi")).unwrap_err();
+        assert!(e.contains("मंगलवार") && e.contains("can't be written into the PDF"), "{e}");
         assert!(s.today_text_for_pdf(Some("dd.mm.yyyy"), Some("ja")).is_ok(), "numbers are fine in any language");
-        assert!(s.today_text_for_pdf(Some("yyyy\\年mm\\月"), Some("ja")).unwrap_err().contains("年月"));
+        assert!(s.today_text_for_pdf(Some("yyyy\\ᚠmm\\ᚢ"), Some("ja")).unwrap_err().contains("ᚠᚢ"));
     }
 }

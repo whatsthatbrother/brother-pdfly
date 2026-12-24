@@ -2,6 +2,9 @@
 
 use std::borrow::Cow;
 
+use pdfcraft_cos::Dict;
+use pdfcraft_fonts::shaped_text::{self, needs_fallback};
+
 use super::{Mark, RedactError};
 
 /// Shared by every selected page, including fills, text and PDF operators.
@@ -42,7 +45,9 @@ fn repeat_line(text: &str, across: f64, down: f64, remaining: usize) -> Result<(
     Ok((line, down))
 }
 
-pub(super) fn content(marks: &[&Mark], remaining: &mut usize) -> Result<Vec<u8>, RedactError> {
+/// The boxes and overlay text of `marks`, all of one page. What the standard fonts lack in the text is
+/// drawn from the bundled faces: their fonts go into `fonts`, under names the page's own (`taken`) don't use.
+pub(super) fn content(marks: &[&Mark], remaining: &mut usize, taken: &Dict, fonts: &mut Dict) -> Result<Vec<u8>, RedactError> {
     let n = |v: f64| {
         let s = format!("{:.3}", v);
         s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -78,7 +83,8 @@ pub(super) fn content(marks: &[&Mark], remaining: &mut usize) -> Result<Vec<u8>,
             pdfcraft_annot::OverlayFont::Times => ("PCTimes", pdfcraft_fonts::Std14::TimesRoman),
             pdfcraft_annot::OverlayFont::Courier => ("PCCour", pdfcraft_fonts::Std14::Courier),
         };
-        let width = move |s: &str, size: f64| face.text_width(s, size);
+        let width = move |s: &str, size: f64| shaped_text::fallback_width(s, size, true, true, |s, size| face.text_width(s, size));
+        let shaped = m.overlay.chars().any(needs_fallback);
         let [cr, cg, cb] = look.color.map(|v| v.clamp(0.0, 1.0));
         for r in &m.rects {
             let (w, h) = (r[2] - r[0], r[3] - r[1]);
@@ -88,6 +94,10 @@ pub(super) fn content(marks: &[&Mark], remaining: &mut usize) -> Result<Vec<u8>,
                 size *= (w - 2.0).max(0.0) / tw;
             }
             if size < 2.0 {
+                continue;
+            }
+            if shaped {
+                shaped_rows(&mut c, m, r, size, (res, face), taken, fonts)?;
                 continue;
             }
             let (line, count) = if look.repeat {
@@ -126,4 +136,53 @@ pub(super) fn content(marks: &[&Mark], remaining: &mut usize) -> Result<Vec<u8>,
         }
     }
     Ok(c.bytes)
+}
+
+/// The overlay text of `m` in the box `r` at `size`, as [`content`] places it, with letters from the
+/// bundled faces.
+fn shaped_rows(
+    c: &mut Output<'_>,
+    m: &Mark,
+    r: &[f64; 4],
+    size: f64,
+    (res, face): (&str, pdfcraft_fonts::Std14),
+    taken: &Dict,
+    fonts: &mut Dict,
+) -> Result<(), RedactError> {
+    let refused = |_| RedactError::Undrawable(format!("the bundled fonts can't draw the overlay text \"{}\"", m.overlay));
+    let n = |v: f64| format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string();
+    let standard = |s: &str| face.text_width(s, size);
+    let (pieces, shaped) = shaped_text::line_fonts(&m.overlay, taken, fonts, "PCRd").map_err(refused)?;
+    let unit = shaped_text::pieces_width(&pieces, size, 0.0, |s, size| face.text_width(s, size));
+    let gap = standard(" ");
+    let (w, h) = (r[2] - r[0], r[3] - r[1]);
+    let (across, down) =
+        if m.look.repeat { (((w - 2.0) / (unit + gap).max(0.01)).floor().max(1.0), (h / (size * 1.2)).floor().max(1.0)) } else { (1.0, 1.0) };
+    // Each letter shown takes some tens of bytes: a count that can't fit is refused before it is written.
+    if !across.is_finite() || !down.is_finite() || across * down * m.overlay.chars().count() as f64 > *c.remaining as f64 / 16.0 {
+        return Err(RedactError::OverlayLimit);
+    }
+    let lw = across * unit + (across - 1.0) * gap;
+    let x = match m.look.align {
+        0 => r[0] + 1.0,
+        2 => r[2] - 1.0 - lw,
+        _ => r[0] + (w - lw) / 2.0,
+    };
+    let mut y = r[1] + (h + down * size * 1.2) / 2.0 - size * 0.95;
+    if !lw.is_finite() || !x.is_finite() || !y.is_finite() {
+        return Err(RedactError::OverlayLimit);
+    }
+    let [cr, cg, cb] = m.look.color.map(|v| v.clamp(0.0, 1.0));
+    c.push(format!("q {} {} {} {} re W n BT {} {} {} rg /{res} {} Tf ", n(r[0]), n(r[1]), n(w), n(h), n(cr), n(cg), n(cb), n(size)))?;
+    let mut current = None;
+    for _ in 0..down as usize {
+        for i in 0..across as usize {
+            let mut row = Vec::new();
+            let at = x + i as f64 * (unit + gap);
+            shaped.show_line(&mut row, &pieces, at, y, size, res, pdfcraft_fonts::win_ansi, standard, &mut current);
+            c.push(&row)?;
+        }
+        y -= size * 1.2;
+    }
+    c.push(b"ET Q\n")
 }

@@ -207,6 +207,19 @@ update the numbers.
   whatever the weight and slant of the missing font); numeric XFA fields showing raw values instead of their number
   picture (#5820: optional decimals, leading zeros, words and undefined locales stay raw, and so does data drawn as
   text in a read-only field).
+- **Round 2, day 9 (2026-12-24), each with a test:** Chinese, Japanese, Korean, Arabic and Hebrew drawn as `?` or
+  refused in added page text, text boxes, Fill & Sign, form fields, stamps, captions, headers, footers, watermarks and XFA forms (#4713:
+  `crates/fonts/src/shaped_text.rs` draws them from the craft-fonts faces release builds carry, Arabic and Hebrew joined
+  and right to left; a build without them still says so); the same letters in a visible signature's labels and details
+  and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
+  upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
+  more characters side by side, or one of eight).
+- **Limits of day 9:** a line's direction comes from its own first letter, and the text keeps its alignment (left unless
+  the field or box says otherwise); Hindi, Telugu, Georgian and other scripts still come out as `?`, with a warning; Han
+  without kana takes the Japanese face when it has all of it, else the Chinese one (LXGW WenKai Lite, a brush-like
+  face, the only Chinese one small enough to ship); bold and serif text gets the same regular faces; a PDF made from a
+  plain text file, and the comment summary, still refuse or escape these letters; an XFA paragraph of Han without
+  spaces may be broken a character early or late.
 - **Round 2, day 8 (2026-12-23), left over from days 1 to 5, each with a test:** table cells drawn as text objects of
   their own a little apart selected and edited as one line (#7086: `crates/edit/src/text/cells.rs`, by cells that line up
   in the rows next to them; a row drawn by one operator with wide jumps is still one line, gap 3); the wheel over a field
@@ -264,7 +277,7 @@ update the numbers.
 - **Read on day 2 and left:** an object header glued to `endobj` in a file whose table needs repair is lost
   (reproduced, #7082) and Type 1 data declared as CFF is drawn wrong (#6990), both in the shared libraries; a justified paragraph loses its alignment on the next edit (#2515, gap 3);
   signature labels and redaction overlay text still draw only WinAnsi; Chinese,
-  Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?`;
+  Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?` (both done on day 9);
   about 25 printing, startup and display reports name no file or cause to test.
 - **Read on day 1 and left:** #7385 and #6401 are in the shared libraries.
 - **Fix verified (2026-10-14):** raw-deflate fallback returns a decoding-limit error instead of

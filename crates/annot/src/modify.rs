@@ -361,7 +361,7 @@ fn fitted_box(doc: &Document, r: ObjRef, text: &str, grow_only: bool) -> Option<
     let nums = |key: &[u8]| -> Option<Vec<f64>> { d.get(key)?.as_array()?.iter().map(|o| o.as_f64()).collect() };
     // Measured in the face and size the text is drawn in (`/DA`, or `/DS` where it sets one).
     let TextStyle { face, size, .. } = text_style::text_style(&d, text_style::dr_face(doc, &d));
-    let measure = |s: &str, size: f64| appearance::text_width_in(face, s, size);
+    let measure = appearance::measure_parts_of(face, text);
     let pad = 2.0 + border_width_of(&d);
     let rect = nums(b"Rect").filter(|v| v.len() == 4 && v.iter().all(|x| x.is_finite()))?;
     let rect = [rect[0], rect[1], rect[2], rect[3]];
@@ -847,8 +847,8 @@ pub(crate) fn circle_text_style(doc: &Document, d: &Dict, shape: BorderShape) ->
 /// appearance lays the text out `wrap` wide.
 fn text_extent(d: &Dict, wrap: f64, TextStyle { face, size, .. }: TextStyle) -> [f64; 2] {
     let text = d.get(b"Contents").and_then(|o| o.as_string()).map(PdfString::to_text).unwrap_or_default();
-    let measure = |s: &str, size| appearance::text_width_in(face, s, size);
-    let lines = pdfcraft_fonts::wrap_with(&text, size, wrap.max(1.0), measure);
+    let measure = appearance::measure_parts_of(face, &text);
+    let lines = pdfcraft_fonts::wrap_with(&text, size, wrap.max(1.0), &measure);
     let widest = lines.iter().map(|line| measure(line, size)).fold(0.0, f64::max);
     [widest, appearance::text_lines_height(&lines, size)]
 }

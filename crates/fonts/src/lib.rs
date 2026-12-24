@@ -19,9 +19,10 @@ pub mod shaped_text;
 mod shaping;
 pub mod source_shaping;
 pub use craft::{
-    CRAFT_FONTS, EmbeddedFace, SHIPPORI_MINCHO, document_arabic_font, document_devanagari_font, document_hebrew_font, document_japanese_font,
-    document_japanese_font_for_style, document_japanese_fonts_for_style, document_latin_fonts, document_thai_font, ui_arabic_fonts, ui_chinese_fonts,
-    ui_cjk_fonts, ui_devanagari_fonts, ui_hebrew_fonts, ui_japanese_fonts, ui_telugu_fonts, ui_thai_fonts,
+    CRAFT_FONTS, EmbeddedFace, SHIPPORI_MINCHO, document_arabic_font, document_chinese_font, document_devanagari_font, document_hebrew_font,
+    document_japanese_font, document_japanese_font_for_style, document_japanese_fonts_for_style, document_korean_font, document_latin_fonts,
+    document_thai_font, ui_arabic_fonts, ui_chinese_fonts, ui_cjk_fonts, ui_devanagari_fonts, ui_hebrew_fonts, ui_japanese_fonts, ui_telugu_fonts,
+    ui_thai_fonts,
 };
 pub use craft_pdf::fonts::{
     Std14, Std14Match, UnicodeCMap, encodings, first_non_win_ansi, fits_win_ansi, win_ansi, win_ansi_byte, win_ansi_char, win_ansi_encodable,
@@ -32,8 +33,8 @@ pub use script::{
     script_missing, script_outline,
 };
 pub use shaping::{
-    ShapedCluster, ShapedScript, arabic_glyph, arabic_has, face_glyph, hebrew_has, latin_has, shape_arabic, shape_hebrew, shape_latin, shape_thai,
-    shaped_glyph, thai_has,
+    ShapedCluster, ShapedScript, arabic_glyph, arabic_has, face_glyph, hebrew_has, latin_has, shape, shape_arabic, shape_hebrew, shape_latin,
+    shape_thai, shaped_glyph, thai_has,
 };
 
 /// Advance of `s` in Helvetica at `size` points, using the exact standard-14 metrics.
@@ -118,6 +119,28 @@ pub fn wrap_with(text: &str, size: f64, width: f64, measure: impl Fn(&str, f64) 
                 fresh = false;
                 continue;
             }
+            // Chinese and Japanese go on where the line is, whatever spaces they have.
+            let units = if word.chars().any(breaks_around) { han_units(word) } else { Vec::new() };
+            let units =
+                units.into_iter().flat_map(|u| if u.len() > 4 && measure(u, size) > width { u.split_inclusive(|_| true).collect() } else { vec![u] });
+            let units: Vec<&str> = units.collect();
+            if !units.is_empty() {
+                for (i, unit) in units.into_iter().enumerate() {
+                    let gap = if i == 0 && !fresh { space } else { 0.0 };
+                    let unit_width = measure(unit, size);
+                    if !line.trim().is_empty() && line_width + gap + unit_width > width {
+                        lines.push(std::mem::take(&mut line));
+                        line_width = 0.0;
+                    } else if gap > 0.0 {
+                        line.push(' ');
+                        line_width += gap;
+                    }
+                    line.push_str(unit);
+                    line_width += unit_width;
+                }
+                fresh = false;
+                continue;
+            }
             // Indentation alone is not a line: drop it before an over-long word.
             if line.trim().is_empty() {
                 line.clear();
@@ -151,6 +174,35 @@ pub fn wrap_with(text: &str, size: f64, width: f64, measure: impl Fn(&str, f64) 
     lines
 }
 
+/// Characters a line may break on either side of: Han, kana and their punctuation. Korean breaks at its
+/// spaces.
+fn breaks_around(c: char) -> bool {
+    is_wide(c) && !matches!(c, '\u{1100}'..='\u{115f}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7a3}')
+}
+
+/// `word` split where a line may break: around each Han character or kana, but not before a closing mark,
+/// a small kana or a sound mark, nor after an opening one. Letters of other scripts stay together.
+fn han_units(word: &str) -> Vec<&str> {
+    let holds_on = |c: char| {
+        "、。，．！？：；）」』】》〉〕］｝”’…‥ー々〻ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ゛゜,.!?:;)]}%".contains(c)
+            || shaped_text::joins_previous(c)
+    };
+    let opens = |c: char| "（「『【《〈〔［｛“‘([{".contains(c);
+    let mut units = Vec::new();
+    let mut start = 0;
+    let mut before: Option<char> = None;
+    for (i, c) in word.char_indices() {
+        let may = before.is_some_and(|b| (breaks_around(b) || breaks_around(c)) && !holds_on(c) && !opens(b));
+        if may {
+            units.extend(word.get(start..i));
+            start = i;
+        }
+        before = Some(c);
+    }
+    units.extend(word.get(start..).filter(|u| !u.is_empty()));
+    units
+}
+
 /// The first character of `s` the standard fonts (Helvetica and the rest of the standard 14, in
 /// WinAnsiEncoding) can't draw, so that a generated appearance would show it as `?`. Line breaks
 /// don't count: appearances lay lines out themselves. Brother Pdfly refuses such text with
@@ -164,7 +216,7 @@ pub fn first_undrawable(s: &str) -> Option<char> {
 /// path that writes text in the standard fonts, so agents and users can act on it the same way.
 pub fn undrawable_message(what: &str, c: char) -> String {
     format!(
-        "the standard fonts can't draw \"{}\" (U+{:04X}) in {what}; only Western European characters can be written there for now",
+        "the standard fonts can't draw \"{}\" (U+{:04X}) in {what}, and no other font here has that letter; write it in other letters",
         c.escape_debug(),
         u32::from(c)
     )
@@ -260,7 +312,10 @@ mod tests {
         assert_eq!(first_undrawable("a\u{7}b"), Some('\u{7}'));
         assert_eq!(first_undrawable("𠀋"), Some('𠀋'));
         let m = undrawable_message("the comment", '签');
-        assert_eq!(m, "the standard fonts can't draw \"签\" (U+7B7E) in the comment; only Western European characters can be written there for now");
+        assert_eq!(
+            m,
+            "the standard fonts can't draw \"签\" (U+7B7E) in the comment, and no other font here has that letter; write it in other letters"
+        );
         assert!(undrawable_message("the reason", '\u{7}').contains("\"\\u{7}\" (U+0007)"));
         assert!(undrawable_message("x", '𠀋').contains("(U+2000B)"));
     }

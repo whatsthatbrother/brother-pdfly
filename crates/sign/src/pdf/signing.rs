@@ -1,3 +1,5 @@
+use pdfcraft_fonts::shaped_text::first_undrawable_with_latin;
+
 use super::listing::{DigestCache, mk_rotation, nums, sig_fields, text, walk_sig_fields};
 use super::{Certificate, Dict, DigestAlg, DigitalId, Document, HashSet, ObjRef, Object, PdfString, SaveOptions, SignError, SignedData, Stream};
 
@@ -62,7 +64,7 @@ impl AppearanceLabels {
     /// can't draw, and that character. Signing refuses such a label when it is shown, so an
     /// interface checks its translated labels here and falls back to [`Default`] if one fails.
     pub fn first_undrawable(&self) -> Option<(&'static str, char)> {
-        self.fields().into_iter().find_map(|(field, text)| pdfcraft_fonts::first_undrawable(text).map(|c| (field, c)))
+        self.fields().into_iter().find_map(|(field, text)| first_undrawable_with_latin(text).map(|c| (field, c)))
     }
 }
 
@@ -620,12 +622,13 @@ struct SharedParts {
 
 /// The visible signature: the signer's name large on the left, or the graphic in its place, and
 /// the details on the right (Acrobat's standard layout), in Helvetica, or in the bundled Inter
-/// font when a detail needs characters beyond Western European. A graphic with no details beside
+/// font when a detail needs characters beyond Western European; what Inter lacks too, and what a label
+/// needs, comes from the bundled face of its script. A graphic with no details beside
 /// it fills the box. An error, before anything is drawn, when a detail it writes (the signer's
-/// name, the certificate's subject, the reason or the location) has a character neither font can
+/// name, the certificate's subject, the reason or the location) has a character none of them can
 /// draw: signing invisibly, or leaving that part out, still works. A graphic doesn't change this:
 /// the name it replaces on the left is still among the details. A label that is drawn
-/// ([`AppearanceLabels`], the caller's words) must be drawable in Helvetica, and is refused otherwise.
+/// ([`AppearanceLabels`], the caller's words) must be drawable too, and is refused otherwise.
 ///
 /// `turn` is the widget's `/MK /R` (0, 90, 180 or 270; anything else counts as 0): the layout is
 /// drawn upright in the box as turned by it, and a `/Matrix` maps that box onto `rect`.
@@ -638,6 +641,7 @@ fn appearance(
     opts: &SignOptions,
     shared: &mut SharedParts,
 ) -> Result<Stream, SignError> {
+    use pdfcraft_fonts::shaped_text::Han;
     use pdfcraft_fonts::{first_undrawable, helvetica_width, inter_width, literal, undrawable_message, win_ansi, wrap, wrap_with};
     let turn = if matches!(turn, 90 | 180 | 270) { turn } else { 0 };
     let (rw, rh) = ((rect[2] - rect[0]).max(0.0), (rect[3] - rect[1]).max(0.0));
@@ -646,6 +650,8 @@ fn appearance(
     let a = &opts.appearance;
     let dn = cert.subject.display();
     let mut needs_unicode = false;
+    // Something Inter lacks too: letter by letter, from the bundled face of its script.
+    let mut needs_scripts = false;
     if w > 1.0 && h > 1.0 {
         let shown = [
             (a.name, "the signer's name", Some(name)),
@@ -658,31 +664,34 @@ fn appearance(
                 && let Some(s) = text
                 && first_undrawable(s).is_some()
             {
-                for c in s.chars() {
-                    if matches!(c, '\n' | '\r') {
-                        continue;
-                    }
-                    if !pdfcraft_fonts::embedding::covers(pdfcraft_fonts::INTER_REGULAR, &c.to_string()) {
-                        return Err(SignError::Unsupported(format!(
-                            "{}; sign without a visible appearance, or leave {what} out of it",
-                            undrawable_message(&format!("{what} of the visible signature"), c)
-                        )));
-                    }
+                let one_line: String = s.chars().filter(|c| !matches!(c, '\n' | '\r')).collect();
+                if pdfcraft_fonts::embedding::covers(pdfcraft_fonts::INTER_REGULAR, &one_line) {
+                    needs_unicode = true;
+                    continue;
                 }
-                needs_unicode = true;
+                needs_scripts = true;
+                if let Some(c) = first_undrawable_with_latin(s) {
+                    return Err(SignError::Unsupported(format!(
+                        "{}; sign without a visible appearance, or leave {what} out of it",
+                        undrawable_message(&format!("{what} of the visible signature"), c)
+                    )));
+                }
             }
         }
         // The labels are the caller's words (a translation), checked as the details are: only
         // those that are drawn, as each is drawn only beside its detail.
         let has = |v: Option<&str>| v.is_some_and(|v| !v.is_empty());
         let drawn = [a.name, a.distinguished_name, a.reason && has(opts.reason.as_deref()), a.location && has(opts.location.as_deref()), a.date];
-        let mut labels = opts.appearance_labels.fields().into_iter().zip(drawn).filter(|&(_, on)| a.labels && on);
-        if let Some((field, c)) = labels.find_map(|((field, text), _)| first_undrawable(text).map(|c| (field, c))) {
-            return Err(SignError::Unsupported(format!(
-                "{}; pass that label in Western European characters, or leave the labels out of the visible signature",
-                undrawable_message(&format!("the {field} label of the visible signature"), c)
-            )));
+        for ((field, text), _) in opts.appearance_labels.fields().into_iter().zip(drawn).filter(|&(_, on)| a.labels && on) {
+            if let Some(c) = first_undrawable_with_latin(text) {
+                return Err(SignError::Unsupported(format!(
+                    "{}; pass that label in other characters, or leave the labels out of the visible signature",
+                    undrawable_message(&format!("the {field} label of the visible signature"), c)
+                )));
+            }
+            needs_scripts |= first_undrawable(text).is_some();
         }
+        needs_unicode &= !needs_scripts;
     }
     let mut lines: Vec<String> = Vec::new();
     let label = |l: &str, v: &str| if a.labels { format!("{l}{v}") } else { v.to_string() };
@@ -736,11 +745,23 @@ fn appearance(
         fonts.set(b"Helv".to_vec(), Object::Dict(font));
         ("Helv".to_string(), None)
     };
-    let measure = |s: &str, sz: f64| -> f64 { if needs_unicode { inter_width(s, sz) } else { helvetica_width(s, sz) } };
-    let wrap_text =
-        |s: &str, sz: f64, max_w: f64| -> Vec<String> { if needs_unicode { wrap_with(s, sz, max_w, inter_width) } else { wrap(s, sz, max_w) } };
+    let han = Han::of(&[name, lines.concat().as_str()].concat());
+    let measure = |s: &str, sz: f64| -> f64 {
+        if needs_unicode {
+            inter_width(s, sz)
+        } else if needs_scripts {
+            han.width(s, sz, true, helvetica_width)
+        } else {
+            helvetica_width(s, sz)
+        }
+    };
+    let wrap_text = |s: &str, sz: f64, max_w: f64| -> Vec<String> {
+        if needs_unicode || needs_scripts { wrap_with(s, sz, max_w, measure) } else { wrap(s, sz, max_w) }
+    };
     let encode_line =
         |l: &str| -> Vec<u8> { if let Some(m) = &metrics { literal(&m.encode(l).unwrap_or_else(|| win_ansi(l))) } else { literal(&win_ansi(l)) } };
+    // The lines to draw: size, start, baseline and words.
+    let mut placed: Vec<(f64, f64, f64, String)> = Vec::new();
     if w > 1.0 && h > 1.0 {
         let pad = (h * 0.06).clamp(1.0, 6.0);
         let (left_w, right_x) = match (&opts.graphic, a.name) {
@@ -765,9 +786,7 @@ fn appearance(
             let total = words.len() as f64 * size * 1.1;
             let mut y = (h + total) / 2.0 - size * 0.85;
             for l in &words {
-                out.extend(format!("/{font_tag} {} Tf 1 0 0 1 {} {} Tm ", fmt(size), fmt(pad), fmt(y)).bytes());
-                out.extend(encode_line(l));
-                out.extend_from_slice(b" Tj\n");
+                placed.push((size, pad, y, l.clone()));
                 y -= size * 1.1;
             }
         }
@@ -782,11 +801,11 @@ fn appearance(
         };
         let mut y = h - pad - size * 0.9;
         for l in &wrapped {
-            out.extend(format!("/{font_tag} {} Tf 1 0 0 1 {} {} Tm ", fmt(size), fmt(right_x), fmt(y)).bytes());
-            out.extend(encode_line(l));
-            out.extend_from_slice(b" Tj\n");
+            placed.push((size, right_x, y, l.clone()));
             y -= size * 1.15;
         }
+        let script_fonts = if needs_scripts { Some((doc, &mut fonts)) } else { None };
+        draw_lines(&mut out, &placed, &font_tag, script_fonts, encode_line);
         out.extend_from_slice(b"ET\n");
     }
     let mut d = Dict::new();
@@ -812,6 +831,34 @@ fn appearance(
     }
     d.set(b"Resources".to_vec(), Object::Dict(res));
     Ok(Stream::flate(d, &out))
+}
+
+/// Draws the `placed` lines (size, start, baseline and words) in the font `tag`, written by `encode`; with the
+/// document and the signature's font resources, letters `tag` (Helvetica) lacks come from the bundled faces.
+fn draw_lines(
+    out: &mut Vec<u8>,
+    placed: &[(f64, f64, f64, String)],
+    tag: &str,
+    scripts: Option<(&mut Document, &mut Dict)>,
+    encode: impl Fn(&str) -> Vec<u8>,
+) {
+    use pdfcraft_fonts::shaped_text::{fallback_appearance_lines, store_streams};
+    use pdfcraft_fonts::{helvetica_width, win_ansi};
+    let Some((doc, fonts)) = scripts else {
+        for (size, x, y, words) in placed {
+            out.extend(format!("/{tag} {} Tf 1 0 0 1 {} {} Tm ", fmt(*size), fmt(*x), fmt(*y)).bytes());
+            out.extend(encode(words));
+            out.extend_from_slice(b" Tj\n");
+        }
+        return;
+    };
+    let words: Vec<String> = placed.iter().map(|(.., words)| words.clone()).collect();
+    let (pieces, shaped) = fallback_appearance_lines(&words, true, true, fonts);
+    store_streams(doc, fonts);
+    for ((size, x, y, _), pieces) in placed.iter().zip(&pieces) {
+        out.extend(format!("/{tag} {} Tf ", fmt(*size)).bytes());
+        shaped.show_line(out, pieces, *x, *y, *size, tag, win_ansi, |s| helvetica_width(s, *size), &mut None);
+    }
 }
 
 pub(crate) fn fmt(v: f64) -> String {

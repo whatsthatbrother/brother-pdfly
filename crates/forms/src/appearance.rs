@@ -140,14 +140,21 @@ impl TextBox {
         // The font the appearance would choose for this text, and whether the bundled Inter face
         // draws what neither it nor Helvetica holds (as `field_appearance_fit` chooses).
         let holds = |enc: &FontText, s: &str, skip_latin: bool| {
-            if skip_latin { enc.can_encode(&s.chars().filter(|c| !shaped_text::latin_fallback(*c)).collect::<String>()) } else { enc.can_encode(s) }
+            if skip_latin { enc.can_encode(&s.chars().filter(|c| !shaped_text::bundled_fallback(*c)).collect::<String>()) } else { enc.can_encode(s) }
         };
         let can_show = |enc: &FontText, skip_latin: bool| {
             if self.multiline { shown.split(['\n', '\r']).all(|l| holds(enc, l, skip_latin)) } else { holds(enc, &shown, skip_latin) }
         };
         let latin = !self.font.as_ref().is_some_and(|enc| can_show(enc, false));
         let font = self.font.as_ref().filter(|enc| can_show(enc, latin)).unwrap_or(&FontText::WinAnsi);
-        let width_of = |t: &str, size: f64| shaped_text::fallback_width(t, size, false, latin, |s, size| font.width(s, size));
+        let han = shaped_text::Han::of(&shown);
+        let width_of = |t: &str, size: f64| {
+            if latin {
+                han.width(t, size, false, |s, size| font.width(s, size))
+            } else {
+                shaped_text::fallback_width(t, size, false, false, |s, size| font.width(s, size))
+            }
+        };
         // The smallest an automatic size goes ([`auto_text_size_by`]).
         let size = self.size.unwrap_or(4.0);
         if self.multiline {
@@ -790,7 +797,7 @@ fn draws(doc: &Document, f: &Field, wd: &Dict, text: &str) -> bool {
     if let Some(enc) = dr.as_ref().filter(|enc| enc.can_encode(text)) {
         return enc.first_unencodable(text).is_none();
     }
-    let rest: String = text.chars().filter(|c| !shaped_text::latin_fallback(*c)).collect();
+    let rest: String = text.chars().filter(|c| !shaped_text::bundled_fallback(*c)).collect();
     let enc = dr.filter(|enc| enc.can_encode(&rest)).unwrap_or(FontText::WinAnsi);
     enc.first_unencodable(&rest).is_none()
 }
@@ -844,7 +851,7 @@ fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String]
     // Whether `enc` holds what is shown; with `skip_latin`, leaving out what the bundled face draws.
     let can_show = |enc: &FontText, text: &str, skip_latin: bool| {
         let holds = |s: &str| {
-            if skip_latin { enc.can_encode(&s.chars().filter(|c| !shaped_text::latin_fallback(*c)).collect::<String>()) } else { enc.can_encode(s) }
+            if skip_latin { enc.can_encode(&s.chars().filter(|c| !shaped_text::bundled_fallback(*c)).collect::<String>()) } else { enc.can_encode(s) }
         };
         if f.kind == FieldKind::List {
             f.options.iter().all(|(_, display)| holds(display))
@@ -872,8 +879,14 @@ fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String]
         Some((o, enc)) => (da.font.clone(), o, enc),
         None => ("Helv".to_string(), helvetica(), FontText::WinAnsi),
     };
+    let han = shaped_text::Han::of(&text);
     let width_of = |text: &str, size: f64| {
-        if thai || latin { shaped_text::fallback_width(text, size, thai, latin, |s, size| enc.width(s, size)) } else { enc.width(text, size) }
+        let standard = |s: &str, size: f64| enc.width(s, size);
+        match (latin, thai) {
+            (true, _) => han.width(text, size, thai, standard),
+            (false, true) => shaped_text::fallback_width(text, size, true, false, standard),
+            (false, false) => standard(text, size),
+        }
     };
     // How far a line's ink reaches below and above its baseline (em), where Thai stacks or
     // descenders reach past the form font's (Helvetica's) -0.207 and 0.718; `None` otherwise.

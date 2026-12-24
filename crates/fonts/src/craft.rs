@@ -119,6 +119,16 @@ pub fn document_japanese_font() -> Option<&'static EmbeddedFace> {
     document_face(CRAFT_FONTS, true, false)
 }
 
+/// The face for Chinese text written into PDFs: the first `Hans` face. `None` without craft-fonts.
+pub fn document_chinese_font() -> Option<&'static EmbeddedFace> {
+    CRAFT_FONTS.iter().find(|f| f.has_script("Hans"))
+}
+
+/// The face for Korean text written into PDFs: the first `Hang` face. `None` without craft-fonts.
+pub fn document_korean_font() -> Option<&'static EmbeddedFace> {
+    CRAFT_FONTS.iter().find(|f| f.has_script("Hang"))
+}
+
 /// A real Japanese document face matching serif/sans and weight where available.
 /// Sans text prefers BIZ UDPGothic Bold or Regular. Missing weights fall back to Regular;
 /// serif text keeps the document Mincho preference. No synthetic weight or slant is applied.

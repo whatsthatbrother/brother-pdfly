@@ -3193,31 +3193,31 @@ fn encrypted_documents_take_a_document_timestamp() {
     assert!(matches!(pdfcraft_sign::timestamp_document(&print_only, &tsa, "D:20261006120000Z"), Err(SignError::Pdf(_))));
 }
 
-/// A visible signature draws its details in Helvetica: a reason or location it can't draw is
+/// A visible signature draws its details in Helvetica or a bundled face: a reason or location none can draw is
 /// refused with the character and what to do instead, rather than drawn as `?`. An
 /// invisible signature stores the same reason as text and signs.
 #[test]
 fn visible_appearance_text_helvetica_cannot_draw_is_refused() {
     let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
     let shown = pdfcraft_sign::Appearance { reason: true, location: true, ..pdfcraft_sign::Appearance::default() };
-    let chinese = SignOptions { reason: Some("同意此文件".into()), appearance: shown.clone(), ..opts() };
-    let err = pdfcraft_sign::sign(&open(&fixture()), &id, &chinese).unwrap_err().to_string();
-    assert!(err.contains("\"同\" (U+540C)") && err.contains("the reason") && err.contains("sign without a visible appearance"), "{err}");
-    let located = SignOptions { location: Some("北京".into()), appearance: shown, ..opts() };
+    let runic = SignOptions { reason: Some("ᚠᚢᛒᛃ".into()), appearance: shown.clone(), ..opts() };
+    let err = pdfcraft_sign::sign(&open(&fixture()), &id, &runic).unwrap_err().to_string();
+    assert!(err.contains("\"ᚠ\" (U+16A0)") && err.contains("the reason") && err.contains("sign without a visible appearance"), "{err}");
+    let located = SignOptions { location: Some("ᛒᛃ".into()), appearance: shown, ..opts() };
     assert!(pdfcraft_sign::sign(&open(&fixture()), &id, &located).unwrap_err().to_string().contains("the location"));
     // Left out of the appearance, or signed invisibly: it signs, and the reason is kept as text.
-    let hidden = SignOptions { reason: Some("同意此文件".into()), ..opts() };
+    let hidden = SignOptions { reason: Some("ᚠᚢᛒᛃ".into()), ..opts() };
     assert!(!hidden.appearance.reason, "the default appearance doesn't show the reason");
     pdfcraft_sign::sign(&open(&fixture()), &id, &hidden).unwrap();
-    let invisible = SignOptions { rect: None, ..chinese };
+    let invisible = SignOptions { rect: None, ..runic };
     let signed = pdfcraft_sign::sign(&open(&fixture()), &id, &invisible).unwrap();
     let doc = open(&signed);
     let s = signatures(&doc, &signed, &TrustStore::default()).into_iter().find(|s| s.signed).unwrap();
-    assert_eq!(s.reason.as_deref(), Some("同意此文件"));
+    assert_eq!(s.reason.as_deref(), Some("ᚠᚢᛒᛃ"));
 }
 
 /// The labels are the caller's words (a translation), so they are checked as the details are: a
-/// label Helvetica can't draw is refused with the label and the character, never drawn as `?`.
+/// label no font here can draw is refused with the label and the character, never drawn as `?`.
 /// Only labels that are drawn count: one whose detail is hidden, or empty, or with the labels
 /// turned off or the signature invisible, signs. Labels it can draw are what the stamp says.
 #[test]
@@ -3225,21 +3225,21 @@ fn appearance_labels_helvetica_cannot_draw_are_refused() {
     use pdfcraft_sign::{Appearance, AppearanceLabels};
     let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
     assert_eq!(AppearanceLabels::default().first_undrawable(), None, "the English labels are drawable");
-    let chinese = AppearanceLabels { signed_by: "数字签名者".into(), reason: "原因：".into(), ..AppearanceLabels::default() };
-    assert_eq!(chinese.first_undrawable(), Some(("signed_by", '数')));
+    let runic = AppearanceLabels { signed_by: "ᚢᚠ".into(), reason: "ᛒᛃ:".into(), ..AppearanceLabels::default() };
+    assert_eq!(runic.first_undrawable(), Some(("signed_by", 'ᚢ')));
     let sign = |labels: AppearanceLabels, appearance: Appearance, o: SignOptions| {
         pdfcraft_sign::sign(&open(&fixture()), &id, &SignOptions { appearance_labels: labels, appearance, ..o })
     };
 
     // The name is shown with its label (the default appearance): refused, saying which and what.
-    let err = sign(chinese.clone(), Appearance::default(), opts()).unwrap_err();
+    let err = sign(runic.clone(), Appearance::default(), opts()).unwrap_err();
     let m = err.to_string();
     assert!(matches!(err, SignError::Unsupported(_)), "{err:?}");
-    assert!(m.contains("\"数\" (U+6570)") && m.contains("the signed_by label") && m.contains("leave the labels out"), "{m}");
-    let russian_date = AppearanceLabels { date: "Дата: ".into(), ..AppearanceLabels::default() };
-    let m = sign(russian_date.clone(), Appearance::default(), opts()).unwrap_err().to_string();
-    assert!(m.contains("the date label") && m.contains("U+0414"), "{m}");
-    let reason_only = AppearanceLabels { reason: "原因：".into(), ..AppearanceLabels::default() };
+    assert!(m.contains("\"ᚢ\" (U+16A2)") && m.contains("the signed_by label") && m.contains("leave the labels out"), "{m}");
+    let runic_date = AppearanceLabels { date: "ᛞ: ".into(), ..AppearanceLabels::default() };
+    let m = sign(runic_date.clone(), Appearance::default(), opts()).unwrap_err().to_string();
+    assert!(m.contains("the date label") && m.contains("U+16DE"), "{m}");
+    let reason_only = AppearanceLabels { reason: "ᛒᛃ:".into(), ..AppearanceLabels::default() };
     let shown = Appearance { reason: true, ..Appearance::default() };
     assert!(sign(reason_only.clone(), shown.clone(), opts()).unwrap_err().to_string().contains("the reason label"));
 
@@ -3247,9 +3247,9 @@ fn appearance_labels_helvetica_cannot_draw_are_refused() {
     sign(reason_only.clone(), Appearance::default(), opts()).unwrap();
     sign(reason_only.clone(), shown.clone(), SignOptions { reason: None, ..opts() }).unwrap();
     sign(reason_only, shown, SignOptions { reason: Some(String::new()), ..opts() }).unwrap();
-    sign(chinese.clone(), Appearance { labels: false, ..Appearance::default() }, opts()).unwrap();
-    sign(russian_date, Appearance { date: false, ..Appearance::default() }, opts()).unwrap();
-    sign(chinese, Appearance::default(), SignOptions { rect: None, ..opts() }).unwrap();
+    sign(runic.clone(), Appearance { labels: false, ..Appearance::default() }, opts()).unwrap();
+    sign(runic_date, Appearance { date: false, ..Appearance::default() }, opts()).unwrap();
+    sign(runic, Appearance::default(), SignOptions { rect: None, ..opts() }).unwrap();
 
     // Labels Helvetica can draw are stamped as given, in place of the English ones.
     let german = AppearanceLabels {
@@ -3300,9 +3300,8 @@ fn visible_appearance_draws_central_european_characters_with_embedded_font() {
     assert_eq!(s.reason.as_deref(), Some("Podpisano s potrdilom"));
 }
 
-/// A label Helvetica can't draw is refused even when a detail already needs the embedded font: the
-/// labels never choose the font, so a Japanese label beside a Latin Extended name is never written
-/// as the wrong glyphs.
+/// A label no font here can draw is refused even when a detail already needs the embedded font, so it is
+/// never written as the wrong glyphs beside a Latin Extended name.
 #[test]
 fn appearance_label_outside_helvetica_is_refused_beside_an_embedded_font_name() {
     use pdfcraft_sign::{Appearance, AppearanceLabels};
@@ -3310,11 +3309,29 @@ fn appearance_label_outside_helvetica_is_refused_beside_an_embedded_font_name() 
     let name = Name::build("Luka Petravić", "Oddelek", "Podjetje d.o.o.", "luka@example.com", "SI");
     let cert = Certificate::self_signed(&name, &id.key, Time::from_unix(1_700_000_000), 5, &[1]).unwrap();
     let luka_id = DigitalId { key: id.key, certificate: cert, chain: Vec::new(), friendly_name: None };
-    let japanese = AppearanceLabels { signed_by: "署名者".into(), ..AppearanceLabels::default() };
-    let o = SignOptions { rect: Some([150.0, 20.0, 280.0, 70.0]), appearance: Appearance::default(), appearance_labels: japanese, ..opts() };
+    let runic = AppearanceLabels { signed_by: "ᚢᚠ".into(), ..AppearanceLabels::default() };
+    let o = SignOptions { rect: Some([150.0, 20.0, 280.0, 70.0]), appearance: Appearance::default(), appearance_labels: runic, ..opts() };
     let err = pdfcraft_sign::sign(&open(&fixture()), &luka_id, &o).unwrap_err();
     assert!(matches!(err, SignError::Unsupported(_)), "{err:?}");
     assert!(err.to_string().contains("the signed_by label"), "{err}");
+}
+
+/// Labels in Greek or Cyrillic, and details in another script beside them, are drawn from the bundled
+/// faces: the stamp has their letters and no `?`.
+#[test]
+fn appearance_text_in_other_scripts_is_drawn_from_the_bundled_faces() {
+    use pdfcraft_sign::{Appearance, AppearanceLabels};
+    let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
+    let labels = AppearanceLabels { signed_by: "Подписано: ".into(), reason: "Λόγος: ".into(), ..AppearanceLabels::default() };
+    let han = pdfcraft_fonts::document_chinese_font().is_some();
+    let reason = if han { "同意此文件" } else { "Согласен" };
+    let appearance = Appearance { reason: true, ..Appearance::default() };
+    let o = SignOptions { appearance_labels: labels, appearance, reason: Some(reason.into()), ..opts() };
+    let signed = pdfcraft_sign::sign(&open(&fixture()), &id, &o).unwrap();
+    let (content, _) = appearance_of(&signed, "Signature1");
+    assert!(content.contains("/PCTh") && !content.contains('?'), "{content}");
+    let doc = open(&signed);
+    assert!(signatures(&doc, &signed, &TrustStore::default()).iter().any(|s| s.signed));
 }
 
 /// Every sentence this crate says about a signature is listed in `WORDINGS`, and every sentence on

@@ -17,7 +17,7 @@
 
 use pdfcraft_cos::{Dict, Object, PdfString, Stream};
 use pdfcraft_fonts::shaped_text;
-use pdfcraft_fonts::{first_undrawable, literal, win_ansi, wrap_with};
+use pdfcraft_fonts::{literal, win_ansi, wrap_with};
 
 /// The width of `text` at `size` as text boxes draw it: Helvetica, with what it lacks measured in
 /// the face that draws it.
@@ -30,9 +30,15 @@ pub fn text_width_in(face: pdfcraft_fonts::Std14, text: &str, size: f64) -> f64 
     shaped_text::fallback_width(text, size, true, true, |s, size| face.text_width(s, size))
 }
 
+/// The width of a part of `text`, a word or a line, as a text box holding all of it in `face` draws it.
+pub(crate) fn measure_parts_of(face: pdfcraft_fonts::Std14, text: &str) -> impl Fn(&str, f64) -> f64 + use<> {
+    let han = shaped_text::Han::of(text);
+    move |s, size| han.width(s, size, true, |s, size| face.text_width(s, size))
+}
+
 /// `text` wrapped `width` wide as [`text_width`] measures it; a Thai mark stays on its letter.
 pub fn wrap(text: &str, size: f64, width: f64) -> Vec<String> {
-    wrap_with(text, size, width, text_width)
+    wrap_with(text, size, width, measure_parts_of(pdfcraft_fonts::Std14::Helvetica, text))
 }
 
 /// How far a text box's `lines` reach, in em: above the first baseline (0.9 of the 1.2 em line)
@@ -566,28 +572,24 @@ pub(crate) fn inset(d: &Dict) -> Option<[f64; 4]> {
 }
 
 /// The first text [`build`] would draw in the standard fonts (Helvetica, WinAnsiEncoding) that
-/// they can't, which would come out as `?`: what it is (for the message) and the character. The
-/// text of a text box, callout or Fill & Sign text (whose Thai the Thai face draws, where this
-/// build has one, and whose other Latin, Greek and Cyrillic letters the bundled Inter face draws), a line's caption, a measurement's label, a
+/// nor the bundled faces can, which would come out as `?`: what it is (for the message) and the character. The
+/// text of a text box, callout or Fill & Sign text, a line's caption, a measurement's label, a
 /// dynamic stamp's "By …" line, and a redaction mark's overlay text (drawn when it is applied). `None` when all of
 /// it can be drawn.
 pub fn undrawable_text(d: &Dict) -> Option<(&'static str, char)> {
     let text = |key: &[u8]| d.get(key).and_then(Object::as_string).map(PdfString::to_text);
-    // The faces a drawn text can take letters from; a redaction's text has only the standard one.
-    let first = if d.name(b"Subtype") == Some(b"Redact") { first_undrawable } else { shaped_text::first_undrawable_with_latin };
     let (what, text) = match d.name(b"Subtype")? {
-        // A text box draws Thai too.
-        b"FreeText" => return Some(("the comment's text", shaped_text::first_undrawable_with_latin(&text(b"Contents")?)?)),
+        b"FreeText" => ("the comment's text", text(b"Contents")?),
         b"Line" if !d.contains(b"PCMeasureValue") => ("the line's caption", line_caption(d)?),
         b"Line" | b"PolyLine" | b"Polygon" => ("the measurement label", text(b"PCMeasureValue")?),
         b"Stamp" if matches!(d.get(b"PCStamp"), Some(Object::Bool(true))) || d.contains(b"PCPicture") => {
             ("the stamp's \"By\" line", text(b"PCByLine")?)
         }
-        // Drawn in Helvetica when the redaction is applied: refused when it is marked.
+        // Drawn when the redaction is applied: refused when it is marked.
         b"Redact" => ("the redaction's overlay text", text(b"OverlayText")?),
         _ => return None,
     };
-    Some((what, first(&text)?))
+    Some((what, shaped_text::first_undrawable_with_latin(&text)?))
 }
 
 /// `/Font` resources naming `/Helv`: standard Helvetica with WinAnsiEncoding.
@@ -1658,7 +1660,7 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
         rg(text_color)
     ));
     let mut out = c.into_bytes();
-    let lines = pdfcraft_fonts::wrap_with(&text, size, width, |s, size| text_width_in(face, s, size));
+    let lines = pdfcraft_fonts::wrap_with(&text, size, width, measure_parts_of(face, &text));
     let mut y = rect[3] - pad - size * reach(&lines)[0];
     if round {
         y -= ((rect[3] - rect[1] - 2.0 * pad - text_lines_height(&lines, size)) / 2.0).max(0.0);

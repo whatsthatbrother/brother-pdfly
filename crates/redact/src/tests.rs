@@ -6358,7 +6358,7 @@ fn overlay_extreme_counts_and_invalid_geometry_are_refused_without_large_allocat
         let mut mark = original.clone();
         mark.rects = vec![rect];
         let mut remaining = overlay::MAX_BYTES;
-        assert_eq!(overlay::content(&[&mark], &mut remaining), Err(RedactError::OverlayLimit));
+        assert_eq!(overlay::content(&[&mark], &mut remaining, &Dict::new(), &mut Dict::new()), Err(RedactError::OverlayLimit));
     }
 }
 
@@ -6368,16 +6368,16 @@ fn repeated_overlay_keeps_its_exact_appearance_and_counts_escaped_bytes() {
     let mut mark = marks(&doc).remove(0);
     let expected = b"q 0 0 0 rg\n0 0 20 10 re f\nQ\nq 0 0 20 10 re W n BT 1 0 0 rg /PCHelv 2 Tf 1 0 0 1 1.773 7.9 Tm (X X X X X X X X X) Tj 1 0 0 1 1.773 5.5 Tm (X X X X X X X X X) Tj 1 0 0 1 1.773 3.1 Tm (X X X X X X X X X) Tj 1 0 0 1 1.773 0.7 Tm (X X X X X X X X X) Tj ET Q\n";
     let mut remaining = expected.len();
-    assert_eq!(overlay::content(&[&mark], &mut remaining).unwrap(), expected);
+    assert_eq!(overlay::content(&[&mark], &mut remaining, &Dict::new(), &mut Dict::new()).unwrap(), expected);
     assert_eq!(remaining, 0);
     mark.overlay = "é(\\)".into();
     let mut remaining = overlay::MAX_BYTES;
-    let encoded = overlay::content(&[&mark], &mut remaining).unwrap();
+    let encoded = overlay::content(&[&mark], &mut remaining, &Dict::new(), &mut Dict::new()).unwrap();
     let escaped = b"\xe9\\(\\\\\\)";
     assert!(encoded.windows(escaped.len()).any(|w| w == escaped));
     assert_eq!(overlay::MAX_BYTES - remaining, encoded.len());
     let mut too_small = encoded.len() - 1;
-    assert_eq!(overlay::content(&[&mark], &mut too_small), Err(RedactError::OverlayLimit));
+    assert_eq!(overlay::content(&[&mark], &mut too_small, &Dict::new(), &mut Dict::new()), Err(RedactError::OverlayLimit));
 }
 
 #[test]
@@ -6392,7 +6392,7 @@ fn repeated_overlay_timing_probe() {
         let mut bytes = Vec::new();
         for _ in 0..20 {
             let mut remaining = overlay::MAX_BYTES;
-            bytes = std::hint::black_box(overlay::content(std::hint::black_box(&refs), &mut remaining).unwrap());
+            bytes = std::hint::black_box(overlay::content(std::hint::black_box(&refs), &mut remaining, &Dict::new(), &mut Dict::new()).unwrap());
         }
         let elapsed = start.elapsed().as_secs_f64() * 1000.0 / 20.0;
         let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -6413,17 +6413,17 @@ fn overlay_text_the_standard_fonts_cannot_draw_is_refused() {
         let style = Style::default_for(&shape);
         add_annotation(doc, &NewAnnotation { page: 0, shape, style, contents: String::new(), author: "T".into() }, &Meta::default())
     };
-    let err = add(&mut doc, mark("机密")).unwrap_err().to_string();
-    assert!(err.contains("\"机\" (U+673A)") && err.contains("overlay text"), "{err}");
+    let err = add(&mut doc, mark("ᚠᚢ")).unwrap_err().to_string();
+    assert!(err.contains("\"ᚠ\" (U+16A0)") && err.contains("overlay text"), "{err}");
     assert!(marks(&doc).is_empty());
     // A mark whose overlay text was written by another program.
     add(&mut doc, mark("REDACTED")).unwrap();
     let obj = marks(&doc)[0].obj;
-    doc.update_dict(obj, |d| d.set(b"OverlayText".to_vec(), pdfcraft_cos::PdfString::text("机密"))).unwrap();
+    doc.update_dict(obj, |d| d.set(b"OverlayText".to_vec(), pdfcraft_cos::PdfString::text("ᚠᚢ"))).unwrap();
     let before = content(&doc, 0);
     let err = apply(&mut doc, None).unwrap_err();
     assert!(
-        matches!(&err, RedactError::Undrawable(m) if m.contains("page 1") && m.contains("U+673A") && m.contains("nothing was redacted")),
+        matches!(&err, RedactError::Undrawable(m) if m.contains("page 1") && m.contains("U+16A0") && m.contains("nothing was redacted")),
         "{err:?}"
     );
     assert_eq!(content(&doc, 0), before, "nothing was redacted");
@@ -6432,6 +6432,26 @@ fn overlay_text_the_standard_fonts_cannot_draw_is_refused() {
     doc.update_dict(obj, |d| d.set(b"OverlayText".to_vec(), pdfcraft_cos::PdfString::text(""))).unwrap();
     apply(&mut doc, None).unwrap();
     assert!(!content(&reopen(&doc), 0).contains("Secret"));
+}
+
+/// Overlay text in another script is drawn from the bundled faces, once or repeated over the box, and reads
+/// back from the saved page.
+#[test]
+fn overlay_text_in_other_scripts_is_drawn_from_the_bundled_faces() {
+    for repeat in [false, true] {
+        let mut doc = one_page(b"BT /F1 12 Tf 20 250 Td (Secret salary figures) Tj ET", "", Vec::new());
+        let look = pdfcraft_annot::OverlayLook { repeat, size: 10.0, ..Default::default() };
+        let shape = Shape::Redact { quads: vec![rect_quad([10.0, 200.0, 290.0, 270.0])], overlay: "Удалено Đ".into(), look };
+        let style = Style::default_for(&shape);
+        let new = NewAnnotation { page: 0, shape, style, contents: String::new(), author: "T".into() };
+        add_annotation(&mut doc, &new, &Meta::default()).unwrap();
+        apply(&mut doc, None).unwrap();
+        let saved = reopen(&doc);
+        let text: String = pdfcraft_edit::text::text_lines(&saved, 0).unwrap().into_iter().map(|l| l.text).collect();
+        assert!(!text.contains("Secret") && !text.contains('?'), "{text}");
+        let times = text.replace(' ', "").matches("УдаленоĐ").count();
+        assert!(if repeat { times > 3 } else { times == 1 }, "{times}: {text}");
+    }
 }
 
 #[test]

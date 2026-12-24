@@ -625,9 +625,9 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
     if chosen.is_empty() {
         return Err(RedactError::NothingToApply);
     }
-    // Overlay text is drawn in Helvetica; applying can't be undone in the file, so text it can't
+    // Overlay text is drawn in a standard font and the bundled ones; applying can't be undone in the file, so text it can't
     // draw (a mark another program made) is refused before anything changes, never burnt in as `?`.
-    if let Some((m, c)) = chosen.iter().find_map(|m| pdfcraft_fonts::first_undrawable(&m.overlay).map(|c| (m, c))) {
+    if let Some((m, c)) = chosen.iter().find_map(|m| pdfcraft_fonts::shaped_text::first_undrawable_with_latin(&m.overlay).map(|c| (m, c))) {
         return Err(RedactError::Undrawable(format!(
             "{}; change or clear that mark's overlay text, then apply again (nothing was redacted)",
             pdfcraft_fonts::undrawable_message(&format!("the overlay text of a redaction mark on page {}", m.page + 1), c)
@@ -653,7 +653,12 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
     let mut remaining = overlay::MAX_BYTES;
     let overlays = groups
         .iter()
-        .map(|&(pi, page_marks)| overlay::content(page_marks, &mut remaining).map(|content| (pi, content)))
+        .map(|&(pi, page_marks)| {
+            let resources = source_pages.get(pi).and_then(|p| p.dict.get(b"Resources")).and_then(|r| doc.dict(r));
+            let taken = resources.and_then(|r| doc.dict(r.get(b"Font")?)).unwrap_or_default();
+            let mut fonts = Dict::new();
+            overlay::content(page_marks, &mut remaining, &taken, &mut fonts).map(|content| (pi, content, fonts))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     report.pages = by_page.len();
     localize_resources(doc, &by_page)?;
@@ -833,9 +838,9 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
     }
 
     // 4. The boxes.
-    for (pi, content) in overlays {
+    for (pi, content, fonts) in overlays {
         if !content.is_empty() {
-            report.overlays.push(pdfcraft_edit::stamp_redaction(doc, pi, "Redaction", content)?);
+            report.overlays.push(pdfcraft_edit::stamp_redaction(doc, pi, "Redaction", content, fonts)?);
         }
     }
 
