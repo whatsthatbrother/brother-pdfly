@@ -307,6 +307,36 @@ fn a_whole_line_under_a_mark_goes_even_without_widths() {
     assert_eq!(under(&mut doc, 0, &[[0.0, 0.0, 300.0, 300.0]]), 0, "{}", content(&doc, 0));
 }
 
+/// #5298: a font whose /Widths are far too small draws its letters past the boxes they give. The ink a mark
+/// covers goes, though the box beside the mark says the letter is outside it; a letter that only reaches into
+/// the mark from the next line stays.
+#[test]
+fn ink_under_a_mark_goes_though_the_fonts_widths_deny_it() {
+    let page = |widths: &str| {
+        let font = format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Narrow /Encoding /WinAnsiEncoding /FirstChar 87 /LastChar 87 /Widths [{widths}] /FontDescriptor 6 0 R >>"
+        );
+        pdf(vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec(),
+            stream("", b"BT /F1 100 Tf 10 100 Td (W) Tj ET"),
+            font.into_bytes(),
+            b"<< /Type /FontDescriptor /FontName /Narrow /Flags 32 /Ascent 900 /Descent -200 /FontFile2 7 0 R >>".to_vec(),
+            stream(&format!("/Length1 {}", pdfcraft_fonts::INTER_REGULAR.len()), pdfcraft_fonts::INTER_REGULAR),
+        ])
+    };
+    // The box is 10 to 20; the W is drawn from about 12 to 110, and from 100 up to 173.
+    let glyphs = |mark_at: [f64; 4]| {
+        let mut doc = page("100");
+        mark(&mut doc, 0, &[mark_at], "");
+        apply(&mut doc, None).unwrap().glyphs
+    };
+    assert_eq!(glyphs([40.0, 90.0, 120.0, 180.0]), 1, "most of the letter is under the mark");
+    assert_eq!(glyphs([40.0, 160.0, 120.0, 220.0]), 0, "its top reaches into the mark above");
+    assert_eq!(glyphs([130.0, 90.0, 200.0, 180.0]), 0, "the mark is beside it");
+}
+
 /// Issue #2448: the redacted words are often in the document information dictionary and the XMP
 /// metadata too. Applying removes the entries and streams that repeat them, and keeps the rest.
 #[test]

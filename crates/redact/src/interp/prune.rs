@@ -1,5 +1,5 @@
 use super::{
-    DecodeBudget, Dict, Document, HashMap, HashSet, MAX_DEPTH, Matrix, Metrics, ObjRef, Object, Op, Pieces, Rc, RedactError, Scope, is_vertical, num,
+    DecodeBudget, Dict, Document, Font, HashMap, HashSet, MAX_DEPTH, Matrix, ObjRef, Object, Op, Pieces, Rc, RedactError, Scope, is_vertical, num,
     overlaps, page_streams, res_dict, type3_glyph_shift,
 };
 
@@ -622,19 +622,13 @@ pub(super) fn prune_form_resources(doc: &Document, budget: &mut DecodeBudget, re
 }
 
 /// What an ExtGState's `/Font` sets: metrics, vertical writing, size and a Type 3 font matrix's skew and translation.
-pub(super) type ExtGStateFont = (Rc<Metrics>, bool, f64, Option<Matrix>);
+pub(super) type ExtGStateFont = (Rc<Font>, bool, f64, Option<Matrix>);
 
 /// The font, writing direction and size an ExtGState's `/Font [font size]` entry sets, as `Tf`
 /// would (ISO 32000-2 §8.4.5); `None` when `name` sets no font. The metrics are cached apart from
 /// the fonts `Tf` names, so an ExtGState name can never be taken for a font resource name (a name
 /// can hold any byte, `#00` included).
-pub(super) fn extgstate_font(
-    doc: &Document,
-    scope: &mut Scope<'_>,
-    ext_gstates: &Dict,
-    name: &[u8],
-    fallback: &Rc<Metrics>,
-) -> Option<ExtGStateFont> {
+pub(super) fn extgstate_font(doc: &Document, scope: &mut Scope<'_>, ext_gstates: &Dict, name: &[u8], fallback: &Rc<Font>) -> Option<ExtGStateFont> {
     let state = doc.resolve(ext_gstates.get(name)?).as_dict().cloned()?;
     let entry = doc.resolve(state.get(b"Font")?).as_array().cloned()?;
     let [font, size] = entry.as_slice() else { return None };
@@ -643,7 +637,7 @@ pub(super) fn extgstate_font(
         Some(f) => f.clone(),
         None => {
             let font_dict = doc.resolve(font).as_dict().cloned();
-            let m = font_dict.as_ref().map(|d| Rc::new(Metrics::from_dict(doc, d))).unwrap_or_else(|| fallback.clone());
+            let m = font_dict.as_ref().map(|d| Rc::new(Font::new(doc, d, scope.measures_ink()))).unwrap_or_else(|| fallback.clone());
             let f = (m, font_dict.as_ref().is_some_and(|d| is_vertical(doc, d)), false, font_dict.as_ref().and_then(|d| type3_glyph_shift(doc, d)));
             scope.gs_fonts.insert(name.to_vec(), f.clone());
             f

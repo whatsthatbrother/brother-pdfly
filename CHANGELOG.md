@@ -18,6 +18,9 @@
 - **Edit text in PDFs made on a Mac:** a longer text is no longer cut off at the end of the old one. Every line of such a file is
   drawn in a frame of its own size, which now grows with the text.
 - **Edit text:** a letter the PDF's own font lacks is drawn in another font in LaTeX documents too. It was saved but not seen.
+- **Redact:** a letter drawn under a mark is removed even when the font gives a wrong size for it. It could stay in the file under the
+  mark. Letters of the next line that only reach into the mark stay.
+- **Edit text:** typing "i" after "t", or other letters the document's font joins, no longer hides them while you type.
 - **Dynamic (XFA) forms** whose pages are grouped in sets show the values they were saved with; they opened empty. Table headings
   in such a set stand in their columns.
 - **Scripts in dynamic (XFA) forms** can use the form's shared functions, the place of a list's choice and the buttons of a radio

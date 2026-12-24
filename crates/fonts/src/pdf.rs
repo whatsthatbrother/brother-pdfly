@@ -16,6 +16,9 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use pdfcraft_cos::{DecodeBudget, Dict, Document, Object, Stream};
 
+mod ink;
+pub use ink::GlyphInk;
+
 /// How the bytes of a string map to codes.
 #[derive(Clone, Debug, PartialEq)]
 enum Codes {
@@ -472,30 +475,52 @@ fn codes_with_named_glyphs(
     encoding: &HashMap<u32, String>,
     reads: &mut Reads<'_>,
 ) -> Option<[u64; 4]> {
-    use skrifa::{GlyphId, raw::ps};
     let object = [b"FontFile".as_slice(), b"FontFile3".as_slice()].into_iter().find_map(|key| descriptor.get(key))?;
     let object = doc.resolve(object);
     let Object::Stream(stream) = object.as_ref() else { return None };
-    let bytes = reads.decode(stream, MAX_NAMED_PROGRAM)?;
-    let mut names = HashSet::new();
-    let mut built_in = [false; 256];
-    if let Ok(program) = ps::type1::Type1Font::new(&bytes) {
-        names.extend(program.glyph_names().map(|(_, name)| name.to_owned()));
-        let codes = program.encoding();
-        for (code, has) in (0u8..=255).zip(built_in.iter_mut()) {
-            *has = codes.as_ref().and_then(|e| e.map(code)).is_some_and(|gid| gid != GlyphId::NOTDEF);
-        }
-    } else {
-        let program = ps::cff::CffFontRef::new_cff(&bytes, 0, None).ok().filter(|p| !p.is_cid())?;
-        let named = |sid| program.string(sid).map(|name| String::from_utf8_lossy(name).into_owned());
-        names.extend(program.charset()?.iter().filter_map(|(_, sid)| named(sid)));
-        let codes = program.encoding();
-        for (code, has) in (0u8..=255).zip(built_in.iter_mut()) {
-            *has = codes.as_ref().and_then(|e| e.map(code)).is_some_and(|gid| gid != GlyphId::NOTDEF);
+    let glyphs = named_glyphs(&reads.decode(stream, MAX_NAMED_PROGRAM)?)?;
+    let codes = named_codes(doc, font, encoding, &glyphs);
+    let mut bits = [0u64; 4];
+    for (code, glyph) in (0u32..).zip(&codes) {
+        let blank = encoding.get(&code).and_then(|t| only_char(t)).is_some_and(char::is_whitespace);
+        if (blank || glyph.is_some())
+            && let Some(word) = bits.get_mut(code as usize / 64)
+        {
+            *word |= 1u64 << (code % 64);
         }
     }
+    // No code reaches a glyph by name: the renderer must find them another way.
+    codes.iter().any(Option::is_some).then_some(bits)
+}
+
+/// The glyphs of a Type 1 or bare CFF program: by name, and by code in its own encoding.
+struct NamedGlyphs {
+    names: HashMap<String, skrifa::GlyphId>,
+    built_in: Vec<Option<skrifa::GlyphId>>,
+}
+
+fn named_glyphs(program: &[u8]) -> Option<NamedGlyphs> {
+    use skrifa::{GlyphId, raw::ps};
+    let drawn = |gid: Option<GlyphId>| gid.filter(|gid| *gid != GlyphId::NOTDEF);
+    let (mut names, built_in): (HashMap<String, GlyphId>, Vec<_>) = if let Ok(font) = ps::type1::Type1Font::new(program) {
+        let codes = font.encoding();
+        (
+            font.glyph_names().map(|(gid, name)| (name.to_owned(), gid)).collect(),
+            (0u8..=255).map(|code| drawn(codes.as_ref().and_then(|e| e.map(code)))).collect(),
+        )
+    } else {
+        let font = ps::cff::CffFontRef::new_cff(program, 0, None).ok().filter(|p| !p.is_cid())?;
+        let named = |(gid, sid)| Some((String::from_utf8_lossy(font.string(sid)?).into_owned(), gid));
+        let codes = font.encoding();
+        (font.charset()?.iter().filter_map(named).collect(), (0u8..=255).map(|code| drawn(codes.as_ref().and_then(|e| e.map(code)))).collect())
+    };
     names.remove(".notdef");
-    let texts: HashSet<String> = names.iter().filter_map(|name| glyph_text(name)).collect();
+    Some(NamedGlyphs { names, built_in })
+}
+
+/// The glyph each code of a simple font draws in the program whose `glyphs` these are.
+fn named_codes(doc: &Document, font: &Dict, encoding: &HashMap<u32, String>, glyphs: &NamedGlyphs) -> Vec<Option<skrifa::GlyphId>> {
+    let texts: HashMap<String, skrifa::GlyphId> = glyphs.names.iter().filter_map(|(name, gid)| Some((glyph_text(name)?, *gid))).collect();
     let declared = font.get(b"Encoding").map(|e| doc.resolve(e));
     let base_named = match declared.as_deref() {
         Some(Object::Name(_)) => true,
@@ -503,24 +528,14 @@ fn codes_with_named_glyphs(
         _ => false,
     };
     let differences = declared.as_deref().and_then(Object::as_dict).map(|d| difference_names(doc, d)).unwrap_or_default();
-    let mut bits = [0u64; 4];
-    let mut resolved = false;
-    for (code, built_in) in (0u32..).zip(built_in) {
-        let text = encoding.get(&code);
-        let has = match differences.get(&code) {
-            Some(name) => names.contains(name),
-            None if base_named => text.is_some_and(|t| texts.contains(t)),
-            None => built_in,
-        };
-        resolved |= has;
-        if (has || text.and_then(|t| only_char(t)).is_some_and(char::is_whitespace))
-            && let Some(word) = bits.get_mut(code as usize / 64)
-        {
-            *word |= 1u64 << (code % 64);
-        }
-    }
-    // No code reaches a glyph by name: the renderer must find them another way.
-    resolved.then_some(bits)
+    (0u32..)
+        .zip(&glyphs.built_in)
+        .map(|(code, built_in)| match differences.get(&code) {
+            Some(name) => glyphs.names.get(name).copied(),
+            None if base_named => encoding.get(&code).and_then(|t| texts.get(t)).copied(),
+            None => *built_in,
+        })
+        .collect()
 }
 
 /// The glyph names a font's `/Differences` gives its codes; a later entry replaces an earlier one.
@@ -541,6 +556,31 @@ fn difference_names(doc: &Document, encoding: &Dict) -> HashMap<u32, String> {
         }
     }
     names
+}
+
+/// Have `program`, an editor's copy of a document's font, show each letter typed as a glyph of its own, as an
+/// edit writes them. A subset often keeps the rule that joins `t` and `i` into one glyph but not the glyph, so
+/// typing `i` after `t` made the `t` go (#6377). Fonts with Arabic keep their rules: its letters need them.
+pub fn keep_letters_apart(program: &mut [u8]) {
+    use skrifa::raw::{TableProvider as _, TopLevelTable as _, tables::gsub::Gsub};
+    let found = |bytes: &[u8]| {
+        let face = skrifa::FontRef::from_index(bytes, 0).ok()?;
+        let gsub = face.gsub().ok()?;
+        let arabic = gsub.script_list().ok()?.script_records().iter().any(|r| r.script_tag() == skrifa::Tag::new(b"arab"));
+        let table = face.table_directory().table_records().iter().find(|r| r.tag() == Gsub::TAG)?.offset() as usize;
+        // The feature list: a count, then each feature's tag and offset.
+        let list = table.checked_add(gsub.feature_list_offset().to_u32() as usize)?.checked_add(2)?;
+        let features = gsub.feature_list().ok()?;
+        let joins = |tag: skrifa::Tag| [*b"liga", *b"clig"].contains(&tag.to_be_bytes());
+        let at = features.feature_records().iter().enumerate().filter(|(_, r)| joins(r.feature_tag())).map(|(i, _)| list + i * 6);
+        (!arabic).then(|| at.collect::<Vec<usize>>())
+    };
+    for at in found(program).unwrap_or_default() {
+        // A tag no feature has: a shaper passes over it.
+        if let Some(tag) = program.get_mut(at..at.saturating_add(4)) {
+            tag.copy_from_slice(b"none");
+        }
+    }
 }
 
 /// Add or replace an editor-only cmap with a bounded Unicode format-12 table.
@@ -2339,6 +2379,53 @@ mod encoding_tests {
                 assert!(Metrics::from_dict(&doc, &font).encode("C").is_some());
             }
         }
+    }
+
+    /// #6377: letters typed in an editor's copy of a document's font stay two glyphs, as the edit writes
+    /// them, though the font has a rule that joins them.
+    #[test]
+    fn typed_letters_are_not_joined_in_an_editors_font() {
+        let glyphs = |bytes: &[u8]| {
+            let face = skrifa::FontRef::from_index(bytes, 0).unwrap();
+            let mut buffer = harfrust::UnicodeBuffer::new();
+            buffer.push_str("fi");
+            buffer.guess_segment_properties();
+            let data = harfrust::ShaperData::new(&face);
+            data.shaper(&face).build().shape(buffer, harfrust::ShapeOptions::new()).glyph_infos().len()
+        };
+        let mut script = include_bytes!("../../../assets/fonts/DancingScript.ttf").to_vec();
+        assert_eq!(glyphs(&script), 1, "the font joins them");
+        keep_letters_apart(&mut script);
+        assert_eq!(glyphs(&script), 2);
+        // Not a font: left as it is.
+        let mut other = b"no font".to_vec();
+        keep_letters_apart(&mut other);
+        assert_eq!(other, b"no font");
+    }
+
+    /// #5298: the ink of a glyph is where its outline is, whatever the font's metrics say, in each kind of
+    /// program; a space has none.
+    #[test]
+    fn a_glyphs_ink_is_read_from_its_program() {
+        let inter = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+        let ink = |key: &str, program: &[u8], enc: Option<Object>, code: u32| {
+            let (mut doc, mut font) = simple("Box", Some(32), enc);
+            let file = doc.add(Object::Stream(pdfcraft_cos::Stream::flate(Dict::new(), program)));
+            let mut descriptor = Dict::new();
+            descriptor.set(key.as_bytes().to_vec(), Object::Ref(file));
+            font.set(b"FontDescriptor".to_vec(), Object::Dict(descriptor));
+            let metrics = Metrics::from_dict(&doc, &font);
+            GlyphInk::from_dict(&doc, &font, &metrics).unwrap().bounds(&metrics, code)
+        };
+        // A triangle of 400 units, made for the test.
+        let [x0, y0, x1, y1] = ink("FontFile3", CFF_PROGRAM, None, 65).unwrap();
+        assert!(x0.abs() < 0.01 && y0.abs() < 0.01 && (x1 - 0.4).abs() < 0.01 && (y1 - 0.4).abs() < 0.01);
+        assert_eq!(ink("FontFile3", CFF_PROGRAM, None, 67), None, "no such glyph");
+        assert_eq!(ink("FontFile", &type1_program(), None, 65), None, "a glyph that draws nothing");
+        let win = || Some(Object::name("WinAnsiEncoding"));
+        let (p, h) = (ink("FontFile2", inter, win(), 112).unwrap(), ink("FontFile2", inter, win(), 72).unwrap());
+        assert!(p[1] < -0.1 && h[1].abs() < 0.01 && h[3] > p[3], "p {p:?} hangs below H {h:?}");
+        assert_eq!(ink("FontFile2", inter, win(), 32), None);
     }
 
     /// The glyph list specification's hex forms: `uni` and groups of exactly four uppercase

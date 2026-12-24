@@ -220,12 +220,18 @@ update the numbers.
   `codes_with_named_glyphs` in `crates/fonts/src/pdf.rs`); a saved XFA form opened empty (#4766: a `subformSet` opens no data scope, its
   rows take the table's columns, and a radio button's value is its group's); XFA script objects, bare `resolveNode`, `selectedIndex`
   and `boundItem` (#4766, #3432: `crates/js/src/xfa/objects.rs`). #7526 and #7135 worked already.
+  In the second half: redaction reads where a glyph's ink is from its outline (#5298: `crates/fonts/src/pdf/ink.rs`), besides the
+  box of the font's metrics; letters a document's font joins are kept apart in the editor (#6377: `keep_letters_apart`). #4949 and
+  #2841 worked already: radio buttons join a group by name and take a value each, and single page view draws the pages either side in advance.
 - **Limits of day 14:** #3432 is only partly there: its lists are filled by `addItem` and `clearItems`, its sections follow
   `execEvent`, its labels are written by scripts, and its script objects are about 1 MB each where a script may have 256 KB. A
   script object's variables last for one script, not for as long as the form is open. A FormCalc script object is not read. One
   heading in #4766 wraps where it should not. A form with a `subformSet` filled and saved by an earlier version keeps those values
   where no viewer looks for them. A clip that hid part of a text before the edit stays, so a longer text is still cut there. Lines
   thinner than a pixel are drawn fainter than some viewers draw them. #4952's file was not at hand and #7099's holds a video only.
+  Redaction uses the ink only to remove more: a glyph whose box is under a mark goes though its ink is beside it, and ink of which
+  less than half is under the mark stays when its box is outside. #6377 was never seen here; typing "ti" in a form field worked
+  before, and the joined letters are the likely cause in page text.
 - **Round 2, day 13 (2026-12-24), high-priority reports, each with a test:** a file whose last table is wrong about
   thousands of objects read whole again for each (#3414: `header_positions` in `vendor/craft-pdf`); files over 2 GB taken
   for damaged ones, their offsets read in 32 bits (#3976: `vendor/hayro-syntax/src/xref.rs`; a 2.6 GB file tried by hand);

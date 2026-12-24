@@ -24,7 +24,7 @@ use pdfcraft_content::{Matrix, Op, Pieces, contains, num, overlaps, serialize_op
 use pdfcraft_cos::{CosError, DecodeBudget, Dict, Document, ImageBudget, MAX_PAGE_FORMS, ObjRef, Object, Stream};
 
 use crate::{RedactError, Report, image, page_streams, tags};
-use pdfcraft_fonts::pdf::Metrics;
+use pdfcraft_fonts::pdf::{GlyphInk, Metrics};
 
 mod layers;
 mod masks;
@@ -83,12 +83,35 @@ pub(crate) struct Removed {
 
 /// What a font resource name stands for: its metrics, whether it writes vertically, whether it is
 /// a Type 3 font without resources, and its Type 3 glyph shift.
-type FontEntry = (Rc<Metrics>, bool, bool, Option<Matrix>);
+type FontEntry = (Rc<Font>, bool, bool, Option<Matrix>);
+
+/// A font's metrics, and where its glyphs' ink is when that is asked for and known.
+pub(super) struct Font {
+    metrics: Metrics,
+    ink: Option<GlyphInk>,
+}
+
+impl Font {
+    /// `ink`: whether the page has marks, so where the glyphs draw matters.
+    fn new(doc: &Document, font: &Dict, ink: bool) -> Self {
+        let metrics = Metrics::from_dict(doc, font);
+        let ink = if ink { GlyphInk::from_dict(doc, font, &metrics) } else { None };
+        Self { metrics, ink }
+    }
+}
+
+impl std::ops::Deref for Font {
+    type Target = Metrics;
+
+    fn deref(&self) -> &Metrics {
+        &self.metrics
+    }
+}
 
 #[derive(Clone)]
 struct Gs {
     ctm: Matrix,
-    font: Rc<Metrics>,
+    font: Rc<Font>,
     /// The current font writes vertically (a Type0 font whose encoding is a CMap that does: see
     /// [`is_vertical`]). Glyph layout here is horizontal, so such text cannot be placed under a
     /// region; apply fails closed when it meets any (see `show`).
@@ -321,6 +344,24 @@ impl<'a> Scope<'a> {
         self.rects.iter().any(|r| overlaps(*r, b, 0.0))
     }
 
+    /// Whether glyphs are tested against marks here, so their ink is worth reading.
+    fn measures_ink(&self) -> bool {
+        self.hidden_text.is_none() && !self.rects.is_empty()
+    }
+
+    /// Which regions hold the ink `b` of a glyph whose metrics put it outside every one: those that
+    /// cover half of it or more each way. Less is a neighbour's accent or descender reaching in from
+    /// the next line, which must not cost that line a letter (#5298).
+    fn ink_rects(&self, b: [f64; 4]) -> Vec<usize> {
+        let under = |r: &[f64; 4], lo: usize| {
+            let extent = b[lo + 2] - b[lo];
+            let shared = b[lo + 2].min(r[lo + 2]) - b[lo].max(r[lo]);
+            // A dash or a bar can be thinner than any share of it means.
+            shared > 0.0 && shared >= extent * 0.5
+        };
+        self.rects.iter().enumerate().filter(|(_, r)| under(r, 0) && under(r, 1)).map(|(i, _)| i).collect()
+    }
+
     fn covered(&self, b: [f64; 4]) -> bool {
         self.rects.iter().any(|r| contains(*r, b, 0.01))
     }
@@ -465,7 +506,7 @@ fn uses_patterns(out: &mut Output, gs: &Gs, fills: bool, strokes: bool) {
 pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<u8>], resources: &Dict, ctm: Matrix) -> Output {
     let gs = Gs {
         ctm,
-        font: Rc::new(Metrics::fallback()),
+        font: Rc::new(Font { metrics: Metrics::fallback(), ink: None }),
         vertical: false,
         size: 0.0,
         char_spacing: 0.0,
@@ -649,7 +690,7 @@ struct Walk {
     masks: Vec<masks::MaskSeen>,
     /// This scope's pattern names, which a Type 3 glyph without resources may paint with.
     patterns: Vec<Vec<u8>>,
-    fallback: Rc<Metrics>,
+    fallback: Rc<Font>,
     /// The current path: its operators, its bounding box in user space, and whether it clips.
     path: Vec<Op>,
     path_box: Option<[f64; 4]>,
@@ -703,7 +744,7 @@ impl Walk {
             xobjects: res_dict(doc, resources, b"XObject"),
             masks: Vec::new(),
             patterns: res_dict(doc, resources, b"Pattern").iter().map(|(n, _)| n.to_vec()).collect(),
-            fallback: Rc::new(Metrics::fallback()),
+            fallback: Rc::new(Font { metrics: Metrics::fallback(), ink: None }),
             path: Vec::new(),
             path_box: None,
             path_boxes: Vec::new(),
@@ -1006,7 +1047,7 @@ impl Walk {
             Some(f) => f.clone(),
             None => {
                 let font_dict = self.fonts_res.get(name).and_then(|f| doc.resolve(f).as_dict().cloned());
-                let m = font_dict.as_ref().map_or_else(|| self.fallback.clone(), |d| Rc::new(Metrics::from_dict(doc, d)));
+                let m = font_dict.as_ref().map_or_else(|| self.fallback.clone(), |d| Rc::new(Font::new(doc, d, scope.measures_ink())));
                 let f = (
                     m,
                     font_dict.as_ref().is_some_and(|d| is_vertical(doc, d)),
@@ -1305,6 +1346,10 @@ fn show(scope: &mut Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object], shown
                             rects = scope.glyph_rects(b, origin);
                             rects.extend(scope.glyph_rects(metrics, origin));
                             rects.extend(type3.into_iter().flat_map(|p| scope.glyph_rects(p, origin)));
+                            // Wrong metrics can put that box beside the ink.
+                            if let Some(ink) = f.ink.as_ref().filter(|_| rects.is_empty()).and_then(|ink| ink.bounds(f, code)) {
+                                rects = scope.ink_rects(trm.bbox(ink));
+                            }
                             rects.sort_unstable();
                             rects.dedup();
                             !rects.is_empty()
