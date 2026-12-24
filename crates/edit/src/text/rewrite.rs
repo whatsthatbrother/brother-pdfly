@@ -246,7 +246,14 @@ fn replace_line_with(doc: &mut Document, page: usize, line: usize, text: &str, m
         advances.remove(i);
     }
     let mut tags = super::tagged::kept(doc, &p.dict, &ops, &drops)?;
+    // How long the new line is isn't known here: across the page, it is not cut.
+    let [x0, y0, x1, y1] = target.rect;
+    let far = p.crop(doc)[2].max(x1);
+    let mut clips = roomier_clips(&ops, &drops, first_op_after_damage(&streams, &pieces, &ops), &inked(&lines, &drops), [x0, y0, far, y1]);
     let new_data = splice(&pieces, &ops, |i| {
+        if let Some(clip) = clips.remove(&i) {
+            return (vec![clip], false);
+        }
         if i == first {
             return (std::mem::take(&mut replacement), false);
         }
@@ -1394,7 +1401,16 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
     }
     let mut advances = dropped_advances(doc, &ops, &res, &dropped);
     let mut tags = super::tagged::kept(doc, &p.dict, &ops, &dropped)?;
+    // What the text takes: past its old box only where it grew, wrapped into more rows or moved.
+    let drawn = wrapped.iter().map(|(l, _, _)| advance.of(l)).fold(0.0, f64::max);
+    let taller = wrapped.len() > members.len() || size > old_size;
+    let grown = crate::Reach { width: drawn, ..reach }.bounds();
+    let need = if taller || !upright { grown } else { [grown[0], b.rect[1].min(b.rect[1] + dy), grown[2], b.rect[3].max(b.rect[3] + dy)] };
+    let mut clips = roomier_clips(&ops, &dropped, first_op_after_damage(&streams, &pieces, &ops), &inked(lines, &dropped), need);
     let new_data = splice(&pieces, &ops, |i| {
+        if let Some(clip) = clips.remove(&i) {
+            return (vec![clip], false);
+        }
         let mut insert = if i == at { std::mem::take(&mut block_ops) } else { Vec::new() };
         let keep = !dropped.contains(&i);
         insert.extend(dropped_side_effects(&ops, i, keep, split.then_some(start)));
@@ -1663,6 +1679,58 @@ fn own_clip_scopes(ops: &[Op], selected: &std::collections::BTreeSet<usize>, hid
         i += 1;
     }
     scopes
+}
+
+/// The boxes of the words those of `lines` draw that the `dropped` operators show.
+fn inked(lines: &[TextLine], dropped: &std::collections::HashSet<usize>) -> Vec<[f64; 4]> {
+    lines.iter().filter(|l| l.ops.iter().any(|op| dropped.contains(op))).flat_map(|l| l.ink.iter().copied()).collect()
+}
+
+/// The `re` operators, each with what replaces it, of the clips that hold only the text of the
+/// `dropped` operators, widened to show the box `need` (user space) too. macOS writes every line of a page
+/// in a clip as wide as the line, so a longer text lost its end (#5207). The clip is widened, not
+/// removed: it is also what keeps the paragraphs of two table cells apart. One that hides some of
+/// what the text drew (`ink`) is there to do that, and stays.
+fn roomier_clips(ops: &[Op], dropped: &std::collections::HashSet<usize>, hidden: usize, ink: &[[f64; 4]], need: [f64; 4]) -> HashMap<usize, Op> {
+    /// How far past a clip, in points, ink may reach that is still taken as shown: glyph boxes
+    /// are a little wider than the outlines a tight clip is measured on.
+    const SLACK: f64 = 2.0;
+    let bounds = |m: &Matrix, [x0, y0, x1, y1]: [f64; 4]| {
+        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            .map(|(x, y)| m.apply(x, y))
+            .iter()
+            .fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
+                [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
+            })
+    };
+    let selected = dropped.iter().copied().collect();
+    let mut out = HashMap::new();
+    for (q, _, mut ctm) in own_clip_scopes(ops, &selected, hidden) {
+        let mut at = q + 1;
+        while let Some(m) = ops.get(at).filter(|o| o.is("cm")) {
+            if let Some(m) = m.nums::<6>() {
+                ctm = Matrix(m).then(&ctm);
+            }
+            at += 1;
+        }
+        let Some([x, y, w, h]) = ops.get(at).and_then(|o| o.nums::<4>()) else { continue };
+        let Some(inverse) = ctm.invert() else { continue };
+        let clip = bounds(&ctm, [x, y, x + w, y + h]);
+        let cut = ink.iter().any(|r| r[0] < clip[0] - SLACK || r[2] > clip[2] + SLACK || r[1] < clip[1] - SLACK || r[3] > clip[3] + SLACK);
+        // Text that reaches no further than the old did shows as much as it did.
+        let shown = ink.iter().fold(clip, |a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]);
+        let fits = need[0] >= shown[0] && need[1] >= shown[1] && need[2] <= shown[2] && need[3] <= shown[3];
+        if cut || fits {
+            continue;
+        }
+        let new = bounds(&inverse, need);
+        let old = [x.min(x + w), y.min(y + h), x.max(x + w), y.max(y + h)];
+        let [x0, y0, x1, y1] = [old[0].min(new[0]), old[1].min(new[1]), old[2].max(new[2]), old[3].max(new[3])];
+        if [x0, y0, x1, y1].iter().all(|v| v.is_finite() && v.abs() <= 1e9) {
+            out.insert(at, Op::new("re", [x0, y0, x1 - x0, y1 - y0].into_iter().map(pdfcraft_content::num).collect()));
+        }
+    }
+    out
 }
 
 /// Translate paragraphs together without re-encoding glyphs, changing fonts or reflowing.

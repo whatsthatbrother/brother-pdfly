@@ -15,6 +15,13 @@
 
 ### Fixed
 
+- **Edit text in PDFs made on a Mac:** a longer text is no longer cut off at the end of the old one. Every line of such a file is
+  drawn in a frame of its own size, which now grows with the text.
+- **Edit text:** a letter the PDF's own font lacks is drawn in another font in LaTeX documents too. It was saved but not seen.
+- **Dynamic (XFA) forms** whose pages are grouped in sets show the values they were saved with; they opened empty. Table headings
+  in such a set stand in their columns.
+- **Scripts in dynamic (XFA) forms** can use the form's shared functions, the place of a list's choice and the buttons of a radio
+  group. One value a list doesn't have no longer undoes everything the scripts did.
 - **Arabic, Hebrew and Persian** go to Word, PowerPoint, HTML and RTF in reading order, from the right. Every word was spelt
   backwards.
 - **Damaged files** with a wrong table for thousands of objects open at once. The window froze for minutes.

@@ -214,6 +214,18 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 2, day 14 (2026-12-24), six reports tried with the files their users attached (the files are not kept here), each fix with
+  a test:** an edited line cut off by the clip macOS writes round every line (#5207: `roomier_clips` in
+  `crates/edit/src/text/rewrite.rs`); a letter a Type 1 or bare CFF subset lacks written in it and drawn as nothing (#4966:
+  `codes_with_named_glyphs` in `crates/fonts/src/pdf.rs`); a saved XFA form opened empty (#4766: a `subformSet` opens no data scope, its
+  rows take the table's columns, and a radio button's value is its group's); XFA script objects, bare `resolveNode`, `selectedIndex`
+  and `boundItem` (#4766, #3432: `crates/js/src/xfa/objects.rs`). #7526 and #7135 worked already.
+- **Limits of day 14:** #3432 is only partly there: its lists are filled by `addItem` and `clearItems`, its sections follow
+  `execEvent`, its labels are written by scripts, and its script objects are about 1 MB each where a script may have 256 KB. A
+  script object's variables last for one script, not for as long as the form is open. A FormCalc script object is not read. One
+  heading in #4766 wraps where it should not. A form with a `subformSet` filled and saved by an earlier version keeps those values
+  where no viewer looks for them. A clip that hid part of a text before the edit stays, so a longer text is still cut there. Lines
+  thinner than a pixel are drawn fainter than some viewers draw them. #4952's file was not at hand and #7099's holds a video only.
 - **Round 2, day 13 (2026-12-24), high-priority reports, each with a test:** a file whose last table is wrong about
   thousands of objects read whole again for each (#3414: `header_positions` in `vendor/craft-pdf`); files over 2 GB taken
   for damaged ones, their offsets read in 32 bits (#3976: `vendor/hayro-syntax/src/xref.rs`; a 2.6 GB file tried by hand);

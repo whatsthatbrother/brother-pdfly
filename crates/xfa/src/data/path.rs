@@ -366,4 +366,15 @@ mod tests {
         assert_eq!(path("form1[0].Two[0].In[0].Color[0]"), "form10/Color1");
         assert_eq!(path("form1[0].Bound[0].Color[0]"), "form10/Bound0/Color0");
     }
+
+    /// #4766: a subform set opens no data scope either, by name or by a reference relative to where it is.
+    #[test]
+    fn fields_in_a_subform_set_bind_under_its_container() {
+        let xml = r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1"><subformSet name="Pages"><subformSet name="One"><field name="Kind"><bind match="dataRef" ref="$.KIND"/></field><field name="Pet"/><subform name="Owner"><field name="Pet"/></subform></subformSet></subformSet></subform></template>"#;
+        let (tpl, _) = crate::parse::parse(xml).unwrap();
+        let path = |som: &str| data_path(&tpl, som).iter().map(|(n, i)| format!("{n}{i}")).collect::<Vec<_>>().join("/");
+        assert_eq!(path("form1[0].Pages[0].One[0].Kind[0]"), "form10/KIND0");
+        assert_eq!(path("form1[0].Pages[0].One[0].Pet[0]"), "form10/Pet0");
+        assert_eq!(path("form1[0].Pages[0].One[0].Owner[0].Pet[0]"), "form10/Owner0/Pet0");
+    }
 }

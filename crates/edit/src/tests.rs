@@ -19679,3 +19679,38 @@ fn an_exported_right_to_left_line_is_in_reading_order() {
     assert_eq!(read, edited);
     assert!(read[0].contains("مرحبا"), "{read:?}");
 }
+
+/// #5207: macOS writes each line in a clip as wide as the line. An edit that made it longer lost what
+/// went past the clip, in the page and when one line is replaced.
+#[test]
+fn a_longer_text_is_not_cut_by_the_clip_of_its_own_line() {
+    // The clip (x0, x1) in force where `text` is shown, from the operators before it.
+    let clip = |doc: &Document, text: &str| {
+        let line = text::text_lines(doc, 0).unwrap().into_iter().find(|l| l.text == text).unwrap_or_else(|| panic!("no {text}"));
+        let ops = pdfcraft_content::parse(&page_content_bytes(doc, 0)).ops;
+        let clips: Vec<[f64; 4]> = ops.iter().filter(|o| o.is("re")).filter_map(|o| o.nums::<4>()).collect();
+        let around = clips.iter().rfind(|[_, y, _, h]| line.rect[1] < y + h && line.rect[3] > *y && *h < 100.0).unwrap();
+        (line.rect, [around[0], around[0] + around[2]])
+    };
+    let source = "q 36 36 540 720 re W n q 99 696 45 14 re W n q 1 0 0 1 100 700 cm BT /F1 12 Tf (Price 12) Tj ET Q Q \
+                  q 99 656 45 14 re W n q 1 0 0 1 100 660 cm BT /F1 12 Tf (Price 34) Tj ET Q Q Q";
+    let edits: [fn(&mut Document); 2] = [
+        |doc| drop(text::replace_block(doc, 0, 0, "Price 12 and much more").unwrap()),
+        |doc| drop(text::replace_line(doc, 0, 0, "Price 12 and much more").unwrap()),
+    ];
+    for edit in edits {
+        let mut doc = text_page(source);
+        let other = clip(&doc, "Price 34");
+        edit(&mut doc);
+        let doc = reopen(&doc);
+        let (line, [left, right]) = clip(&doc, "Price 12 and much more");
+        assert!(left <= line[0] && right >= line[2], "{line:?} in {left}..{right}");
+        assert_eq!(clip(&doc, "Price 34"), other, "the other line keeps its clip");
+        // Two edited lines are still two paragraphs.
+        assert_eq!(text::text_blocks(&doc, 0).unwrap().len(), 2);
+    }
+    // A clip that hides some of the text is there for that.
+    let mut doc = text_page(&source.replace("99 696 45 14", "99 696 20 14"));
+    text::replace_block(&mut doc, 0, 0, "Price 12 and much more").unwrap();
+    assert_eq!(clip(&reopen(&doc), "Price 12 and much more").1, [99.0, 119.0]);
+}

@@ -1053,6 +1053,102 @@ mod xfa_model {
         }
     }
 
+    /// The test form with script objects and a value in its root subform's `<variables>`.
+    fn form_with_objects() -> XfaNode {
+        let entry = |tag: &str, name: &str, text: &str| XfaProp {
+            tag: tag.into(),
+            attrs: vec![("name".into(), name.into()), ("contentType".into(), "application/x-javascript".into())],
+            text: Some(text.into()),
+            children: Vec::new(),
+        };
+        let checks = "var used = 0;\nfunction twice(field) { used++; return Shared.rate * field.rawValue; }\nfunction fill() { resolveNode(\"total\").rawValue = twice(price); }";
+        let variables = XfaProp {
+            tag: "variables".into(),
+            children: vec![
+                entry("script", "Checks", checks),
+                entry("script", "Shared", "var rate = 2; function count() { return Checks.used; }"),
+                entry("script", "Broken", "function ("),
+                entry("text", "Greeting", "Welcome"),
+            ],
+            ..Default::default()
+        };
+        XfaNode { props: std::sync::Arc::new(XfaProps { attrs: Vec::new(), elements: vec![variables] }), ..form() }
+    }
+
+    /// #3432: a form shows and hides sections by the place of a list's choice, read and set by a script.
+    #[test]
+    fn a_choice_lists_selected_index_follows_its_value() {
+        let list = |save: bool, entries: &[&str]| XfaProp {
+            tag: "items".into(),
+            attrs: if save { vec![("save".into(), "1".into())] } else { Vec::new() },
+            text: None,
+            children: entries.iter().map(|e| XfaProp { tag: "text".into(), text: Some((*e).into()), ..Default::default() }).collect(),
+        };
+        let props = std::sync::Arc::new(XfaProps { attrs: Vec::new(), elements: vec![list(false, &["Oil", "Dry air"]), list(true, &["O", "D"])] });
+        let kind = XfaNode { props, ..field("Kind", "form1[0].Kind[0]", "D", false) };
+        let root = XfaNode { name: "form1".into(), som: "form1[0]".into(), kind: Some(XfaKind::Subform), children: vec![kind], ..Default::default() };
+        let ev = XfaEvent { activity: "exit".into(), target: "form1[0].Kind[0]".into(), ..Default::default() };
+        let run = |script: &str| run_xfa(script, &ev, &XfaDoc::default(), &root, Limits::default());
+        assert_eq!(run("this.selectedIndex").result.as_deref(), Some("1"));
+        assert_eq!(run("this.boundItem('Oil') + this.boundItem('Gas')").result.as_deref(), Some("OGas"));
+        let o = run("this.selectedIndex = 0; this.rawValue + this.selectedIndex");
+        assert_eq!((o.effects, o.result.as_deref()), (vec![XfaEffect::SetValue { som: "form1[0].Kind[0]".into(), value: "O".into() }], Some("O0")));
+        assert_eq!(run("this.selectedIndex = -1; this.selectedIndex").result.as_deref(), Some("-1"));
+    }
+
+    /// #4766: a script picks a button of an exclusion group by giving the button its on value; the group's
+    /// value is what changes.
+    #[test]
+    fn a_buttons_value_picks_it_in_its_exclusion_group() {
+        let button = |name: &str, on: &str| {
+            let text = XfaProp { tag: "text".into(), text: Some(on.into()), ..Default::default() };
+            let items = XfaProp { tag: "items".into(), children: vec![text], ..Default::default() };
+            let props = std::sync::Arc::new(XfaProps { attrs: Vec::new(), elements: vec![items] });
+            XfaNode { props, ..field(name, &format!("form1[0].Size[0].{name}[0]"), "", false) }
+        };
+        let group = XfaNode {
+            name: "Size".into(),
+            som: "form1[0].Size[0]".into(),
+            kind: Some(XfaKind::ExclGroup),
+            value: "S".into(),
+            children: vec![button("Small", "S"), button("Large", "L")],
+            ..Default::default()
+        };
+        let root =
+            XfaNode { name: "form1".into(), som: "form1[0]".into(), kind: Some(XfaKind::Subform), children: vec![group], ..Default::default() };
+        let ev = XfaEvent { activity: "click".into(), target: "form1[0]".into(), ..Default::default() };
+        let run = |script: &str| run_xfa(script, &ev, &XfaDoc::default(), &root, Limits::default());
+        let set = |value: &str| vec![XfaEffect::SetValue { som: "form1[0].Size[0]".into(), value: value.into() }];
+        let o = run("Size.Large.rawValue = 'L'; Size.rawValue + Size.Large.rawValue + Size.Small.rawValue");
+        assert_eq!((o.effects, o.result.as_deref()), (set("L"), Some("LLnull")));
+        // Any other value lets go of the button, when it is the one picked.
+        assert_eq!(run("Size.Small.rawValue = null").effects, set(""));
+        assert_eq!(run("Size.Large.rawValue = null").effects, []);
+    }
+
+    /// #4766, #3432: a form keeps the functions its events share in script objects; naming one was an
+    /// error that ended the script.
+    #[test]
+    fn events_call_the_functions_of_the_forms_script_objects() {
+        let ev = XfaEvent { activity: "click".into(), target: "form1[0].page1[0].go[0]".into(), ..Default::default() };
+        let run = |script: &str| run_xfa(script, &ev, &XfaDoc::default(), &form_with_objects(), Limits::default());
+        let set = |o: &XfaOutcome| o.effects.iter().find_map(|e| if let XfaEffect::SetValue { value, .. } = e { Some(value.clone()) } else { None });
+        // By name, from the object found by resolveNode, and through the subform; each sees the form and the others.
+        for script in ["Checks.fill();", "this.resolveNode(\"Checks\").fill();", "xfa.form.form1.Checks.fill();"] {
+            let o = run(script);
+            assert_eq!((o.error.clone(), set(&o).as_deref()), (None, Some("5")), "{script}");
+        }
+        // One object for the whole script, with its variables.
+        assert_eq!(run("Checks.twice(qty); Checks.twice(qty); Shared.count()").result.as_deref(), Some("2"));
+        // Not another's: what an object declares stays in it.
+        assert_eq!(run("Checks.twice(qty); typeof used + typeof Shared.used").result.as_deref(), Some("undefinedundefined"));
+        assert_eq!(run("Greeting.value").result.as_deref(), Some("Welcome"));
+        assert_eq!(run("event.target.URL.indexOf('intranet')").result.as_deref(), Some("-1"));
+        // One that can't be read says which, and costs only the scripts that name it.
+        assert!(run("Broken.go()").error.is_some_and(|e| e.contains("Broken")));
+        assert_eq!(run("Shared.rate").result.as_deref(), Some("2"));
+    }
+
     /// Run the JavaScript `script` for `activity` on the test form, from the node at `target`.
     fn go(script: &str, target: &str, activity: &str) -> XfaOutcome {
         let ev = XfaEvent { activity: activity.into(), target: target.into(), ..Default::default() };

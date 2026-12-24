@@ -901,7 +901,16 @@ impl<'a, 'b> Runner<'a, 'b> {
                 .into_iter()
                 .map(|(name, value)| pdfcraft_forms::FieldChange { name, value: Some(value), ..Default::default() })
                 .collect();
-            pdfcraft_forms::apply_script_changes(self.doc, &changes, &mut pdfcraft_forms::NoScripts).map_err(|e| e.to_string())?;
+            // A value one field can't take (a choice its list doesn't have) must not cost the form
+            // everything else its scripts did: the others are set, and that one is reported.
+            if pdfcraft_forms::apply_script_changes(self.doc, &changes, &mut pdfcraft_forms::NoScripts).is_err() {
+                for change in &changes {
+                    let one = std::slice::from_ref(change);
+                    if let Err(e) = pdfcraft_forms::apply_script_changes(self.doc, one, &mut pdfcraft_forms::NoScripts) {
+                        self.error(format!("A script gave a field a value it can't take: {e}"));
+                    }
+                }
+            }
             self.fields = None;
         }
         if self.ov_dirty {

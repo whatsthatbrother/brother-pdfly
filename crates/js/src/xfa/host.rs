@@ -343,6 +343,16 @@ impl XHost {
         out
     }
 
+    /// The value the exclusion group `group` holds when its `button` is the one picked: the button's
+    /// first item, or its place in the group, from 1, as the group is laid out with.
+    fn on_value(&self, group: usize, button: usize) -> String {
+        let item = super::props::list_entries(self, button, 0).into_iter().next().map(|(_, on)| on).filter(|on| !on.trim().is_empty());
+        item.unwrap_or_else(|| {
+            let place = self.nodes.get(group).and_then(|g| g.children.iter().position(|&c| c == button)).unwrap_or(0);
+            place.saturating_add(1).to_string()
+        })
+    }
+
     /// Give node `i` the value `text` when it is a field or exclusion group (nothing else
     /// holds a value; writing one into a subform would put text where another viewer expects
     /// a data group). Returns whether it was.
@@ -350,6 +360,17 @@ impl XHost {
         let Some(n) = self.nodes.get(i) else { return false };
         if n.gone || !matches!(n.kind, XfaKind::Field | XfaKind::ExclGroup) {
             return false;
+        }
+        // A button of an exclusion group has no value of its own: given its on value it is the one
+        // picked, and the group holds that; given another it is no longer picked, if it was.
+        // Written apart, the button's value replaced the group's in the data (#4766).
+        if let Some(group) = n.parent.filter(|p| self.nodes.get(*p).is_some_and(|p| p.kind == XfaKind::ExclGroup)) {
+            let on = self.on_value(group, i);
+            let picked = text.trim() == on.trim();
+            if !picked && self.nodes.get(group).is_some_and(|g| g.value.trim() != on.trim()) {
+                return true;
+            }
+            return self.set_value(group, if picked { on } else { String::new() });
         }
         let som = n.som.to_string();
         // Cut here, not only in the effect: later reads in the script see what is saved, and
@@ -363,6 +384,16 @@ impl XHost {
         let effect = XfaEffect::SetValue { som, value: text.clone() };
         if !self.reserve(&effect, text.len().saturating_add(payload(&effect))) {
             return true;
+        }
+        let buttons = match self.nodes.get(i) {
+            Some(n) if n.kind == XfaKind::ExclGroup => n.children.clone(),
+            _ => Arc::from([]),
+        };
+        for &b in buttons.iter() {
+            let on = self.on_value(i, b);
+            if let Some(b) = self.nodes.get_mut(b) {
+                b.value = if on.trim() == text.trim() { on } else { String::new() };
+            }
         }
         if let Some(n) = self.nodes.get_mut(i) {
             n.value = text;

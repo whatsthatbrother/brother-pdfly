@@ -23,6 +23,7 @@ mod host;
 mod instances;
 mod model;
 mod nodes;
+mod objects;
 mod props;
 mod run;
 

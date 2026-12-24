@@ -341,7 +341,7 @@ pub const MAX_OBJECT_PROP_BYTES: usize = 16 << 10;
 const MAX_PROP_DEPTH: usize = 8;
 /// Most attributes kept on one element.
 const MAX_PROP_ATTRS: usize = 64;
-/// Longest validation or calculation script kept for scripts to read, in bytes: the script
+/// Longest validation script, calculation script or script object kept for scripts to read, in bytes: the script
 /// engine's own limit on a script (`pdfcraft_js`'s `MAX_SCRIPT_BYTES`), past which it would not run anyway.
 const MAX_VALIDATE_SCRIPT_BYTES: usize = 256 * 1024;
 /// The warning when an object's properties passed a limit.
@@ -421,7 +421,7 @@ fn items_prop(n: XmlNode, b: &mut PropBudget) -> Option<Prop> {
 /// [`MAX_OBJECT_PROP_BYTES`] of text, [`MAX_PROP_DEPTH`] levels and [`MAX_PROP_ATTRS`]
 /// attributes an element; past them the rest is left out and [`PROPS_CUT_WARNING`] is added
 /// once. Only elements in the object's namespace are properties (XFA 3.3 p. 598); a `script` is
-/// read only in a `validate` or a `calculate`, and only its first (forms read its text, which
+/// read only in a `validate` or a `calculate`, and only its first, and in a subform's `variables`, every one (forms read its text, which
 /// is not charged to the budget but kept within [`MAX_VALIDATE_SCRIPT_BYTES`]), the first
 /// [`MAX_ITEM_LISTS`] `items` as lists (see [`items_prop`]), `extras` only as the object's own, the XHTML
 /// of `exData` not at all, and of `value` only its content element's tag and attributes (the
@@ -431,7 +431,7 @@ fn parse_props(n: XmlNode, warnings: &mut Vec<String>) -> Props {
     /// `extras` in the object and inside one (forms keep named values there), `script` in a
     /// `validate` or a `calculate` (XFA 3.3 p. 880, p. 641, p. 827).
     fn elements<'a>(n: XmlNode<'a>, within: &str) -> impl Iterator<Item = XmlNode<'a>> + use<'a> {
-        let (extras, script) = (within.is_empty() || within == "extras", matches!(within, "validate" | "calculate"));
+        let (extras, script) = (within.is_empty() || within == "extras", matches!(within, "validate" | "calculate" | "variables"));
         let ns = n.tag_name().namespace();
         n.children().filter(move |c| {
             c.is_element()
@@ -504,7 +504,8 @@ fn parse_props(n: XmlNode, warnings: &mut Vec<String>) -> Props {
         // more are not read.
         let mut scripts = 0usize;
         for k in kids {
-            if k.tag_name().name() == "script" {
+            // `variables` holds a subform's script objects, any number of them.
+            if k.tag_name().name() == "script" && p.tag != "variables" {
                 scripts = scripts.saturating_add(1);
                 if scripts > 1 {
                     continue;
@@ -537,6 +538,13 @@ fn parse_props(n: XmlNode, warnings: &mut Vec<String>) -> Props {
             Some(p) => out.push(p),
             None => break,
         }
+    }
+    // On a budget of their own: a form keeps dozens of script objects in its root subform, which
+    // must not cost it the properties above.
+    for c in elements(n, "").filter(|c| c.tag_name().name() == "variables").take(1) {
+        let mut own = PropBudget { elements: MAX_OBJECT_PROPS, bytes: MAX_OBJECT_PROP_BYTES, cut: false };
+        out.extend(prop(c, 1, false, &mut own));
+        b.cut |= own.cut;
     }
     if b.cut && !warnings.iter().any(|w| w == PROPS_CUT_WARNING) {
         warnings.push(PROPS_CUT_WARNING.into());
@@ -1066,6 +1074,20 @@ fn parse_subform(n: XmlNode, warnings: &mut Vec<String>, depth: usize, set_layou
     }
     let column_widths: Vec<f64> =
         n.attribute("columnWidths").map(|s| s.split_whitespace().filter_map(measure).map(|w| w.max(0.0)).take(256).collect()).unwrap_or_default();
+    // The rows of a set in a table stand in the table's columns, however deep the set (#4766).
+    if layout == Layout::Table {
+        fn share_columns(nodes: &mut [Node], widths: &[f64]) {
+            for node in nodes {
+                if let Node::Subform(set) = node
+                    && set.set
+                {
+                    set.column_widths = widths.to_vec();
+                    share_columns(&mut set.children, widths);
+                }
+            }
+        }
+        share_columns(&mut children_out, &column_widths);
+    }
     let is_page_target = |t: Option<&str>| t.is_none_or(|v| v == "pageArea" || v == "contentArea");
     // A break to a page or content area. With no targetType, the default is `auto`: "layout
     // continues using the current layout container" (XFA 3.3 p. 638), so no break.
@@ -1138,11 +1160,15 @@ fn parse_node(c: XmlNode, warnings: &mut Vec<String>, depth: usize, parent: Layo
         "subform" => Node::Subform(Box::new(parse_subform(c, warnings, depth, None))),
         // A set of related subforms is transparent to layout (XFA 3.3 p. 357): its members are laid out
         // as its container lays out its own children, at their own positions in a positioned one. In a
-        // table or a row they go one under another.
+        // table they are rows of it, given its columns by `parse_subform`; in a row they go one under
+        // another.
         "subformSet" => {
-            let layout = if matches!(parent, Layout::Table | Layout::Row) { Layout::Tb } else { parent };
+            let layout = if parent == Layout::Row { Layout::Tb } else { parent };
             let mut set = parse_subform(c, warnings, depth, Some(layout));
             set.set = true;
+            // Nor does it hold data: what is in it binds under its container (#4766: a form whose
+            // pages are sets showed none of the values it was saved with).
+            set.data_unbound = true;
             Node::Subform(Box::new(set))
         }
         "area" => Node::Area(Box::new(Area {

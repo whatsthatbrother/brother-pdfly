@@ -363,3 +363,31 @@ fn a_long_non_interactive_same_named_cell_stays_in_its_row() {
         assert!((foot.y - rows[2].bottom()).abs() < 0.01, "{place:?}: footer {foot:?} after {:?}", rows[2]);
     }
 }
+
+/// #4766: the rows of a `subformSet` in a table stand in the table's columns, and a cell across the
+/// rest of them takes their width.
+#[test]
+fn rows_in_a_subform_set_take_the_tables_columns() {
+    let cell = |name: &str, more: &str| format!(r#"<field name="{name}" h="20pt" {more}><ui><textEdit/></ui></field>"#);
+    let rows = |inner: String| {
+        format!(
+            r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb"><pageSet><pageArea><contentArea x="0" y="0" w="500pt" h="700pt"/><medium short="500pt" long="700pt"/></pageArea></pageSet><subform name="table" layout="table" columnWidths="40pt 100pt 60pt">{inner}</subform></subform></template>"#
+        )
+    };
+    let body = format!(
+        r#"<subform name="one" layout="row">{}{}</subform><subform name="two" layout="row">{}{}{}</subform>"#,
+        cell("no", ""),
+        cell("title", r#"colSpan="2""#),
+        cell("a", ""),
+        cell("b", ""),
+        cell("c", "")
+    );
+    let places = |xml: &str| {
+        let form = layout_xml(xml).unwrap();
+        let all = laid_out(&form);
+        ["no", "title", "a", "b", "c"].map(|n| named(&all, n)[0].3)
+    };
+    let plain = places(&rows(body.clone()));
+    assert!(plain[4].x > plain[3].x && plain[1].w > plain[3].w, "{plain:?}");
+    assert_eq!(places(&rows(format!("<subformSet>{body}</subformSet>"))), plain);
+}

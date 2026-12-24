@@ -74,7 +74,7 @@ pub struct Metrics {
     /// Subset CIDFontType2 only: one bit per CID (below 65 536) whose glyph has an outline in the
     /// embedded program. See [`cids_with_outlines`].
     outlined_cids: Vec<u64>,
-    /// Subset simple font with an sfnt program only: one bit per code (0–255) whose glyph the
+    /// Subset simple font with a readable program only: one bit per code (0–255) whose glyph the
     /// program has. See [`codes_with_glyphs`].
     glyph_codes: Option<[u64; 4]>,
     /// Whether this font is an OCR placeholder font with no real letterforms (e.g. `/Glyphless`).
@@ -420,7 +420,8 @@ fn simple_glyph(
 /// The codes (0–255) of a subset simple font whose glyph its embedded sfnt program has: found
 /// by [`simple_glyph`] and, in a TrueType program, with an outline, unless the code shows white
 /// space. A subsetter drops the other glyphs, or leaves them empty, while the font's `/Widths`
-/// may still give every code a width. `None` without a readable sfnt program.
+/// may still give every code a width. A Type 1 or bare CFF program is asked by glyph name
+/// ([`codes_with_named_glyphs`]). `None` without a readable program.
 fn codes_with_glyphs(doc: &Document, font: &Dict, encoding: &HashMap<u32, String>, reads: &mut Reads<'_>) -> Option<[u64; 4]> {
     use skrifa::{MetadataProvider as _, raw::TableProvider as _};
     let descriptor = dict(doc, font.get(b"FontDescriptor"))?;
@@ -454,7 +455,92 @@ fn codes_with_glyphs(doc: &Document, font: &Dict, encoding: &HashMap<u32, String
         }
         return Some(bits);
     }
-    None
+    codes_with_named_glyphs(doc, font, &descriptor, encoding, reads)
+}
+
+/// Largest Type 1 or bare CFF program read for its glyph names.
+const MAX_NAMED_PROGRAM: usize = 4 << 20;
+
+/// [`codes_with_glyphs`] for a Type 1 or bare CFF program, which selects glyphs by name: the name
+/// `/Differences` gives the code, else the program's own encoding, or the letter of a named base
+/// encoding. pdfTeX gives the letters it dropped a width too, so an edit that typed one drew
+/// nothing (#4966). White space draws nothing either way and keeps its code.
+fn codes_with_named_glyphs(
+    doc: &Document,
+    font: &Dict,
+    descriptor: &Dict,
+    encoding: &HashMap<u32, String>,
+    reads: &mut Reads<'_>,
+) -> Option<[u64; 4]> {
+    use skrifa::{GlyphId, raw::ps};
+    let object = [b"FontFile".as_slice(), b"FontFile3".as_slice()].into_iter().find_map(|key| descriptor.get(key))?;
+    let object = doc.resolve(object);
+    let Object::Stream(stream) = object.as_ref() else { return None };
+    let bytes = reads.decode(stream, MAX_NAMED_PROGRAM)?;
+    let mut names = HashSet::new();
+    let mut built_in = [false; 256];
+    if let Ok(program) = ps::type1::Type1Font::new(&bytes) {
+        names.extend(program.glyph_names().map(|(_, name)| name.to_owned()));
+        let codes = program.encoding();
+        for (code, has) in (0u8..=255).zip(built_in.iter_mut()) {
+            *has = codes.as_ref().and_then(|e| e.map(code)).is_some_and(|gid| gid != GlyphId::NOTDEF);
+        }
+    } else {
+        let program = ps::cff::CffFontRef::new_cff(&bytes, 0, None).ok().filter(|p| !p.is_cid())?;
+        let named = |sid| program.string(sid).map(|name| String::from_utf8_lossy(name).into_owned());
+        names.extend(program.charset()?.iter().filter_map(|(_, sid)| named(sid)));
+        let codes = program.encoding();
+        for (code, has) in (0u8..=255).zip(built_in.iter_mut()) {
+            *has = codes.as_ref().and_then(|e| e.map(code)).is_some_and(|gid| gid != GlyphId::NOTDEF);
+        }
+    }
+    names.remove(".notdef");
+    let texts: HashSet<String> = names.iter().filter_map(|name| glyph_text(name)).collect();
+    let declared = font.get(b"Encoding").map(|e| doc.resolve(e));
+    let base_named = match declared.as_deref() {
+        Some(Object::Name(_)) => true,
+        Some(Object::Dict(d)) => d.get(b"BaseEncoding").is_some(),
+        _ => false,
+    };
+    let differences = declared.as_deref().and_then(Object::as_dict).map(|d| difference_names(doc, d)).unwrap_or_default();
+    let mut bits = [0u64; 4];
+    let mut resolved = false;
+    for (code, built_in) in (0u32..).zip(built_in) {
+        let text = encoding.get(&code);
+        let has = match differences.get(&code) {
+            Some(name) => names.contains(name),
+            None if base_named => text.is_some_and(|t| texts.contains(t)),
+            None => built_in,
+        };
+        resolved |= has;
+        if (has || text.and_then(|t| only_char(t)).is_some_and(char::is_whitespace))
+            && let Some(word) = bits.get_mut(code as usize / 64)
+        {
+            *word |= 1u64 << (code % 64);
+        }
+    }
+    // No code reaches a glyph by name: the renderer must find them another way.
+    resolved.then_some(bits)
+}
+
+/// The glyph names a font's `/Differences` gives its codes; a later entry replaces an earlier one.
+fn difference_names(doc: &Document, encoding: &Dict) -> HashMap<u32, String> {
+    let differences = encoding.get(b"Differences").map(|d| doc.resolve(d));
+    let mut code = 0u32;
+    let mut names = HashMap::new();
+    for item in differences.as_deref().and_then(Object::as_array).into_iter().flatten() {
+        match &*doc.resolve(item) {
+            Object::Int(n) => code = u32::try_from((*n).max(0)).unwrap_or(u32::MAX),
+            Object::Name(name) => {
+                if code < 256 {
+                    names.insert(code, String::from_utf8_lossy(name).into_owned());
+                }
+                code = code.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 /// Add or replace an editor-only cmap with a bounded Unicode format-12 table.
@@ -2195,6 +2281,64 @@ mod encoding_tests {
         let mut enc = Dict::new();
         enc.set(b"Differences".to_vec(), Object::Array(items));
         Object::Dict(enc)
+    }
+
+    /// A Type 1 program, made here, with the glyphs `A` and `B` at codes 65 and 66.
+    fn type1_program() -> Vec<u8> {
+        let encrypted = |data: &[u8], mut r: u16| -> Vec<u8> {
+            [0u8; 4]
+                .iter()
+                .chain(data)
+                .map(|plain| {
+                    let cipher = plain ^ r.to_be_bytes()[0];
+                    r = u16::from(cipher).wrapping_add(r).wrapping_mul(52845).wrapping_add(22719);
+                    cipher
+                })
+                .collect()
+        };
+        // 0 500 hsbw, endchar.
+        let glyph = encrypted(&[139, 248, 136, 13, 14], 4330);
+        let mut private = b"dup /Private 8 dict dup begin\n/RD {string currentfile exch readstring pop} executeonly def\n/ND {def} executeonly def\n/password 5839 def\n/Subrs 0 array\n/CharStrings 3 dict dup begin\n".to_vec();
+        for name in [".notdef", "A", "B"] {
+            private.extend(format!("/{name} {} RD ", glyph.len()).bytes());
+            private.extend(&glyph);
+            private.extend_from_slice(b" ND\n");
+        }
+        private.extend_from_slice(b"end\nend\nreadonly put\nmark currentfile closefile\n");
+        let mut out = b"%!PS-AdobeFont-1.0: Box 1\n12 dict begin\n/FontName /Box def\n/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\ndup 65 /A put\ndup 66 /B put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n".to_vec();
+        out.extend(encrypted(&private, 55665));
+        out
+    }
+
+    /// The same two glyphs as a bare CFF program, made here with fontTools.
+    const CFF_PROGRAM: &[u8] = &[
+        1, 0, 4, 1, 0, 1, 1, 1, 4, 66, 111, 120, 0, 1, 1, 1, 15, 139, 139, 248, 36, 248, 36, 5, 174, 15, 139, 208, 18, 178, 17, 0, 0, 0, 0, 1, 0, 34,
+        1, 0, 3, 1, 1, 4, 14, 24, 248, 136, 14, 248, 136, 139, 22, 248, 36, 248, 36, 6, 14, 248, 136, 139, 22, 248, 36, 248, 36, 6, 14,
+    ];
+
+    /// #4966: pdfTeX gives every code of a subset a width, the letters it dropped too. One of those typed in
+    /// an edit was written in the font and drew nothing.
+    #[test]
+    fn a_letter_a_type1_subset_dropped_is_not_encoded_in_it() {
+        for (key, program) in [("FontFile", type1_program()), ("FontFile3", CFF_PROGRAM.to_vec())] {
+            // Code 1 is `B` by its name; code 67 has a width and a name but no glyph.
+            let named = differences(vec![Object::Int(1), Object::name("B"), Object::Int(67), Object::name("C")]);
+            for enc in [None, Some(Object::name("WinAnsiEncoding")), Some(named)] {
+                let (mut doc, mut font) = simple("ABCDEF+Box", Some(32), enc);
+                let file = doc.add(Object::Stream(pdfcraft_cos::Stream::flate(Dict::new(), &program)));
+                font.set(b"Widths".to_vec(), Object::Array(vec![Object::Int(500); 256]));
+                let mut descriptor = Dict::new();
+                descriptor.set(b"Flags".to_vec(), Object::Int(32));
+                descriptor.set(key.as_bytes().to_vec(), Object::Ref(file));
+                font.set(b"FontDescriptor".to_vec(), Object::Dict(descriptor));
+                let metrics = Metrics::from_dict(&doc, &font);
+                assert!(metrics.encode("AB A").is_some(), "{key}: the letters it has, and a space");
+                assert_eq!(metrics.encode("C"), None, "{key}: no glyph");
+                // The whole font, not a subset, keeps what its widths say.
+                font.set(b"BaseFont".to_vec(), Object::name("Box"));
+                assert!(Metrics::from_dict(&doc, &font).encode("C").is_some());
+            }
+        }
     }
 
     /// The glyph list specification's hex forms: `uni` and groups of exactly four uppercase

@@ -1,12 +1,14 @@
 use std::collections::HashSet;
 
+use boa_engine::property::PropertyDescriptor;
+
 use super::host::host;
 use super::instances::instance_manager;
 use super::model::{MAX_DEPTH, XfaDoc, XfaEffect, XfaEvent, clip, payload, reset_names};
 use super::nodes::{node_index, node_object, noop, resolve_som, resolver, sink};
 use super::{
-    Attribute, Context, JsResult, JsString, JsValue, NativeFunction, ObjectInitializer, arg, data_object, function, js_string, platform, printd,
-    printf, printx, s, scand, text,
+    Attribute, Context, JsObject, JsResult, JsString, JsValue, NativeFunction, ObjectInitializer, arg, data_object, function, js_string, platform,
+    printd, printf, printx, s, scand, text,
 };
 
 // ── xfa.host, xfa.layout, xfa.event, app, console ───────────────────────────────────────────
@@ -277,7 +279,7 @@ pub(super) fn field_event(activity: &str) -> (&str, Option<&'static str>) {
 /// Defines the globals for one script on node `current`: `xfa` (`form`, `host`, `layout`, `event`,
 /// `resolveNode` and more; `xfa.event`'s target is that node and its name the XFA event name), a
 /// separate global `event` named as [`field_event`] gives, whose target is a document offering
-/// `numPages`, `getField`, `resetForm` and `exportDataObject`, `app`, `console`, `util`, and the nodes in scope by name,
+/// `numPages`, `URL`, `getField`, `resetForm` and `exportDataObject`, `app`, `console`, `util`, and the nodes in scope by name,
 /// with `_name` for each repeatable one's instance manager.
 pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current: usize) -> JsResult<()> {
     let rw = Attribute::CONFIGURABLE;
@@ -340,6 +342,10 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
         .function(NativeFunction::from_fn_ptr(get_field), js_string!("getField"), 1)
         .function(NativeFunction::from_fn_ptr(reset_form), js_string!("resetForm"), 1)
         .accessor(js_string!("numPages"), Some(page_count), None, rw)
+        // Forms look here for the site they were opened from. The folder stays private: only the
+        // file's name is given.
+        .property(js_string!("URL"), s(&format!("file:///{}", doc.file_name)), Attribute::READONLY)
+        .property(js_string!("documentFileName"), s(&doc.file_name), Attribute::READONLY)
         .build();
     let event_object = |ctx: &mut Context, name: &str, kind: Option<&str>, target: JsValue| {
         let mut o = ObjectInitializer::new(ctx);
@@ -386,6 +392,13 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
         .build();
     ctx.register_global_property(js_string!("xfa"), xfa, rw)?;
     ctx.register_global_property(js_string!("event"), acrobat_ev, rw)?;
+    super::objects::install(ctx)?;
+    // A script runs on its node, so the node's methods are there without `this` too: forms
+    // write `resolveNode("…")` bare, in events and in script objects.
+    for (name, many) in [("resolveNode", false), ("resolveNodes", true)] {
+        let bare = xfa_resolve(ctx, many)?;
+        ctx.register_global_property(JsString::from(name), bare, rw)?;
+    }
     ctx.register_global_property(js_string!("__xfa_this"), this_node, rw)?;
     let highlight_get = function(ctx, NativeFunction::from_fn_ptr(runtime_highlight));
     let highlight_set = function(ctx, NativeFunction::from_fn_ptr(set_runtime_highlight));
@@ -448,6 +461,9 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
         "this",
         "__xfa_this",
         "__xfa_src",
+        "__xfa_objects",
+        "resolveNode",
+        "resolveNodes",
         "eval",
         "arguments",
         "globalThis",
@@ -516,6 +532,28 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
                 defined.insert(alias);
             }
             defined.insert(name);
+        }
+        // The subform's script objects, made when a script first names one.
+        let objects = super::objects::names(&host(ctx)?.borrow(), scope);
+        for name in objects {
+            if !is_identifier(&name) || !defined.insert(name.clone()) {
+                continue;
+            }
+            let key = ObjectInitializer::new(ctx)
+                .property(js_string!("at"), JsValue::from(scope as f64), Attribute::READONLY)
+                .property(js_string!("name"), s(&name), Attribute::READONLY)
+                .build();
+            let get = NativeFunction::from_copy_closure_with_captures(
+                |_, _, key: &JsObject, ctx| {
+                    let at = key.get(js_string!("at"), ctx)?.to_number(ctx)? as usize;
+                    let name = text(&key.get(js_string!("name"), ctx)?, ctx)?;
+                    Ok(super::objects::object(ctx, at, &name)?.unwrap_or_default())
+                },
+                key,
+            );
+            let get = function(ctx, get);
+            let accessor = PropertyDescriptor::builder().get(get).set(JsValue::undefined()).enumerable(false).configurable(true);
+            ctx.global_object().define_property_or_throw(JsString::from(name.as_str()), accessor, ctx)?;
         }
     }
     Ok(())

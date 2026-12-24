@@ -2,11 +2,11 @@ use super::globals::{recalculate, relayout};
 use super::host::{HNode, XHost, host};
 use super::instances::{instance_manager, list_object};
 use super::model::{MAX_DEPTH, XfaEffect};
-use super::props;
 use super::{
     Attribute, Context, JsObject, JsProxy, JsResult, JsString, JsValue, NativeFunction, ObjectInitializer, arg, as_number, clip, error, function,
     js_string, s, text,
 };
+use super::{objects, props};
 
 // ── node objects ────────────────────────────────────────────────────────────────────────────
 
@@ -276,6 +276,20 @@ fn node_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
             Some(p) => instance_manager(ctx, p, &name)?,
             None => JsValue::undefined(),
         },
+        "selectedIndex" => {
+            let h = host(ctx)?.borrow();
+            JsValue::from(selected_index(&h, idx).map_or(-1.0, |i| i as f64))
+        }
+        "boundItem" => {
+            // The value a list saves for the text it shows (a text it doesn't list, as it is).
+            let bound = NativeFunction::from_copy_closure(move |_, args, ctx| {
+                let shown = text(&arg(args, 0), ctx)?;
+                let h = host(ctx)?.borrow();
+                let at = props::list_entries(&h, idx, 0).iter().position(|(_, t)| *t == shown);
+                Ok(s(&at.and_then(|i| saved_items(&h, idx).get(i).cloned()).unwrap_or(shown)))
+            });
+            function(ctx, bound).into()
+        }
         "resolveNode" => resolver(ctx, idx, false)?,
         "resolveNodes" => resolver(ctx, idx, true)?,
         "recalculate" => function(ctx, NativeFunction::from_fn_ptr(recalculate)).into(),
@@ -307,10 +321,27 @@ fn node_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
                 None if props::NODE_PROPS.contains(&other) => props::prop_object(ctx, idx, &props::node_prop_path(other))?,
                 // Members not modelled yet take any read or write without complaint.
                 None if SINK_MEMBERS.contains(&other) => sink(ctx)?,
-                None => JsValue::undefined(),
+                None => objects::object(ctx, idx, other)?.unwrap_or_default(),
             }
         }
     })
+}
+
+/// The values a choice list saves, in the order its items are shown: of its `<items>` the one marked
+/// `save="1"`, else the ones it shows.
+fn saved_items(h: &XHost, idx: usize) -> Vec<String> {
+    let lists = h.nodes.get(idx).map_or(0, |n| n.props.elements.iter().filter(|p| p.tag == "items").count());
+    let marked = h
+        .nodes
+        .get(idx)
+        .and_then(|n| n.props.elements.iter().filter(|p| p.tag == "items").position(|p| p.attrs.iter().any(|(k, v)| k == "save" && v.trim() == "1")));
+    props::list_entries(h, idx, marked.filter(|m| *m < lists).unwrap_or(0)).into_iter().map(|(_, text)| text).collect()
+}
+
+/// The place, from 0, of a choice list's value among its items; `None` with none picked.
+fn selected_index(h: &XHost, idx: usize) -> Option<usize> {
+    let value = &h.nodes.get(idx).filter(|n| !n.value.is_empty())?.value;
+    saved_items(h, idx).iter().position(|item| item == value)
 }
 
 fn node_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
@@ -329,6 +360,15 @@ fn node_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValu
         "rawValue" | "value" | "formattedValue" => {
             // Not a field: the property doesn't exist, as in Acrobat, and nothing is recorded.
             h.set_value(idx, value);
+        }
+        "selectedIndex" => {
+            // Past the list, and -1, nothing is picked.
+            let items = saved_items(&h, idx);
+            if items.is_empty() {
+                return Ok(JsValue::from(true));
+            }
+            let picked = as_number(&value).filter(|n| *n >= 0.0).and_then(|n| items.get(n as usize).cloned()).unwrap_or_default();
+            h.set_value(idx, picked);
         }
         "presence" => {
             let p = match value.as_str() {
@@ -380,7 +420,6 @@ const SINK_MEMBERS: &[&str] = &[
     "dataNode",
     "defaultValue",
     "editValue",
-    "selectedIndex",
     "event",
     "traversal",
 ];
@@ -441,6 +480,17 @@ pub(super) fn resolver(ctx: &mut Context, from: usize, many: bool) -> JsResult<J
             if let Some(parent) = parent {
                 return instance_manager(ctx, parent, child);
             }
+        }
+        // `Checks`, `Table1.Checks`: a script object, looked for outwards as a relative name is.
+        let holder = {
+            let h = host(ctx)?.borrow();
+            if container.is_empty() { objects::holder(&h, from, last) } else { resolve_som(&h, from, container).first().copied() }
+        };
+        if let Some(holder) = holder
+            && !many
+            && let Some(found) = objects::object(ctx, holder, last)?
+        {
+            return Ok(found);
         }
         Ok(JsValue::null())
     }
