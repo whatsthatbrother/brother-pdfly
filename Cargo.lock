@@ -2068,7 +2068,6 @@ dependencies = [
 [[package]]
 name = "craft-pdf"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3d597d241e1480be136940bfa5b5ec39f19d73ee#3d597d241e1480be136940bfa5b5ec39f19d73ee"
 dependencies = [
  "aes",
  "bytemuck",
@@ -4331,7 +4330,6 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.7.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3d597d241e1480be136940bfa5b5ec39f19d73ee#3d597d241e1480be136940bfa5b5ec39f19d73ee"
 dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
@@ -4372,7 +4370,6 @@ source = "git+https://github.com/storytold/craft-libs?rev=3d597d241e1480be136940
 [[package]]
 name = "hayro-syntax"
 version = "0.7.2"
-source = "git+https://github.com/storytold/craft-libs?rev=3d597d241e1480be136940bfa5b5ec39f19d73ee#3d597d241e1480be136940bfa5b5ec39f19d73ee"
 dependencies = [
  "flate2",
  "hayro-ccitt",

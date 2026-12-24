@@ -7,11 +7,11 @@ use std::process::Command;
 use serde_json::Value;
 
 const SHARED_REV: &str = "3d597d241e1480be136940bfa5b5ec39f19d73ee";
-const PACKAGES: &[(&str, &str)] =
-    &[("craft-pdf", "0.1.0"), ("hayro-interpret", "0.7.0"), ("hayro-syntax", "0.7.2"), ("hayro-jbig2", "0.3.0"), ("hayro-cmap", "0.1.0")];
+const PACKAGES: &[(&str, &str)] = &[("hayro-jbig2", "0.3.0"), ("hayro-cmap", "0.1.0")];
 
 /// The packages this repository keeps a changed copy of in `vendor/`.
-const LOCAL: [(&str, &str); 2] = [("lopdf", "0.45.0"), ("hayro", "0.7.1")];
+const LOCAL: [(&str, &str); 5] =
+    [("lopdf", "0.45.0"), ("hayro", "0.7.1"), ("hayro-interpret", "0.7.0"), ("hayro-syntax", "0.7.2"), ("craft-pdf", "0.1.0")];
 
 pub fn run(root: &Path) -> Result<(), String> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
@@ -24,7 +24,7 @@ pub fn run(root: &Path) -> Result<(), String> {
     }
     let metadata: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
     validate(root, &metadata)?;
-    println!("PDF reader: craft-pdf and the Hayro parser packages pinned to {SHARED_REV}; lopdf and hayro from vendor/");
+    println!("PDF reader: the Hayro JBIG2 and CMap packages pinned to {SHARED_REV}; craft-pdf, lopdf and the rest of Hayro from vendor/");
     Ok(())
 }
 

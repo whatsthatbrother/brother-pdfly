@@ -203,8 +203,8 @@ unset_env = ["CRAFT_FONTS_DIR", "CRAFT_FONTS_REQUIRED", "CRAFT_I18N_DIR", "CRAFT
 [patch.crates-io]
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
 hayro = { path = "vendor/hayro" }
-hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
-hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+hayro-interpret = { path = "vendor/hayro-interpret" }
+hayro-syntax = { path = "vendor/hayro-syntax" }
 hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
 hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
 hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
@@ -231,6 +231,7 @@ vello_cpu = { path = "vendor/vello_cpu" }
 # Our own releases, taken by checksum: vendor/README.md.
 [patch."https://github.com/storytold/craft-libs"]
 craft-update = { path = "vendor/craft-update" }
+craft-pdf = { path = "vendor/craft-pdf" }
 
 # Faster where Windows draws in software: vendor/README.md.
 [patch."https://github.com/storytold/egui.git"]
