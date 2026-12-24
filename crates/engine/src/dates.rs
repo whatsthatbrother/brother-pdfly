@@ -933,7 +933,7 @@ mod tests {
     }
 
     /// Hindi and Korean names are the same with and after a day number. Neither is Western
-    /// European, so the date-text path refuses them with what to use instead.
+    /// European: a build without their faces refuses them with what to use instead.
     #[test]
     fn hindi_and_korean_month_and_weekday_names() {
         assert_eq!(in_lang("d mmmm yyyy", "hi"), "7 मार्च 2026");
@@ -945,8 +945,9 @@ mod tests {
         for code in ["hi", "ko"] {
             s.set_date_language(Some(code)).unwrap();
             let text = s.today_text_for_pdf(Some("d mmmm yyyy"), None);
-            if code == "ko" && pdfcraft_fonts::document_korean_font().is_some() {
-                assert_eq!(text.as_deref(), Ok("14 11월 2023"));
+            let face = if code == "ko" { pdfcraft_fonts::document_korean_font() } else { pdfcraft_fonts::document_devanagari_font() };
+            if face.is_some() {
+                assert_eq!(text.as_deref(), Ok(if code == "ko" { "14 11월 2023" } else { "14 नवंबर 2023" }));
             } else {
                 assert!(text.unwrap_err().contains("dd.mm.yyyy"), "{code}");
             }
@@ -1033,8 +1034,8 @@ mod tests {
         assert_eq!(s.today_text_for_pdf(None, Some("es")).as_deref(), Ok("14. noviembre 2023"));
         assert_eq!(s.today_text_for_pdf(None, Some("cs")).as_deref(), Ok("14. listopadu 2023"), "no letter outside WinAnsi");
         assert_eq!(s.today_text_for_pdf(Some("dddd"), Some("ja")).is_ok(), japanese);
-        let e = s.today_text_for_pdf(Some("dddd"), Some("hi")).unwrap_err();
-        assert!(e.contains("मंगलवार") && e.contains("can't be written into the PDF"), "{e}");
+        let e = s.today_text_for_pdf(Some("dddd"), Some("te")).unwrap_err();
+        assert!(e.contains("మంగళవారం") && e.contains("can't be written into the PDF"), "{e}");
         assert!(s.today_text_for_pdf(Some("dd.mm.yyyy"), Some("ja")).is_ok(), "numbers are fine in any language");
         assert!(s.today_text_for_pdf(Some("yyyy\\ᚠmm\\ᚢ"), Some("ja")).unwrap_err().contains("ᚠᚢ"));
     }

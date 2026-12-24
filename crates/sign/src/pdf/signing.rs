@@ -641,7 +641,7 @@ fn appearance(
     opts: &SignOptions,
     shared: &mut SharedParts,
 ) -> Result<Stream, SignError> {
-    use pdfcraft_fonts::shaped_text::Han;
+    use pdfcraft_fonts::shaped_text::Faces;
     use pdfcraft_fonts::{first_undrawable, helvetica_width, inter_width, literal, undrawable_message, win_ansi, wrap, wrap_with};
     let turn = if matches!(turn, 90 | 180 | 270) { turn } else { 0 };
     let (rw, rh) = ((rect[2] - rect[0]).max(0.0), (rect[3] - rect[1]).max(0.0));
@@ -745,12 +745,12 @@ fn appearance(
         fonts.set(b"Helv".to_vec(), Object::Dict(font));
         ("Helv".to_string(), None)
     };
-    let han = Han::of(&[name, lines.concat().as_str()].concat());
+    let faces = Faces::of(&[name, lines.concat().as_str()].concat());
     let measure = |s: &str, sz: f64| -> f64 {
         if needs_unicode {
             inter_width(s, sz)
         } else if needs_scripts {
-            han.width(s, sz, true, helvetica_width)
+            faces.width(s, sz, true, helvetica_width)
         } else {
             helvetica_width(s, sz)
         }

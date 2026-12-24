@@ -3,6 +3,7 @@
 //! bundled here). What they lack (Thai, `č`, `Ж`) is measured in the bundled face that draws it.
 
 use crate::model::{Font, HAlign, Para, Rect, RichText, Run};
+use pdfcraft_fonts::shaped_text::Faces;
 use pdfcraft_fonts::{Std14, shaped_text};
 
 /// The standard-14 family a typeface maps to.
@@ -84,6 +85,8 @@ pub struct Face {
     /// Horizontal scale of the glyphs (`fontHorizontalScale`), as a fraction: widths are
     /// measured at it and the text is written with `Tz`.
     pub h_scale: f64,
+    /// The bundled faces of the text block it draws a part of; `None` for text drawn alone.
+    pub block: Option<Faces>,
 }
 
 impl Face {
@@ -98,6 +101,7 @@ impl Face {
             color: font.color.0,
             underline: font.underline,
             h_scale: font.h_scale.clamp(0.01, 10.0),
+            block: None,
         }
     }
 
@@ -112,6 +116,7 @@ impl Face {
             color: self.color,
             underline: run.underline.unwrap_or(self.underline),
             h_scale: run.h_scale.unwrap_or(self.h_scale).clamp(0.01, 10.0),
+            block: self.block,
         }
     }
 
@@ -135,7 +140,12 @@ impl Face {
         #[cfg(test)]
         MEASURED.with(|m| m.set(m.get().saturating_add(s.len() as u64)));
         let std14 = self.family.std14(self.bold, self.italic);
-        shaped_text::fallback_width(s, self.size, true, true, |t, size| std14.text_width(t, size)) * self.h_scale
+        self.faces(s).width(s, self.size, true, |t, size| std14.text_width(t, size)) * self.h_scale
+    }
+
+    /// The bundled faces that draw what the standard font lacks of `s`, in this face's weight and family.
+    pub fn faces(&self, s: &str) -> Faces {
+        self.block.unwrap_or_else(|| Faces::of(s)).beside(self.family.std14(self.bold, self.italic))
     }
 }
 
@@ -204,6 +214,7 @@ pub fn prefix(s: &str, max: usize) -> &str {
 /// Break the runs of a paragraph into words (spaces stay attached to the word before them).
 /// Embedded values take from `embed_left` bytes and are cut when it runs out; `embed` is asked
 /// for at most that many bytes of each.
+/// [`measured`] fills in their widths.
 fn words(runs: &[Run], base: &Face, embed: &dyn Fn(&str, usize) -> String, embed_left: &mut usize) -> Vec<Word> {
     let mut out = Vec::new();
     for run in runs {
@@ -234,16 +245,28 @@ fn words(runs: &[Run], base: &Face, embed: &dyn Fn(&str, usize) -> String, embed
         for ch in text.chars() {
             cur.push(ch);
             if ch == ' ' {
-                let width = face.width(&cur);
-                out.push(Word { text: std::mem::take(&mut cur), face: face.clone(), width, link: run.link.clone() });
+                out.push(Word { text: std::mem::take(&mut cur), face: face.clone(), width: 0.0, link: run.link.clone() });
             }
         }
         if !cur.is_empty() {
-            let width = face.width(&cur);
-            out.push(Word { text: cur, face, width, link: run.link.clone() });
+            out.push(Word { text: cur, face, width: 0.0, link: run.link.clone() });
         }
     }
     out
+}
+
+/// The words of every paragraph of `rich`, each measured, and to be drawn, in the bundled faces of the
+/// whole block: a word may not tell which of them its Han takes.
+fn measured(rich: &RichText, base: &Face, embed: &dyn Fn(&str, usize) -> String) -> Vec<Vec<Word>> {
+    // In order, so embedded fields share one text budget.
+    let mut embed_left = MAX_EMBEDDED;
+    let mut paragraphs: Vec<Vec<Word>> = rich.paragraphs.iter().map(|p| words(&p.runs, base, embed, &mut embed_left)).collect();
+    let block = Faces::of_lines(paragraphs.iter().flatten().map(|w| w.text.as_str()));
+    for w in paragraphs.iter_mut().flatten() {
+        w.face.block = Some(block);
+        w.width = w.face.width(&w.text);
+    }
+    paragraphs
 }
 
 /// Lay `rich` out inside `rect` with `para` and `base` face. `embed` resolves embedded fields to
@@ -255,10 +278,8 @@ pub fn layout(rich: &RichText, rect: Rect, para: &Para, base: &Face, embed: &dyn
         size: f64,
         first: bool,
     }
-    // Every paragraph's words first (the hang depends on the widest glyph), in order, so
-    // embedded fields share one text budget as they did paragraph by paragraph.
-    let mut embed_left = MAX_EMBEDDED;
-    let paragraphs: Vec<Vec<Word>> = rich.paragraphs.iter().map(|p| words(&p.runs, base, embed, &mut embed_left)).collect();
+    // Every paragraph's words first: the hang depends on the widest glyph.
+    let paragraphs = measured(rich, base, embed);
     // A negative textIndent is a hanging indent: the first line starts left of the others. It
     // never starts left of the box, so the others move in to make room, as other viewers lay
     // such labels out; never so far that a line after the first has no room for the widest
@@ -383,9 +404,7 @@ pub fn natural_width(rich: &RichText, para: &Para, base: &Face, embed: &dyn Fn(&
     // Unwrapped, every line is a paragraph's first line; the hang is as wide as asked, since the
     // box will be as wide as this.
     let (margin_left, first_indent) = indents(para, -para.text_indent);
-    let mut embed_left = MAX_EMBEDDED;
-    let widest =
-        rich.paragraphs.iter().map(|p| words(&p.runs, base, embed, &mut embed_left).iter().map(|w| w.width).sum::<f64>()).fold(0.0, f64::max);
+    let widest = measured(rich, base, embed).iter().map(|words| words.iter().map(|w| w.width).sum::<f64>()).fold(0.0, f64::max);
     (margin_left + first_indent + widest + para.margin_right).max(0.0)
 }
 

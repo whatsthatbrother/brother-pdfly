@@ -58,16 +58,14 @@ impl Session {
         self.write_new(&pdfcraft_create::from_images_with(images, resolution, page)?)
     }
 
-    /// A new document from plain text (US Letter, 11 pt Helvetica, or the bundled Inter face for
-    /// text with Latin, Greek or Cyrillic letters Helvetica can't draw). Text neither can draw is
-    /// refused, naming the line and the character (never set as `?`).
+    /// A new document from plain text (US Letter, 11 pt Helvetica, with the bundled faces for the
+    /// letters and scripts Helvetica can't draw). Text no font here can draw is refused, naming the line and the character (never set as `?`).
     pub fn create_from_text(&self, title: &str, text: &str) -> Result<Arc<Vec<u8>>, EditError> {
         self.write_new(&pdfcraft_create::from_text(title, text, pdfcraft_create::LETTER, 11.0)?)
     }
 
     /// [`Self::create_from_text`] for a report Brother Pdfly writes from documents (comment summaries,
-    /// compare reports), which can quote any language: when the bundled Inter face can't draw it
-    /// all, characters Helvetica can't draw are written as `[U+XXXX]`, and the report's first line
+    /// compare reports), which can quote any language: characters no font here can draw are written as `[U+XXXX]`, and the report's first line
     /// says so, rather than the report being refused.
     pub(crate) fn create_report(&self, title: &str, text: &str) -> Result<Arc<Vec<u8>>, EditError> {
         let (doc, _escaped) = pdfcraft_create::from_text_escaped(title, text, pdfcraft_create::LETTER, 11.0)?;

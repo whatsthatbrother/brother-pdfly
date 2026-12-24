@@ -214,12 +214,20 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
-- **Limits of day 9:** a line's direction comes from its own first letter, and the text keeps its alignment (left unless
-  the field or box says otherwise); Hindi, Telugu, Georgian and other scripts still come out as `?`, with a warning; Han
-  without kana takes the Japanese face when it has all of it, else the Chinese one (LXGW WenKai Lite, a brush-like
-  face, the only Chinese one small enough to ship); bold and serif text gets the same regular faces; a PDF made from a
-  plain text file, and the comment summary, still refuse or escape these letters; an XFA paragraph of Han without
-  spaces may be broken a character early or late.
+- **Round 2, day 10 (2026-12-24), left over from day 9, each with a test:** Hindi, Marathi, Nepali and Georgian drawn as `?`
+  or refused; a PDF made from a plain text file, and a comment summary or compare report, refusing or escaping every
+  script but Latin, Greek and Cyrillic (`crates/create/src/text_font.rs`: Arabic and Hebrew paragraphs start at the right
+  margin; a report escapes only what no face draws); bold and serif text drawn in the regular face where a bold or serif
+  one ships (Latin, Greek, Cyrillic and Japanese bold, Japanese serif); an XFA line of Han broken by the widths of another
+  face than it is drawn in (`crates/xfa/src/text.rs`, one face per text block). Glyph outlines are written to a tenth of a
+  unit, about a fifth smaller.
+- **Limits of day 10:** Telugu, Lao and other scripts without a face in craft-fonts still come out as `?`, with a warning
+  (a face has to be added to storytold/craft-fonts, or the fork has to point at a font repository of its own); Chinese,
+  Korean, Arabic, Hebrew, Thai, Devanagari and Georgian have only a regular sans-serif face there, so bold or serif text in
+  them looks regular; italic is upright in every script here; outside text files a line's direction comes from its own
+  first letter, and the text keeps its alignment (left unless the field or box says otherwise); Han without kana takes the
+  Japanese face when it has all of it, else the Chinese one (LXGW WenKai Lite, a brush-like face, the only Chinese one
+  small enough to ship); each distinct Chinese character adds about 4 KB to the file.
 - **Round 2, day 8 (2026-12-23), left over from days 1 to 5, each with a test:** table cells drawn as text objects of
   their own a little apart selected and edited as one line (#7086: `crates/edit/src/text/cells.rs`, by cells that line up
   in the rows next to them; a row drawn by one operator with wide jumps is still one line, gap 3); the wheel over a field

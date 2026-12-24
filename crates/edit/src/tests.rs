@@ -10386,16 +10386,13 @@ fn added_thai_text_wraps_between_dictionary_words() {
     // A first word that fits a row alone but not after the opening spaces breaks between clusters
     // on the first row rather than running past its end.
     let word = "ประปา";
-    let word_w = super::added::shaped_width(&t, word, false, pdfcraft_fonts::shaped_text::Han::of(&t.text));
-    let indent_w = super::added::shaped_width(&t, "      ", false, pdfcraft_fonts::shaped_text::Han::of(&t.text));
+    let word_w = super::added::shaped_width(&t, word, false, super::added::faces_of(&t));
+    let indent_w = super::added::shaped_width(&t, "      ", false, super::added::faces_of(&t));
     let width = word_w + indent_w / 2.0;
     let indented = AddedText { rect: [0.0, 0.0, width, 400.0], text: format!("      {word}"), ..t.clone() };
     let rows = super::added::lines(&indented);
     for row in &rows {
-        assert!(
-            super::added::shaped_width(&t, row, false, pdfcraft_fonts::shaped_text::Han::of(&t.text)) <= width + 0.5,
-            "{row:?} overflows {width}: {rows:?}"
-        );
+        assert!(super::added::shaped_width(&t, row, false, super::added::faces_of(&t)) <= width + 0.5, "{row:?} overflows {width}: {rows:?}");
     }
     assert!(rows.len() > 1 && rows[0].starts_with("      "), "{rows:?}");
     assert_eq!(rows.concat().trim_start(), word);

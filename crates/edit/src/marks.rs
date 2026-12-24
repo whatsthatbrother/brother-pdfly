@@ -1,15 +1,23 @@
-use pdfcraft_fonts::shaped_text::{Piece, ShapedFonts, clusters, fallback_pieces, first_undrawable_with_latin_in_line, needs_fallback, thai_message};
+use pdfcraft_fonts::shaped_text::{Faces, Piece, ShapedFonts, clusters, first_undrawable_with_latin_in_line, needs_fallback, thai_message};
 
 use super::{Dict, Document, EditError, Object, Rgb, added};
 
 /// The text of a header, footer or text watermark that the standard fonts lack, drawn as Add text
-/// draws it, Thai from the Thai face and other Latin, Greek and Cyrillic letters from Inter: Type 3 fonts added to the document once and to each page the mark goes on, beside the page
-/// font that draws the rest.
+/// draws it, from the bundled face of its script: Type 3 fonts added to the document once and to each page the
+/// mark goes on, beside the page font that draws the rest.
 #[derive(Default)]
 pub(crate) struct MarkText {
     shaped: ShapedFonts,
     /// The fonts, by the resource names the marked pages give them.
     fonts: Dict,
+    /// The standard font beside them, whose weight and family they take where they can.
+    font: Option<pdfcraft_fonts::Std14>,
+}
+
+/// The bundled faces for `line` beside `font`.
+fn faces(line: &str, font: Option<pdfcraft_fonts::Std14>) -> Faces {
+    let faces = Faces::of(line);
+    font.map_or(faces, |font| faces.beside(font))
 }
 
 impl MarkText {
@@ -21,11 +29,12 @@ impl MarkText {
         all: &[pdfcraft_model::Page],
         pages: &[usize],
         lines: impl IntoIterator<Item = &'a str>,
+        font: pdfcraft_fonts::Std14,
     ) -> Result<Self, EditError> {
-        let shape = |line: &str| fallback_pieces(line, true, true).map_err(|e| EditError::Invalid(thai_message(e, line)));
+        let shape = |line: &str| faces(line, Some(font)).pieces(line).map_err(|e| EditError::Invalid(thai_message(e, line)));
         let pieces = lines.into_iter().filter(|l| l.chars().any(needs_fallback)).map(shape).collect::<Result<Vec<_>, _>>()?;
         if pieces.is_empty() {
-            return Ok(Self::default());
+            return Ok(Self { font: Some(font), ..Self::default() });
         }
         let mut taken = Dict::new();
         for page in pages.iter().filter_map(|&i| all.get(i)) {
@@ -39,7 +48,12 @@ impl MarkText {
                 Object::Ref(doc.add(o))
             })
             .map_err(|(e, c)| EditError::Invalid(thai_message(e, &c.text)))?;
-        Ok(Self { shaped, fonts })
+        Ok(Self { shaped, fonts, font: Some(font) })
+    }
+
+    /// The width of `line` at `size` as [`Self::show`] draws it.
+    pub(crate) fn width(&self, line: &str, size: f64, latin: impl Fn(&str, f64) -> f64) -> f64 {
+        faces(line, self.font).width(line, size, true, latin)
     }
 
     /// Show `line` inside `BT … ET` from `x` on baseline `y` at `size`: what they draw from the fonts,
@@ -61,7 +75,7 @@ impl MarkText {
         let pieces = if self.fonts.is_empty() || !line.chars().any(needs_fallback) {
             plain()
         } else {
-            fallback_pieces(line, true, true).unwrap_or_else(|_| plain())
+            faces(line, self.font).pieces(line).unwrap_or_else(|_| plain())
         };
         self.shaped.show_line(out, &pieces, x, y, size, latin, pdfcraft_fonts::win_ansi, width, current);
     }

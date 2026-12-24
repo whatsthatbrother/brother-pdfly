@@ -1552,6 +1552,13 @@ fn cyrillic_text_files_and_comment_summaries_read_back_as_typed() {
     let (_, pdf) = s.convert_to_pdf("бележки.txt", &Arc::new(text.as_bytes().to_vec())).unwrap();
     let id = s.open_new("бележки.pdf", pdf).unwrap();
     assert_eq!(page_texts(&s, id), [text]);
+    // Other scripts too, where this build has their faces: joined, reordered and right to left, and still as typed.
+    if pdfcraft_fonts::document_devanagari_font().is_some() && pdfcraft_fonts::document_arabic_font().is_some() {
+        let text = "Notes\n欢迎来到北京。\nहिन्दी में\nსაქართველო\nسلام";
+        let (_, pdf) = s.convert_to_pdf("scripts.txt", &Arc::new(text.as_bytes().to_vec())).unwrap();
+        let id = s.open_new("scripts.pdf", pdf).unwrap();
+        assert_eq!(page_texts(&s, id), [text]);
+    }
     // A sticky note in Russian, summarized.
     let note = "Проверьте сумму в разделе 3";
     let hex: String = note.encode_utf16().map(|u| format!("{u:04X}")).collect();

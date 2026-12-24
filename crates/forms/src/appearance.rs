@@ -96,6 +96,8 @@ pub fn auto_text_size_by(width: f64, height: f64, multiline: bool, line_width: i
 pub struct TextBox {
     /// The `/DA` font from `/DR`, when it is one the appearance can draw with.
     font: Option<FontText>,
+    /// The bundled faces beside that font.
+    beside: shaped_text::Faces,
     /// Width and height inside the border and padding.
     inner_w: f64,
     inner_h: f64,
@@ -116,8 +118,10 @@ pub fn text_box(doc: &Document, f: &Field, w: &Widget) -> TextBox {
     let da = parse_da(wd.get(b"DA").and_then(|o| doc.resolve(o).as_string().map(|s| s.to_text())).as_deref().unwrap_or(&f.da));
     let pad = 2.0 + border_width(doc, &wd);
     let multiline = f.has(flags::MULTILINE);
+    let font = dr_font(doc, &da.font);
     TextBox {
-        font: dr_font(doc, &da.font).map(|(_, enc)| enc),
+        beside: faces_beside(doc, font.as_ref().map(|(font, _)| font), ""),
+        font: font.map(|(_, enc)| enc),
         inner_w: (place.layout_w - 2.0 * pad).max(1.0),
         inner_h: place.layout_h - 2.0 * pad,
         size: (da.size > 0.0 && da.size.is_finite()).then_some(da.size),
@@ -146,11 +150,13 @@ impl TextBox {
             if self.multiline { shown.split(['\n', '\r']).all(|l| holds(enc, l, skip_latin)) } else { holds(enc, &shown, skip_latin) }
         };
         let latin = !self.font.as_ref().is_some_and(|enc| can_show(enc, false));
-        let font = self.font.as_ref().filter(|enc| can_show(enc, latin)).unwrap_or(&FontText::WinAnsi);
-        let han = shaped_text::Han::of(&shown);
+        let own = self.font.as_ref().filter(|enc| can_show(enc, latin));
+        let faces = shaped_text::Faces::of(&shown);
+        let faces = if own.is_some() { faces.styled_as(self.beside) } else { faces };
+        let font = own.unwrap_or(&FontText::WinAnsi);
         let width_of = |t: &str, size: f64| {
             if latin {
-                han.width(t, size, false, |s, size| font.width(s, size))
+                faces.width(t, size, false, |s, size| font.width(s, size))
             } else {
                 shaped_text::fallback_width(t, size, false, false, |s, size| font.width(s, size))
             }
@@ -388,6 +394,16 @@ fn dr_font(doc: &Document, name: &str) -> Option<(Object, FontText)> {
         return None;
     }
     Some((entry, FontText::Simple(Box::new(Metrics::from_dict(doc, fd)))))
+}
+
+/// The bundled faces for `text` beside the font of a field: bold or serif as the font is, where they are.
+fn faces_beside(doc: &Document, font: Option<&Object>, text: &str) -> shaped_text::Faces {
+    let name = font.and_then(|font| doc.resolve(font).as_dict().and_then(|d| d.name(b"BaseFont")).map(|n| String::from_utf8_lossy(n).into_owned()));
+    let faces = shaped_text::Faces::of(text);
+    match name.and_then(|n| pdfcraft_fonts::Std14::recognise(&n)) {
+        Some((face, _)) => faces.beside(face),
+        None => faces,
+    }
 }
 
 /// A push button's caption, centered in a `width` × `height` box, in the font, size and color its
@@ -879,11 +895,11 @@ fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String]
         Some((o, enc)) => (da.font.clone(), o, enc),
         None => ("Helv".to_string(), helvetica(), FontText::WinAnsi),
     };
-    let han = shaped_text::Han::of(&text);
+    let faces = faces_beside(doc, Some(&font_obj), &text);
     let width_of = |text: &str, size: f64| {
         let standard = |s: &str, size: f64| enc.width(s, size);
         match (latin, thai) {
-            (true, _) => han.width(text, size, thai, standard),
+            (true, _) => faces.width(text, size, thai, standard),
             (false, true) => shaped_text::fallback_width(text, size, true, false, standard),
             (false, false) => standard(text, size),
         }
@@ -1006,7 +1022,7 @@ fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String]
             }
         }
     }
-    let (body, fonts, unencodable) = draw_lines(&shown, size, &font_name, font_obj, &enc, thai, latin);
+    let (body, fonts, unencodable) = draw_lines(&shown, size, &font_name, font_obj, &enc, thai, latin.then_some(faces));
     // Acrobat regenerates only what is inside /Tx BMC when it redraws a field (e.g. on focus
     // changes), discarding what came before it (issues #1613, #633). The background and border
     // therefore go inside the marked-content block too, so a redraw keeps them with the text.
@@ -1047,13 +1063,13 @@ fn draw_lines(
     font: Object,
     enc: &FontText,
     thai: bool,
-    latin: bool,
+    latin: Option<shaped_text::Faces>,
 ) -> (Vec<u8>, Dict, Option<char>) {
     let mut fonts = Dict::new();
     fonts.set(font_name.as_bytes().to_vec(), font);
     let lines: Vec<String> = shown.iter().map(|(_, _, text)| text.clone()).collect();
-    let (pieces, shaped) = if thai || latin {
-        shaped_text::fallback_appearance_lines(&lines, thai, latin, &mut fonts)
+    let (pieces, shaped) = if thai || latin.is_some() {
+        shaped_text::lines_with(&lines, thai, latin.is_some(), latin.unwrap_or_else(|| shaped_text::Faces::of("")), &mut fonts)
     } else {
         (lines.into_iter().map(|l| vec![Piece::Latin(l)]).collect(), ShapedFonts::default())
     };

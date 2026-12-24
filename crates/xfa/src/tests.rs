@@ -4840,6 +4840,7 @@ fn a_caption_without_a_font_or_a_reserve_takes_room_in_its_fields_font() {
         color: [0.0; 3],
         underline: false,
         h_scale: 1.0,
+        block: None,
     };
     let courier_room = text::Face { family: crate::text::Family::Courier, ..helvetica(10.0) }.width("Name:") + 2.0;
     let mut rooms = Vec::new();
@@ -5966,6 +5967,7 @@ fn faces_measure_text_at_their_standard_14_widths() {
         color: [0.0; 3],
         underline: false,
         h_scale: 1.0,
+        block: None,
     };
     let sample = "Mill Wax 0123 Departure Date";
     for (family, bold, italic, std14) in [
@@ -9141,4 +9143,27 @@ fn live_form_shares_the_value_allowance_between_fields_and_draws() {
     assert!(limited.truncated);
     assert_eq!(limited.root.children[0].value, "value");
     assert!(limited.root.children[1].value.is_empty());
+}
+
+/// The lines of a Chinese paragraph are broken by the widths of the face the whole paragraph is drawn in:
+/// each fits the box and has no room for the next character. A line without a character only the Chinese face
+/// has was measured in the Japanese one, whose marks are narrower.
+#[test]
+fn chinese_lines_break_by_the_face_they_are_drawn_in() {
+    use pdfcraft_fonts::shaped_text::Faces;
+    if pdfcraft_fonts::document_chinese_font().is_none() {
+        return;
+    }
+    let text = format!("{}欢迎", "北京，，".repeat(20));
+    let items =
+        positioned(&format!(r#"<draw x="1in" y="0" w="2in" h="4in"><font typeface="Arial" size="10pt"/><value><text>{text}</text></value></draw>"#));
+    let lines: Vec<_> = items.iter().filter_map(|i| if let Item::Text(s) = i { Some(s) } else { None }).collect();
+    assert!(lines.len() > 4 && lines.iter().map(|l| l.text.as_str()).collect::<String>() == text, "{lines:?}");
+    let whole = Faces::of(&text);
+    let width = |s: &str| whole.width(s, 10.0, true, |_, _| 0.0);
+    for pair in lines.windows(2) {
+        assert!(width(&pair[0].text) <= 144.0 + 0.01, "{:?}", pair[0].text);
+        assert!(width(&format!("{}{}", pair[0].text, pair[1].text.chars().next().unwrap())) > 144.0, "room is left after {:?}", pair[0].text);
+        assert_eq!(pair[0].face.faces(&pair[0].text), whole);
+    }
 }

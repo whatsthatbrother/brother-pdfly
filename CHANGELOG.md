@@ -4,9 +4,12 @@
 
 ### New
 
-- **Chinese, Japanese, Korean, Arabic and Hebrew** are drawn in added text, text boxes, form fields, Fill & Sign, stamps, headers,
-  footers, watermarks, visible signatures and redaction overlay text, Arabic joined and right to left. They came out as
-  question marks or were refused.
+- **Chinese, Japanese, Korean, Arabic, Hebrew, Hindi and Georgian** are drawn in added text, text boxes, form fields, Fill & Sign,
+  stamps, headers, footers, watermarks, visible signatures and redaction overlay text, Arabic joined and right to left. They
+  came out as question marks or were refused.
+- **PDFs made from text files, and comment summaries,** hold the same languages. Text files with them were refused, and
+  summaries showed codes in place of the letters.
+- **Bold and Times text** draws Japanese in a bold or serif face, and Greek and Cyrillic in bold, beside the rest.
 - **Č, ć, đ, ğ, ş, Greek and Cyrillic letters** are drawn in text boxes, Fill & Sign text, headers, footers and
   watermarks, stamp and line captions, and XFA forms. They came out as question marks or were refused.
 

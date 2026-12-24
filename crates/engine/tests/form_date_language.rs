@@ -246,7 +246,7 @@ fn fill_with(doc: &mut Document, name: &str, value: &str) {
 }
 
 /// Month names in the date language that no font of the field can draw are drawn in English,
-/// never as `?` ("18-?????-26" in Hindi); a font that holds them keeps them (#5303). Russian,
+/// never as `?` ("18-?????-26" in Telugu); a font that holds them keeps them (#5303). Russian,
 /// Czech and Greek names keep theirs in a Helvetica field too: the bundled Inter face draws the
 /// letters Helvetica lacks (#6822).
 #[test]
@@ -254,13 +254,13 @@ fn date_names_no_field_font_can_draw_are_drawn_in_english() {
     let _names = names_lock();
     let date = "AFDate_FormatEx(\"dd-mmm-yy\");";
     let fields = [("helv", "Helv", date), ("song", "Song", date)];
-    for (language, local) in [("ru", "окт."), ("cs", "říj"), ("hi", "अक्तू॰"), ("el", "Οκτ")] {
+    for (language, local) in [("ru", "окт."), ("cs", "říj"), ("te", "అక్టో"), ("el", "Οκτ")] {
         use_form_date_language(language);
         let mut doc = form(&fields);
         fill(&mut doc, "helv");
         fill(&mut doc, "song");
         let helv = appearance(&doc, "helv");
-        if language == "hi" {
+        if language == "te" {
             assert!(contains(&helv, b"(18-Oct-26) Tj"), "{language}: {}", String::from_utf8_lossy(&helv));
         } else {
             assert!(contains(&helv, b"(18-) Tj") && contains(&helv, b"/PCLa"), "{language}: {}", String::from_utf8_lossy(&helv));
@@ -286,8 +286,8 @@ fn format_scripts_print_dates_in_english_where_the_field_cannot_draw_them() {
     let _names = names_lock();
     let script = "event.value = event.value ? util.printd(\"dd-mmm-yy\", util.scand(\"dd-mm-yy\", event.value)) + \" !\" : \"\";";
     let fields = [("helv", "Helv", script), ("song", "Song", script)];
-    // Hindi: no font of a Helvetica field draws its letters, the bundled faces included.
-    use_form_date_language("hi");
+    // Telugu: no font of a Helvetica field draws its letters, the bundled faces included.
+    use_form_date_language("te");
     let mut doc = form(&fields);
     fill(&mut doc, "helv");
     fill(&mut doc, "song");
@@ -295,14 +295,14 @@ fn format_scripts_print_dates_in_english_where_the_field_cannot_draw_them() {
     assert!(contains(&helv, b"(18-Oct-26 !) Tj"), "{}", String::from_utf8_lossy(&helv));
     assert!(!helv.contains(&b'?'), "{}", String::from_utf8_lossy(&helv));
     assert!(pdfcraft_forms::undrawn_fields(&doc).is_empty());
-    assert!(contains(&appearance(&doc, "song"), &ucs2("18-अक्तू॰-26 !")));
+    assert!(contains(&appearance(&doc, "song"), &ucs2("18-అక్టో-26 !")));
     // A script whose text has no English either keeps it, reported as undrawn.
     let greeting = [("hi", "Helv", "event.value = \"ᚠᚢ \" + util.printd(\"mmm\", new Date(2026, 9, 18));")];
     let mut doc = form(&greeting);
     fill(&mut doc, "hi");
     assert_eq!(pdfcraft_forms::undrawn_fields(&doc), [("hi".to_string(), 'ᚠ')]);
     // The English run is the appearance's alone: scripts go on printing the date language.
-    assert_eq!(printd("dd-mmm-yy", "18-अक्तू॰-26"), "18-अक्तू॰-26|18-अक्तू॰-26");
+    assert_eq!(printd("dd-mmm-yy", "18-అక్టో-26"), "18-అక్టో-26|18-అక్టో-26");
     // Russian names a Helvetica field draws from the bundled face need no English run (#6822).
     use_form_date_language("ru");
     let mut doc = form(&fields);
@@ -320,8 +320,8 @@ fn format_scripts_print_dates_in_english_where_the_field_cannot_draw_them() {
 fn an_english_run_that_prints_the_stored_value_is_drawn() {
     let _names = names_lock();
     let script = "event.value = util.printd(\"dd-mmm-yy\", util.scand(\"dd-mmm-yy\", event.value));";
-    // Hindi, whose letters no font of a Helvetica field draws (#6822 draws Russian there).
-    use_form_date_language("hi");
+    // Telugu, whose letters no font of a Helvetica field draws (#6822 draws Russian there).
+    use_form_date_language("te");
     let mut doc = form(&[("helv", "Helv", script), ("fails", "Helv", "throw new Error(\"no\");")]);
     fill_with(&mut doc, "helv", "18-Oct-26");
     let helv = appearance(&doc, "helv");

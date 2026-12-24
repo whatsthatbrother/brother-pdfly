@@ -258,7 +258,7 @@ fn add_header_footer_in_place(doc: &mut Document, pages: &[usize], hf: &HeaderFo
             thai_lines.extend(hf.text.iter().flat_map(|t| expand(t, number, count, bates, cx).lines().map(str::to_owned).collect::<Vec<_>>()));
         }
     }
-    let thai = MarkText::new(doc, &all, pages, thai_lines.iter().map(String::as_str))?;
+    let thai = MarkText::new(doc, &all, pages, thai_lines.iter().map(String::as_str), hf.font.std14(false, false))?;
     for (k, &i) in pages.iter().enumerate() {
         let page = &all[i];
         let (number, bates) = (number_of(k)?, bates_of(k)?);
@@ -358,7 +358,7 @@ impl Slots<'_> {
             for (li, line) in lines.iter().enumerate() {
                 // Centred and right-aligned text is placed by its width in the chosen face.
                 let face = |s: &str, size: f64| hf.font.width(s, size, false, false);
-                let tw = fallback_width(line, size, true, true, face);
+                let tw = self.thai.width(line, size, face);
                 let x = match slot % 3 {
                     0 => left,
                     1 => (w - tw) / 2.0,
@@ -435,7 +435,11 @@ fn add_watermark_in_place(doc: &mut Document, pages: &[usize], wm: &Watermark, r
     }
     let opacity = wm.opacity.clamp(0.0, 1.0);
     let lines: Vec<&str> = text.lines().collect();
-    let thai = if wm.source.is_none() { MarkText::new(doc, &page_list(doc), pages, lines.iter().copied())? } else { MarkText::default() };
+    let thai = if wm.source.is_none() {
+        MarkText::new(doc, &page_list(doc), pages, lines.iter().copied(), pdfcraft_fonts::Std14::Helvetica)?
+    } else {
+        MarkText::default()
+    };
     for &i in pages {
         let page = page_list(doc)[i].clone();
         let (w, h) = page.display_size(doc);

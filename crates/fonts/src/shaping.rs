@@ -38,6 +38,14 @@ pub enum ShapedScript {
     Chinese,
     /// Hangul.
     Korean,
+    /// Hindi, Marathi, Nepali.
+    Devanagari,
+    Georgian,
+    /// [`Self::Latin`] beside bold text.
+    LatinBold,
+    /// [`Self::Japanese`] beside bold text, and beside a serif face.
+    JapaneseBold,
+    JapaneseSerif,
 }
 
 impl ShapedScript {
@@ -50,6 +58,11 @@ impl ShapedScript {
             Self::Japanese => crate::document_japanese_font_for_style(false, false),
             Self::Chinese => crate::document_chinese_font(),
             Self::Korean => crate::document_korean_font(),
+            Self::Devanagari => crate::document_devanagari_font(),
+            Self::Georgian => crate::document_georgian_font(),
+            Self::LatinBold => crate::document_latin_fonts(true).into_iter().next(),
+            Self::JapaneseBold => crate::document_japanese_font_for_style(false, true),
+            Self::JapaneseSerif => crate::document_japanese_font_for_style(true, false),
         }
     }
 }
@@ -62,6 +75,11 @@ fn face(script: ShapedScript) -> Option<&'static (FontRef<'static>, ShaperData)>
     static JAPANESE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static CHINESE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static KOREAN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static DEVANAGARI: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static GEORGIAN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static LATIN_BOLD: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static JAPANESE_BOLD: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static JAPANESE_SERIF: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     let cache = match script {
         ShapedScript::Arabic => &FACE,
         ShapedScript::Hebrew => &HEBREW,
@@ -70,6 +88,11 @@ fn face(script: ShapedScript) -> Option<&'static (FontRef<'static>, ShaperData)>
         ShapedScript::Japanese => &JAPANESE,
         ShapedScript::Chinese => &CHINESE,
         ShapedScript::Korean => &KOREAN,
+        ShapedScript::Devanagari => &DEVANAGARI,
+        ShapedScript::Georgian => &GEORGIAN,
+        ShapedScript::LatinBold => &LATIN_BOLD,
+        ShapedScript::JapaneseBold => &JAPANESE_BOLD,
+        ShapedScript::JapaneseSerif => &JAPANESE_SERIF,
     };
     cache
         .get_or_init(|| {
@@ -166,13 +189,19 @@ fn shape_script(text: &str, rtl: bool, kind: ShapedScript) -> Result<Vec<ShapedC
         ShapedScript::Arabic => script::ARABIC,
         ShapedScript::Hebrew => script::HEBREW,
         ShapedScript::Thai => script::THAI,
-        ShapedScript::Latin => match latin_run(text) {
+        ShapedScript::Devanagari => script::DEVANAGARI,
+        ShapedScript::Georgian => script::GEORGIAN,
+        ShapedScript::Latin | ShapedScript::LatinBold => match latin_run(text) {
             LatinRun::Greek => script::GREEK,
             LatinRun::Cyrillic => script::CYRILLIC,
             LatinRun::Latin => script::LATIN,
         },
-        ShapedScript::Japanese if text.chars().any(|c| matches!(c, '\u{3041}'..='\u{30ff}')) => script::HIRAGANA,
-        ShapedScript::Japanese | ShapedScript::Chinese => script::HAN,
+        ShapedScript::Japanese | ShapedScript::JapaneseBold | ShapedScript::JapaneseSerif
+            if text.chars().any(|c| matches!(c, '\u{3041}'..='\u{30ff}')) =>
+        {
+            script::HIRAGANA
+        }
+        ShapedScript::Japanese | ShapedScript::JapaneseBold | ShapedScript::JapaneseSerif | ShapedScript::Chinese => script::HAN,
         ShapedScript::Korean => script::HANGUL,
     });
     // Preserve the historical Arabic per-character mapping; Hebrew, Thai and Latin marks stay with their base.

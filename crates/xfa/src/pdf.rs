@@ -710,7 +710,7 @@ impl Emitter<'_> {
         for (i, step) in steps.iter().enumerate() {
             if let Some(Item::Text(s)) = step.item().map(bare)
                 && s.text.chars().any(shaped_text::needs_fallback)
-                && let Ok(pieces) = shaped_text::fallback_pieces(&s.text, true, true)
+                && let Ok(pieces) = s.face.faces(&s.text).pieces(&s.text)
             {
                 thai.insert(i, pieces);
             }

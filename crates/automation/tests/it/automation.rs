@@ -6190,17 +6190,17 @@ fn fill_and_sign_through_tools() {
     assert!(page_text(&mut a, doc)[0].contains("14 de noviembre"));
     assert!(matches!(a.call("fill_sign_date_format", &json!({ "format": "yyy" })), Err(ToolError::InvalidArgs(_))));
     // A date the PDF's text font can't hold is refused, not saved as "?".
-    match a.call("fill_sign_add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 300], "format": "dddd", "language": "hi" })) {
-        Err(ToolError::InvalidArgs(e)) => assert!(e.contains("मंगलवार") && e.contains("can't be written into the PDF"), "{e}"),
+    match a.call("fill_sign_add", &json!({ "doc": doc, "page": 1, "type": "date", "at": [20, 300], "format": "dddd", "language": "te" })) {
+        Err(ToolError::InvalidArgs(e)) => assert!(e.contains("మంగళవారం") && e.contains("can't be written into the PDF"), "{e}"),
         other => panic!("expected a refusal, got {other:?}"),
     }
-    let f = ok(&mut a, "fill_sign_date_format", json!({ "format": "dddd", "language": "hi" }));
+    let f = ok(&mut a, "fill_sign_date_format", json!({ "format": "dddd", "language": "te" }));
     assert_eq!(
         (f["today"].as_str(), f["unwritable"].as_str()),
         (
-            Some("मंगलवार"),
+            Some("మంగళవారం"),
             Some(
-                "मंगलवार"
+                "మంగళవారం"
                     .chars()
                     .fold(String::new(), |mut all, c| {
                         if !all.contains(c) {
@@ -6529,15 +6529,15 @@ fn creating_and_reducing_through_tools() {
 #[test]
 fn creating_from_text_refuses_what_the_font_cannot_draw() {
     let dir = workdir("create-undrawable");
-    std::fs::write(dir.join("kr.txt"), "ABC 제안서 시험").unwrap();
+    std::fs::write(dir.join("runes.txt"), "ABC ᚠᚢ 시험").unwrap();
     let mut a = auto(&dir);
     let refused = |r: Result<Vec<Content>, ToolError>| match r {
-        Err(ToolError::InvalidArgs(m) | ToolError::Failed(m)) => assert!(m.contains("U+C81C"), "{m}"),
+        Err(ToolError::InvalidArgs(m) | ToolError::Failed(m)) => assert!(m.contains("U+16A0"), "{m}"),
         other => panic!("expected a refusal, got {other:?}"),
     };
-    assert!(matches!(a.call("doc_create", &json!({ "from": "text", "text": "ABC 제안서 시험" })), Err(ToolError::InvalidArgs(_))));
-    refused(a.call("doc_create", &json!({ "from": "text", "text": "ABC 제안서 시험" })));
-    refused(a.call("doc_create", &json!({ "from": "text", "path": "kr.txt" })));
+    assert!(matches!(a.call("doc_create", &json!({ "from": "text", "text": "ABC ᚠᚢ 시험" })), Err(ToolError::InvalidArgs(_))));
+    refused(a.call("doc_create", &json!({ "from": "text", "text": "ABC ᚠᚢ 시험" })));
+    refused(a.call("doc_create", &json!({ "from": "text", "path": "runes.txt" })));
     // WinAnsi characters, line breaks and tabs are still fine.
     let d = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Price: 5 € at café\r\n\tnext\u{c}page two" }))["doc"].as_u64().unwrap();
     assert_eq!(page_text(&mut a, d).len(), 2);
@@ -9354,7 +9354,7 @@ fn text_the_standard_fonts_cannot_draw_is_never_silent_through_tools() {
     let out = ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "text", "at": [20, 300], "text": "ᛋᚢ" }));
     warned(&out, &["U+16CB"]);
     // A sticky note draws an icon, not its text: nothing to say.
-    let out = ok(&mut a, "comment_add", json!({ "doc": doc, "page": 1, "type": "note", "at": [40, 40], "contents": "签名 OK", "author": "Ada" }));
+    let out = ok(&mut a, "comment_add", json!({ "doc": doc, "page": 1, "type": "note", "at": [40, 40], "contents": "签名 ᚠ OK", "author": "Ada" }));
     assert!(out.get("warnings").is_none(), "{out}");
     // Permanent `?`: refused.
     refused(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [20, 340], "text": "ᛗᚢ" }), "pass `path`");
@@ -9362,12 +9362,12 @@ fn text_the_standard_fonts_cannot_draw_is_never_silent_through_tools() {
     ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "signature", "at": [20, 380], "text": "Саша" }));
     refused(&mut a, "redact_mark", json!({ "doc": doc, "page": 1, "rect": [10, 400, 190, 420], "overlay": "ᚲᚢ" }), "\"ᚲ\" (U+16B2)");
     refused(&mut a, "doc_flatten", json!({ "doc": doc }), "nothing was flattened");
-    refused(&mut a, "doc_create", json!({ "from": "text", "text": "Notes\n第二行" }), "(line 2)");
+    refused(&mut a, "doc_create", json!({ "from": "text", "text": "Notes\n第二行 ᚠ" }), "(line 2)");
     // A summary quotes the note: escaped, not refused, not `?`.
     ok(&mut a, "comments_summarize", json!({ "doc": doc, "out": "summary.pdf" }));
     let summary = ok(&mut a, "doc_open", json!({ "path": "summary.pdf" }))["doc"].as_u64().unwrap();
     let text = page_text(&mut a, summary).join("\n");
-    assert!(text.contains("[U+7B7E][U+540D] OK") && text.contains("[U+XXXX]"), "{text}");
+    assert!(text.contains("[U+16A0] OK") && text.contains("[U+XXXX]"), "{text}");
     assert!(!text.contains("?? OK"), "{text}");
 }
 

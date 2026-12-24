@@ -129,6 +129,11 @@ pub fn document_korean_font() -> Option<&'static EmbeddedFace> {
     CRAFT_FONTS.iter().find(|f| f.has_script("Hang"))
 }
 
+/// The face for Georgian text written into PDFs: the first `Geor` face. `None` without craft-fonts.
+pub fn document_georgian_font() -> Option<&'static EmbeddedFace> {
+    CRAFT_FONTS.iter().find(|f| f.has_script("Geor"))
+}
+
 /// A real Japanese document face matching serif/sans and weight where available.
 /// Sans text prefers BIZ UDPGothic Bold or Regular. Missing weights fall back to Regular;
 /// serif text keeps the document Mincho preference. No synthetic weight or slant is applied.

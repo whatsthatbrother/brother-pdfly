@@ -23,10 +23,11 @@ pub fn is_thai(c: char) -> bool {
     matches!(u32::from(c), 0x0E00..=0x0E7F)
 }
 
-/// Thai vowel signs and tone marks drawn on the consonant before them, and Sara Am, which the
-/// face splits over it: a line never breaks before one, so a mark stays on its letter.
+/// Characters drawn on the one before them: Thai vowel signs, tone marks and Sara Am, which the face splits
+/// over its consonant, and Devanagari vowel signs and marks. A line never breaks before one, so a mark
+/// stays on its letter.
 pub fn joins_previous(c: char) -> bool {
-    matches!(u32::from(c), 0x0E31 | 0x0E33..=0x0E3A | 0x0E47..=0x0E4E)
+    matches!(u32::from(c), 0x0E31 | 0x0E33..=0x0E3A | 0x0E47..=0x0E4E | 0x0900..=0x0903 | 0x093A..=0x093C | 0x093E..=0x094F | 0x0951..=0x0957 | 0x0962 | 0x0963 | 0x200C | 0x200D)
 }
 
 /// Why Thai text can't be drawn, for a message an agent or user can act on.
@@ -58,32 +59,49 @@ pub fn latin_message(e: GlyphError, text: &str) -> String {
 }
 
 /// Whether a generated appearance draws `c` from one of the bundled faces rather than the standard font:
-/// [`latin_fallback`], and Arabic, Hebrew, Chinese, Japanese and Korean where this build has a face
+/// [`latin_fallback`], and Arabic, Hebrew, Chinese, Japanese, Korean, Devanagari and Georgian where this build has a face
 /// with it. Never Thai, which is asked for apart. The marks that only steer the direction count: they
 /// are not drawn at all.
 pub fn bundled_fallback(c: char) -> bool {
-    is_bidi_control(c) || script_of(c, ShapedScript::Japanese).is_some()
+    is_bidi_control(c) || script_of(c, Faces::REGULAR).is_some()
 }
 
-/// The face that draws `c`, `han` first for Han and kana; `None` for the standard font.
-fn script_of(c: char, han: ShapedScript) -> Option<ShapedScript> {
+/// The face that draws `c`; `None` for the standard font.
+fn script_of(c: char, faces: Faces) -> Option<ShapedScript> {
     if matches!(c, '\n' | '\r') || is_thai(c) || crate::win_ansi_encodable(c) {
         return None;
     }
     let has = |script: &ShapedScript| script_has(*script, c);
+    let only = |script: ShapedScript| Some(script).filter(has);
     if is_hebrew(c) {
-        return Some(ShapedScript::Hebrew).filter(has);
+        return only(ShapedScript::Hebrew);
     }
     if is_arabic(c) {
-        return Some(ShapedScript::Arabic).filter(has);
+        return only(ShapedScript::Arabic);
     }
     if is_hangul(c) {
-        return Some(ShapedScript::Korean).filter(has);
+        return only(ShapedScript::Korean);
+    }
+    if is_devanagari(c) {
+        return only(ShapedScript::Devanagari);
+    }
+    if matches!(u32::from(c), 0x10A0..=0x10FF | 0x1C90..=0x1CBF | 0x2D00..=0x2D2F) {
+        return only(ShapedScript::Georgian);
     }
     if crate::is_wide(c) || matches!(c, '\u{ff61}'..='\u{ffee}') {
-        return [han, ShapedScript::Japanese, ShapedScript::Chinese, ShapedScript::Korean].into_iter().find(has);
+        let styled = (faces.han == ShapedScript::Japanese).then_some(match (faces.bold, faces.serif) {
+            (true, _) => ShapedScript::JapaneseBold,
+            (false, true) => ShapedScript::JapaneseSerif,
+            (false, false) => ShapedScript::Japanese,
+        });
+        let regular = [faces.han, ShapedScript::Japanese, ShapedScript::Chinese, ShapedScript::Korean];
+        return styled.into_iter().chain(regular).find(has);
     }
-    latin_has(c).then_some(ShapedScript::Latin)
+    only(if faces.bold { ShapedScript::LatinBold } else { ShapedScript::Latin }).or_else(|| only(ShapedScript::Latin))
+}
+
+fn is_devanagari(c: char) -> bool {
+    matches!(u32::from(c), 0x0900..=0x097F | 0xA8E0..=0xA8FF)
 }
 
 /// The face for the Han in `text`, one for all of it: the Japanese one when `text` has kana or nothing it
@@ -124,16 +142,17 @@ fn is_bidi_control(c: char) -> bool {
 /// algorithm, UAX #9), its direction taken from its first letter. An error when a run can't be shaped
 /// (no Thai face, a missing character).
 pub fn fallback_pieces(line: &str, thai: bool, latin: bool) -> Result<Vec<Piece>, GlyphError> {
-    pieces_with(line, thai, latin, han_face([line]))
+    pieces_with(line, thai, latin, Faces::of(line), None)
 }
 
-/// [`fallback_pieces`] with the face for Han given, so that the lines of one text share it.
-fn pieces_with(line: &str, thai: bool, latin: bool, han: ShapedScript) -> Result<Vec<Piece>, GlyphError> {
+/// [`fallback_pieces`] with the faces given, so that the lines of one text share them, and the direction
+/// (right to left or not) of the paragraph the line is from, if known.
+fn pieces_with(line: &str, thai: bool, latin: bool, faces: Faces, rtl: Option<bool>) -> Result<Vec<Piece>, GlyphError> {
     let turns = |c: char| is_bidi_control(c) || is_arabic(c) || is_hebrew(c);
     if !latin || !line.chars().any(|c| turns(c) && bundled_fallback(c)) {
-        return run_pieces(line, thai, latin, han);
+        return run_pieces(line, thai, latin, faces);
     }
-    let info = ParagraphBidiInfo::new(line, None);
+    let info = ParagraphBidiInfo::new(line, rtl.map(|rtl| if rtl { unicode_bidi::Level::rtl() } else { unicode_bidi::Level::ltr() }));
     let (levels, runs) = info.visual_runs(0..line.len());
     // The spaces and marks among right-to-left letters are drawn by the letters' face, which mirrors
     // the brackets.
@@ -143,12 +162,12 @@ fn pieces_with(line: &str, thai: bool, latin: bool, han: ShapedScript) -> Result
         let rtl = levels.get(run.start).is_some_and(unicode_bidi::Level::is_rtl);
         let text: String = line.get(run).unwrap_or_default().chars().filter(|c| !is_bidi_control(*c)).collect();
         if !rtl {
-            pieces.extend(run_pieces(&text, thai, latin, han)?);
+            pieces.extend(run_pieces(&text, thai, latin, faces)?);
             continue;
         }
         let mut segments: Vec<(Option<ShapedScript>, String)> = Vec::new();
         for c in text.chars() {
-            let own = script_of(c, han);
+            let own = script_of(c, faces);
             let script = if own.is_none() && !c.is_alphanumeric() && script_has(neutral, c) { Some(neutral) } else { own };
             match segments.last_mut() {
                 Some((kind, s)) if *kind == script => s.push(c),
@@ -164,6 +183,11 @@ fn pieces_with(line: &str, thai: bool, latin: bool, han: ShapedScript) -> Result
         }
     }
     Ok(pieces)
+}
+
+/// Whether the paragraph `text` runs right to left: its first letter does, and a face here draws it.
+pub fn is_rtl_paragraph(text: &str) -> bool {
+    text.chars().any(|c| (is_arabic(c) || is_hebrew(c)) && bundled_fallback(c)) && ParagraphBidiInfo::new(text, None).paragraph_level.is_rtl()
 }
 
 fn mirrored(c: char) -> char {
@@ -183,14 +207,16 @@ fn mirrored(c: char) -> char {
 }
 
 /// The pieces of left-to-right text, in typing order.
-fn run_pieces(line: &str, thai: bool, latin: bool, han: ShapedScript) -> Result<Vec<Piece>, GlyphError> {
-    let kind = |c: char| if thai && is_thai(c) { Some(ShapedScript::Thai) } else { latin.then(|| script_of(c, han)).flatten() };
+fn run_pieces(line: &str, thai: bool, latin: bool, faces: Faces) -> Result<Vec<Piece>, GlyphError> {
+    let kind = |c: char| if thai && is_thai(c) { Some(ShapedScript::Thai) } else { latin.then(|| script_of(c, faces)).flatten() };
     let mut runs: Vec<(Option<ShapedScript>, String)> = Vec::new();
     for c in line.chars() {
-        let k = kind(c);
+        // A joiner belongs to the Devanagari it stands in; elsewhere it is Arabic's.
+        let joins = matches!(c, '\u{200c}' | '\u{200d}') && runs.last().is_some_and(|(k, _)| *k == Some(ShapedScript::Devanagari));
+        let k = if joins { Some(ShapedScript::Devanagari) } else { kind(c) };
         // A combining mark the standard font lacks is drawn on its letter by the bundled face:
         // the letter moves from the standard font's run into a run of the face's.
-        if k == Some(ShapedScript::Latin)
+        if matches!(k, Some(ShapedScript::Latin | ShapedScript::LatinBold))
             && is_mark(c)
             && let Some((None, s)) = runs.last_mut()
             && let Some(base) = s.chars().last().filter(|b| latin_has(*b) && !matches!(b, '\n' | '\r'))
@@ -200,7 +226,7 @@ fn run_pieces(line: &str, thai: bool, latin: bool, han: ShapedScript) -> Result<
                 runs.pop();
             }
             match runs.last_mut() {
-                Some((Some(ShapedScript::Latin), s)) => s.extend([base, c]),
+                Some((run, s)) if *run == k => s.extend([base, c]),
                 _ => runs.push((k, [base, c].into_iter().collect())),
             }
             continue;
@@ -222,24 +248,67 @@ fn is_mark(c: char) -> bool {
 /// measured by `standard`. Text with nothing for the fallback faces, or that they can't shape, is
 /// measured by `standard` as a whole (drawing then reports why).
 pub fn fallback_width(text: &str, size: f64, thai: bool, latin: bool, standard: impl Fn(&str, f64) -> f64) -> f64 {
-    width_with(text, size, (thai, latin, Han::of(text)), standard)
+    width_with(text, size, (thai, latin, Faces::of(text)), standard)
 }
 
-/// The face that draws the Han of a text, for measuring parts of it: their widths differ, and a part may
-/// not tell which it is.
+/// The bundled faces that draw a text: one for all of its Han, and what goes with the weight and family of
+/// the standard font beside them. Parts of a text are measured with the faces of the whole: their widths
+/// differ, and a part may not tell which they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Han(ShapedScript);
+pub struct Faces {
+    han: ShapedScript,
+    bold: bool,
+    serif: bool,
+}
 
-impl Han {
-    /// The one [`fallback_appearance_lines`] draws the lines of `text` in.
+impl Faces {
+    const REGULAR: Self = Self { han: ShapedScript::Japanese, bold: false, serif: false };
+
+    /// The regular, sans-serif faces for `text`.
     pub fn of(text: &str) -> Self {
-        Self(han_face([text]))
+        Self::of_lines([text])
     }
 
-    /// The face that draws the Chinese, Japanese or Korean character `c` of the text; `None` for other
-    /// characters, and where this build has no face with it.
+    /// [`Self::of`] a text in several pieces.
+    pub fn of_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Self {
+        Self { han: han_face(lines), ..Self::REGULAR }
+    }
+
+    /// These, beside text in the standard `font`: Latin, Greek and Cyrillic letters take its weight,
+    /// Japanese its weight or its serifs. The other scripts have only a regular face here.
+    #[must_use]
+    pub fn beside(self, font: crate::Std14) -> Self {
+        let name = font.base_font();
+        self.styled(name.contains("Bold"), name.starts_with("Times"))
+    }
+
+    /// [`Self::beside`] by weight and family.
+    #[must_use]
+    pub fn styled(self, bold: bool, serif: bool) -> Self {
+        Self { bold, serif, ..self }
+    }
+
+    /// These, in the weight and family of `other`.
+    #[must_use]
+    pub fn styled_as(self, other: Self) -> Self {
+        self.styled(other.bold, other.serif)
+    }
+
+    /// The face that draws `c`, of the scripts written left to right without Thai's rules: Chinese,
+    /// Japanese, Korean, Devanagari and Georgian. `None` for other characters, and where this build has no
+    /// face with it.
     pub fn face_of(self, c: char) -> Option<ShapedScript> {
-        script_of(c, self.0).filter(|s| matches!(s, ShapedScript::Japanese | ShapedScript::Chinese | ShapedScript::Korean))
+        script_of(c, self).filter(|s| !matches!(s, ShapedScript::Arabic | ShapedScript::Hebrew | ShapedScript::Latin | ShapedScript::LatinBold))
+    }
+
+    /// [`fallback_pieces`] of a line of the text, Thai and all.
+    pub fn pieces(self, line: &str) -> Result<Vec<Piece>, GlyphError> {
+        pieces_with(line, true, true, self, None)
+    }
+
+    /// [`Self::pieces`] of a line of a paragraph that runs right to left or not ([`is_rtl_paragraph`]).
+    pub fn paragraph_pieces(self, line: &str, rtl: bool) -> Result<Vec<Piece>, GlyphError> {
+        pieces_with(line, true, true, self, Some(rtl))
     }
 
     /// [`fallback_width`] of `part` of the text, with `latin`.
@@ -248,14 +317,14 @@ impl Han {
     }
 }
 
-/// Which characters a face other than the standard one draws: Thai, the rest, and in which face Han.
-type Faces = (bool, bool, Han);
+/// Which characters a face other than the standard one draws: Thai, the rest, and in which faces.
+type Drawn = (bool, bool, Faces);
 
-fn width_with(text: &str, size: f64, (thai, latin, han): Faces, standard: impl Fn(&str, f64) -> f64) -> f64 {
+fn width_with(text: &str, size: f64, (thai, latin, faces): Drawn, standard: impl Fn(&str, f64) -> f64) -> f64 {
     if !text.chars().any(|c| (thai && is_thai(c)) || (latin && bundled_fallback(c))) {
         return standard(text, size);
     }
-    match measured_pieces(text, (thai, latin, han)).as_deref() {
+    match measured_pieces(text, (thai, latin, faces)).as_deref() {
         Some(pieces) => pieces_width(pieces, size, 0.0, standard),
         None => standard(text, size),
     }
@@ -263,14 +332,14 @@ fn width_with(text: &str, size: f64, (thai, latin, han): Faces, standard: impl F
 
 /// [`fallback_pieces`] of `text`, short runs remembered: layout measures the same characters again and
 /// again, and Chinese and Japanese lines are measured one character at a time.
-fn measured_pieces(text: &str, faces: Faces) -> Option<std::rc::Rc<[Piece]>> {
-    let (thai, latin, Han(han)) = faces;
-    let pieces = || pieces_with(text, thai, latin, han).ok().map(std::rc::Rc::from);
+fn measured_pieces(text: &str, drawn: Drawn) -> Option<std::rc::Rc<[Piece]>> {
+    let (thai, latin, faces) = drawn;
+    let pieces = || pieces_with(text, thai, latin, faces, None).ok().map(std::rc::Rc::from);
     if text.len() > MAX_REMEMBERED_RUN {
         return pieces();
     }
     PIECES.with(|cache| {
-        let key = (text.to_owned(), faces);
+        let key = (text.to_owned(), drawn);
         if let Some(known) = cache.borrow().get(&key) {
             return known.clone();
         }
@@ -284,7 +353,7 @@ fn measured_pieces(text: &str, faces: Faces) -> Option<std::rc::Rc<[Piece]>> {
     })
 }
 
-type RememberedPieces = HashMap<(String, Faces), Option<std::rc::Rc<[Piece]>>>;
+type RememberedPieces = HashMap<(String, Drawn), Option<std::rc::Rc<[Piece]>>>;
 
 thread_local! {
     /// What [`measured_pieces`] made on this thread, `None` for text the faces can't shape.
@@ -416,6 +485,27 @@ type ClusterKey = (ShapedScript, String, Vec<(u32, u64, u64)>, u64);
 
 fn cluster_key(c: &ShapedCluster) -> ClusterKey {
     (c.script, c.text.clone(), c.glyphs.iter().map(|(id, [x, y])| (*id, x.to_bits(), y.to_bits())).collect(), c.advance.to_bits())
+}
+
+/// The distinct clusters of a long text, in the order they first come: all [`ShapedFonts::new`] needs of it.
+#[derive(Default)]
+pub struct Distinct {
+    seen: HashSet<ClusterKey>,
+    clusters: Vec<ShapedCluster>,
+}
+
+impl Distinct {
+    /// Keep the clusters of a line that aren't kept yet.
+    pub fn add(&mut self, line: Vec<Piece>) {
+        for p in line {
+            let Piece::Shaped(clusters) = p else { continue };
+            self.clusters.extend(clusters.into_iter().filter(|c| self.seen.insert(cluster_key(c))));
+        }
+    }
+
+    pub fn clusters(&self) -> &[ShapedCluster] {
+        &self.clusters
+    }
 }
 
 /// The Type 3 fonts that draw a set of shaped clusters, one glyph per distinct cluster. The
@@ -570,11 +660,17 @@ pub fn appearance_lines(lines: &[String], fonts: &mut Dict) -> (Vec<Vec<Piece>>,
 /// `PCLa…`. A line whose runs can't be shaped, and every line when a glyph can't be read, is left
 /// to the standard font, which writes `?` for what it lacks; the caller reports that.
 pub fn fallback_appearance_lines(lines: &[String], thai: bool, latin: bool, fonts: &mut Dict) -> (Vec<Vec<Piece>>, ShapedFonts) {
+    lines_with(lines, thai, latin, Faces::of_lines(lines.iter().map(String::as_str)), fonts)
+}
+
+/// [`fallback_appearance_lines`] with the `faces` of the text the lines are from.
+pub fn lines_with(lines: &[String], thai: bool, latin: bool, faces: Faces, fonts: &mut Dict) -> (Vec<Vec<Piece>>, ShapedFonts) {
     let plain = |l: &String| vec![Piece::Latin(l.clone())];
     let needs = |c: char| (thai && is_thai(c)) || (latin && bundled_fallback(c));
-    let han = han_face(lines.iter().map(String::as_str));
-    let pieces: Vec<Vec<Piece>> =
-        lines.iter().map(|l| if l.chars().any(needs) { pieces_with(l, thai, latin, han).unwrap_or_else(|_| plain(l)) } else { plain(l) }).collect();
+    let pieces: Vec<Vec<Piece>> = lines
+        .iter()
+        .map(|l| if l.chars().any(needs) { pieces_with(l, thai, latin, faces, None).unwrap_or_else(|_| plain(l)) } else { plain(l) })
+        .collect();
     let prefix = if thai { "PCTh" } else { "PCLa" };
     match ShapedFonts::new(clusters(pieces.iter().map(Vec::as_slice)), shaped_glyph, &Dict::new(), fonts, prefix, &mut |o| o).map_err(|(e, _)| e) {
         Ok(shaped) => (pieces, shaped),
@@ -585,8 +681,8 @@ pub fn fallback_appearance_lines(lines: &[String], thai: bool, latin: bool, font
 /// `line` drawn on a page of its own accord: its pieces, and the fonts that draw what the standard one
 /// lacks, built into `fonts` as direct objects ([`store_streams`]) under names starting `prefix` that
 /// neither `taken` nor `fonts` has. An error, with nothing built, when a face can't draw it.
-pub fn line_fonts(line: &str, taken: &Dict, fonts: &mut Dict, prefix: &str) -> Result<(Vec<Piece>, ShapedFonts), GlyphError> {
-    let pieces = fallback_pieces(line, true, true)?;
+pub fn line_fonts(line: &str, faces: Faces, taken: &Dict, fonts: &mut Dict, prefix: &str) -> Result<(Vec<Piece>, ShapedFonts), GlyphError> {
+    let pieces = faces.pieces(line)?;
     let shaped = ShapedFonts::new(clusters([pieces.as_slice()]), shaped_glyph, taken, fonts, prefix, &mut |o| o).map_err(|(e, _)| e)?;
     Ok((pieces, shaped))
 }
@@ -675,8 +771,15 @@ fn type3_font(clusters: &[&ShapedCluster], outlines: &HashMap<(ShapedScript, u32
         for (id, [dx, dy]) in &c.glyphs {
             let Some(g) = outlines.get(&(c.script, *id)) else { continue };
             for contour in &g.contours {
-                for (j, p) in contour.iter().enumerate() {
-                    paths.extend(format!("{} {} {}\n", n((p[0] + dx) * 1000.0), n((p[1] + dy) * 1000.0), if j == 0 { "m" } else { "l" }).bytes());
+                // A ten-thousandth of an em is finer than any printer; more digits only make the file larger.
+                let unit = |v: f64| (v * 10_000.0).round() / 10.0;
+                let mut last = None;
+                for p in contour {
+                    let at = [unit(p[0] + dx), unit(p[1] + dy)];
+                    if last != Some(at) {
+                        paths.extend(format!("{} {} {}\n", n(at[0]), n(at[1]), if last.is_none() { "m" } else { "l" }).bytes());
+                    }
+                    last = Some(at);
                 }
                 paths.extend_from_slice(b"h\n");
                 let b = [g.bbox[0] + dx, g.bbox[1] + dy, g.bbox[2] + dx, g.bbox[3] + dy];
@@ -719,6 +822,11 @@ fn type3_font(clusters: &[&ShapedCluster], outlines: &HashMap<(ShapedScript, u32
                 ShapedScript::Hebrew => "Hebrew",
                 ShapedScript::Thai => "Thai",
                 ShapedScript::Latin => "Inter",
+                ShapedScript::LatinBold => "InterSemiBold",
+                ShapedScript::JapaneseBold => "JapaneseBold",
+                ShapedScript::JapaneseSerif => "JapaneseSerif",
+                ShapedScript::Devanagari => "Devanagari",
+                ShapedScript::Georgian => "Georgian",
                 ShapedScript::Japanese => "Japanese",
                 ShapedScript::Chinese => "Chinese",
                 ShapedScript::Korean => "Korean",
@@ -924,12 +1032,52 @@ mod tests {
         };
         assert!(glyphs("بب").difference(&glyphs("ب")).count() >= 2);
         // A part of a text is as wide as the text's face draws it, whatever it would take alone.
-        let em = |han: Han| han.width("，。", 1.0, true, |_, _| 0.0);
-        assert!((em(Han::of("，。")) - fallback_width("，。", 1.0, true, true, |_, _| 0.0)).abs() < 1e-9);
-        assert!(em(Han::of("欢迎，。")) > em(Han::of("東京，。")) * 1.02, "the Chinese face sets the marks wider");
+        let em = |faces: Faces| faces.width("，。", 1.0, true, |_, _| 0.0);
+        assert!((em(Faces::of("，。")) - fallback_width("，。", 1.0, true, true, |_, _| 0.0)).abs() < 1e-9);
+        assert!(em(Faces::of("欢迎，。")) > em(Faces::of("東京，。")) * 1.02, "the Chinese face sets the marks wider");
         // Lines of one text share the face, whatever each could do alone.
         let (lines, _) = fallback_appearance_lines(&["北京".into(), "欢迎".into()], true, true, &mut Dict::new());
         assert!(clusters(lines.iter().map(Vec::as_slice)).all(|c| c.script == ShapedScript::Chinese));
+    }
+
+    /// Hindi and Georgian have faces: a joiner stays in its word, and a line never breaks before a vowel sign.
+    #[test]
+    fn hindi_and_georgian_are_drawn_from_their_faces() {
+        if crate::document_devanagari_font().is_none() || crate::document_georgian_font().is_none() {
+            return;
+        }
+        for (text, script) in [("हिन्दी", ShapedScript::Devanagari), ("क्\u{200d}ष", ShapedScript::Devanagari), ("საქართველო", ShapedScript::Georgian)]
+        {
+            let pieces = fallback_pieces(text, true, true).unwrap();
+            assert!(matches!(&pieces[..], [Piece::Shaped(c)] if c.iter().all(|c| c.script == script)), "{pieces:?}");
+            assert_eq!(first_undrawable_with_latin(text), None);
+        }
+        // The vowel sign typed after its letter is drawn before it, in one cluster that copies as typed.
+        let ki = shape(ShapedScript::Devanagari, "कि", false).unwrap();
+        assert_eq!(ki.len(), 1);
+        assert!(ki[0].text == "कि" && ki[0].glyphs.len() == 2, "{ki:?}");
+        let lines =
+            crate::wrap_with("किताबकिताबकिताब", 10.0, 20.0, |s, size| fallback_width(s, size, true, true, |_, _| 0.0));
+        assert!(lines.len() > 2 && lines.iter().all(|l| l.chars().next().is_some_and(|c| !joins_previous(c))), "{lines:?}");
+    }
+
+    /// Beside bold text the letters are bold, and Japanese takes serifs beside Times, where there are such faces.
+    #[test]
+    fn letters_take_the_weight_and_serifs_of_the_text_beside_them() {
+        let scripts = |line: &str, font: crate::Std14| -> Vec<ShapedScript> {
+            let pieces = Faces::of(line).beside(font).pieces(line).unwrap();
+            let mut all: Vec<ShapedScript> = clusters([pieces.as_slice()]).map(|c| c.script).collect();
+            all.dedup();
+            all
+        };
+        assert_eq!(scripts("Жълт", crate::Std14::HelveticaBold), [ShapedScript::LatinBold]);
+        assert_eq!(scripts("Жълт", crate::Std14::TimesRoman), [ShapedScript::Latin]);
+        if crate::document_japanese_font().is_none() || crate::document_chinese_font().is_none() {
+            return;
+        }
+        assert_eq!(scripts("東京タワー", crate::Std14::HelveticaBold), [ShapedScript::JapaneseBold]);
+        assert_eq!(scripts("東京タワー", crate::Std14::TimesRoman), [ShapedScript::JapaneseSerif]);
+        assert_eq!(scripts("欢迎", crate::Std14::HelveticaBold), [ShapedScript::Chinese], "there is no bold Chinese face");
     }
 
     #[test]

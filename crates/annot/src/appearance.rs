@@ -27,13 +27,13 @@ pub fn text_width(text: &str, size: f64) -> f64 {
 
 /// [`text_width`] in the standard `face` a text box draws its other text in.
 pub fn text_width_in(face: pdfcraft_fonts::Std14, text: &str, size: f64) -> f64 {
-    shaped_text::fallback_width(text, size, true, true, |s, size| face.text_width(s, size))
+    measure_parts_of(face, text)(text, size)
 }
 
 /// The width of a part of `text`, a word or a line, as a text box holding all of it in `face` draws it.
 pub(crate) fn measure_parts_of(face: pdfcraft_fonts::Std14, text: &str) -> impl Fn(&str, f64) -> f64 + use<> {
-    let han = shaped_text::Han::of(text);
-    move |s, size| han.width(s, size, true, |s, size| face.text_width(s, size))
+    let faces = shaped_text::Faces::of(text).beside(face);
+    move |s, size| faces.width(s, size, true, |s, size| face.text_width(s, size))
 }
 
 /// `text` wrapped `width` wide as [`text_width`] measures it; a Thai mark stays on its letter.
@@ -1670,7 +1670,7 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
     // resources, whose streams `apply_appearance` stores in the document); the rest, and what
     // those can't draw (as `?`, which `undrawable_text` reports), in the box's standard face.
     let mut fonts = font_resources(face);
-    let (pieces, shaped) = shaped_text::fallback_appearance_lines(&lines, true, true, &mut fonts);
+    let (pieces, shaped) = shaped_text::lines_with(&lines, true, true, shaped_text::Faces::of(&text).beside(face), &mut fonts);
     let mut current = None;
     for pieces in &pieces {
         if y < rect[1] - size {

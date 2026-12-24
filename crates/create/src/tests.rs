@@ -155,19 +155,19 @@ fn text_keeps_leading_spaces_and_tabs() {
 /// Brother Pdfly generates writes such characters as [U+XXXX] and says so.
 #[test]
 fn text_helvetica_cannot_draw_is_refused_or_escaped() {
-    let err = from_text("notes", "Café —\tok\r\n\u{c}第二页 notes", LETTER, 11.0).unwrap_err();
+    let err = from_text("notes", "Café —\tok\r\n\u{c}ᚠᚢ notes", LETTER, 11.0).unwrap_err();
     let CreateError::Invalid(msg) = &err else { panic!("{err:?}") };
-    assert!(msg.contains("(line 2)") && msg.contains("\"第\" (U+7B2C)") && msg.contains("Cyrillic letters"), "{msg}");
+    assert!(msg.contains("(line 2)") && msg.contains("\"ᚠ\" (U+16A0)"), "{msg}");
     // Western European text, tabs, CRLF and form feeds included, still converts.
     from_text("notes", "Café —\tok\r\n\u{c}Seite zwei: Grüße", LETTER, 11.0).unwrap();
-    let (doc, escaped) = from_text_escaped("Summary of Comments on 报告.pdf", "Comment: 签名 ok\nPage 2", LETTER, 11.0).unwrap();
+    let (doc, escaped) = from_text_escaped("Summary of Comments on 报告.pdf", "Comment: ᚱᚢ ok\nPage 2", LETTER, 11.0).unwrap();
     assert_eq!(escaped, 2);
     let doc = reopen(&doc);
     let p = pages(&doc);
     let c = doc.resolve(p[0].get(b"Contents").unwrap());
     let Object::Stream(s) = &*c else { panic!() };
     let shown = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
-    assert!(shown.contains("(Comment: [U+7B7E][U+540D] ok) Tj") && shown.contains(&format!("({ESCAPED_NOTE}) Tj")), "{shown}");
+    assert!(shown.contains("(Comment: [U+16B1][U+16A2] ok) Tj") && shown.contains(&format!("({ESCAPED_NOTE}) Tj")), "{shown}");
     assert!(!shown.contains('?'), "{shown}");
     // Nothing to escape: no note.
     let (doc, escaped) = from_text_escaped("r", "Plain report", LETTER, 11.0).unwrap();
@@ -243,18 +243,54 @@ fn text_with_cyrillic_is_set_in_the_bundled_face() {
     assert_eq!(per_page(&cyrillic), per_page(&latin));
 }
 
-/// Text the bundled face can't draw all of keeps the Helvetica way: refused, naming the first
-/// character neither face draws, or, for text Brother Pdfly generates, escaped as before. Text it draws
+/// Every script a bundled face draws is set beside Helvetica, once per document, and reads back as typed;
+/// a right-to-left paragraph starts at the right margin, its wrapped lines too.
+#[test]
+fn text_in_other_scripts_is_set_beside_helvetica() {
+    let faces = [
+        pdfcraft_fonts::document_chinese_font(),
+        pdfcraft_fonts::document_devanagari_font(),
+        pdfcraft_fonts::document_georgian_font(),
+        pdfcraft_fonts::document_arabic_font(),
+    ];
+    if faces.iter().any(Option::is_none) {
+        eprintln!("skipping text_in_other_scripts_is_set_beside_helvetica: built without craft-fonts");
+        return;
+    }
+    let text = format!("Notes\n欢迎来到北京。\nमंगलवार को हिन्दी\nსაქართველო\n{}\u{c}Жълтата 北京 ok", "سارة المنصوري ".repeat(12));
+    let (doc, escaped) = from_text_escaped("r", &text, LETTER, 11.0).unwrap();
+    assert_eq!(escaped, 0);
+    let doc = reopen(&doc);
+    let contents = page_contents(&doc);
+    assert_eq!(contents.len(), 2, "a form feed starts a page");
+    assert!(contents.iter().all(|c| !c.contains('?') && !c.contains("[U+")), "{contents:?}");
+    // Where each piece of the first page starts: `1 0 0 1 x y Tm`.
+    let placed: Vec<(f64, f64)> = contents[0]
+        .split(" Tm ")
+        .filter_map(|part| {
+            let mut at = part.rsplit(' ').map(|v| v.parse::<f64>().ok());
+            let y = at.next()??;
+            Some((at.next()??, y))
+        })
+        .collect();
+    let top = placed[0].1;
+    let starts = |line: f64| placed.iter().filter(|(_, y)| (y - (top - line * 13.75)).abs() < 0.01).map(|(x, _)| *x).fold(f64::INFINITY, f64::min);
+    assert!((0..4).all(|line| (starts(f64::from(line)) - 72.0).abs() < 0.01), "{placed:?}");
+    assert!(starts(4.0).is_finite() && starts(5.0) > 72.5, "wrapped, and set from the right: {placed:?}");
+}
+
+/// Text no face here can draw all of is refused, naming the first such character, or, for text Brother
+/// Pdfly generates, has only those characters escaped. Text Inter draws
 /// all of is set in it with nothing escaped, and Western European text stays in Helvetica.
 #[test]
-fn text_the_bundled_face_cannot_draw_is_refused_or_escaped_as_before() {
-    let err = from_text("t", "Бележка\nПодпис: 签名", LETTER, 11.0).unwrap_err();
+fn text_no_face_can_draw_is_refused_or_escaped() {
+    let err = from_text("t", "Бележка\nПодпис: ᚱᚢ", LETTER, 11.0).unwrap_err();
     let CreateError::Invalid(msg) = &err else { panic!("{err:?}") };
-    assert!(msg.contains("(line 2)") && msg.contains("\"签\" (U+7B7E)"), "{msg}");
-    let (doc, escaped) = from_text_escaped("r", "Бележка: 签名", LETTER, 11.0).unwrap();
-    assert_eq!(escaped, 9, "every character Helvetica can't draw, as before");
-    let shown = page_contents(&reopen(&doc)).join("\n");
-    assert!(shown.contains(&format!("({ESCAPED_NOTE}) Tj")) && shown.contains("([U+0411][U+0435]"), "{shown}");
+    assert!(msg.contains("(line 2)") && msg.contains("\"ᚱ\" (U+16B1)"), "{msg}");
+    let (doc, escaped) = from_text_escaped("r", "Бележка: ᚱᚢ", LETTER, 11.0).unwrap();
+    assert_eq!(escaped, 2, "the Cyrillic is drawn");
+    let doc = reopen(&doc);
+    assert_eq!(page_text(&doc, &pages(&doc)[0]), [ESCAPED_NOTE, "", "Бележка: [U+16B1][U+16A2]"]);
     let (doc, escaped) = from_text_escaped("Обобщение на коментарите", &format!("Коментар: {PANGRAM}\nPage 2"), LETTER, 11.0).unwrap();
     assert_eq!(escaped, 0);
     let doc = reopen(&doc);

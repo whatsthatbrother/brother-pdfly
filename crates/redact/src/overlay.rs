@@ -83,7 +83,7 @@ pub(super) fn content(marks: &[&Mark], remaining: &mut usize, taken: &Dict, font
             pdfcraft_annot::OverlayFont::Times => ("PCTimes", pdfcraft_fonts::Std14::TimesRoman),
             pdfcraft_annot::OverlayFont::Courier => ("PCCour", pdfcraft_fonts::Std14::Courier),
         };
-        let width = move |s: &str, size: f64| shaped_text::fallback_width(s, size, true, true, |s, size| face.text_width(s, size));
+        let width = move |s: &str, size: f64| shaped_text::Faces::of(s).beside(face).width(s, size, true, |s, size| face.text_width(s, size));
         let shaped = m.overlay.chars().any(needs_fallback);
         let [cr, cg, cb] = look.color.map(|v| v.clamp(0.0, 1.0));
         for r in &m.rects {
@@ -152,7 +152,8 @@ fn shaped_rows(
     let refused = |_| RedactError::Undrawable(format!("the bundled fonts can't draw the overlay text \"{}\"", m.overlay));
     let n = |v: f64| format!("{v:.3}").trim_end_matches('0').trim_end_matches('.').to_string();
     let standard = |s: &str| face.text_width(s, size);
-    let (pieces, shaped) = shaped_text::line_fonts(&m.overlay, taken, fonts, "PCRd").map_err(refused)?;
+    let (pieces, shaped) =
+        shaped_text::line_fonts(&m.overlay, shaped_text::Faces::of(&m.overlay).beside(face), taken, fonts, "PCRd").map_err(refused)?;
     let unit = shaped_text::pieces_width(&pieces, size, 0.0, |s, size| face.text_width(s, size));
     let gap = standard(" ");
     let (w, h) = (r[2] - r[0], r[3] - r[1]);
