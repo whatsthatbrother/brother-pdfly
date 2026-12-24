@@ -214,6 +214,19 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 3, day 16 (2026-12-24), text that must not move when it is edited, each fix with a test:** whether a paragraph is justified is
+  read off its rows (#2515: `TextBlock::justified`, `crates/edit/src/text_regions/flow.rs`) and kept, mixed styles included; words that
+  no longer fit run into the next source row; a first row's indent is kept, and a deeply indented one is in its paragraph
+  (`opens_indented`), not a line on the right margin; a space the font lacks is measured on the page, so letters are not squeezed;
+  a clip that holds other text too grows with its text, which wraps at the clip's edge (#3877: `clip_reach`, `roomier_clips`); a line
+  of the hidden text layer is edited as its phrase (#2413). #3744's four columns are four paragraphs here; its own file was not at hand.
+- **Limits of day 16:** While you type, the box still shows an overflowing row broken in two and a justified text from the left; the page
+  gets it right when the edit is applied. A justified paragraph of which only one row is full is known by gaps clearly wider than its
+  last row's; otherwise it becomes left-aligned. A row that ends in a hyphen keeps its break, as the hyphen may be the word's own, so
+  words before it can still stand on a short row. Rows that wrap by chance in a list or an address are told from wraps only by width
+  (20 letters' sizes or more). Paragraphs with Arabic, Thai or joined marks can't be justified. A paragraph that grows a row is not
+  followed by the ones under it. #3962 (letters shifted by 29) and a missing letter that turns a whole paragraph into
+  Helvetica (#2378; a single line keeps its own font) are open.
 - **Round 2, day 15 (2026-12-24):** the rest of #3432. Scripts fill choice lists (`addItem`, `clearItems`, `deleteItem`, `setItems`),
   word captions and run other events (`execEvent`), all kept with the form when it is saved (`Overrides` in `crates/xfa/src/script.rs`);
   script objects up to 2 MB. A script no longer starts from a copy of the whole form (`Nodes` in `crates/js/src/xfa/host.rs`), only from
@@ -346,7 +359,7 @@ update the numbers.
   scan with an OCR layer keeps the rest of the scan (#5745). Already right in this code: a high-bit certificate
   serial (#6861), `/Rows 0` scans (#2352).
 - **Read on day 2 and left:** an object header glued to `endobj` in a file whose table needs repair is lost
-  (#7082) and Type 1 data declared as CFF is drawn wrong (#6990), both done on day 11; a justified paragraph loses its alignment on the next edit (#2515, gap 3);
+  (#7082) and Type 1 data declared as CFF is drawn wrong (#6990), both done on day 11;
   signature labels and redaction overlay text still draw only WinAnsi; Chinese,
   Japanese, Korean, Hebrew and Arabic in text boxes still come out as `?` (both done on day 9);
   about 25 printing, startup and display reports name no file or cause to test.

@@ -15939,16 +15939,23 @@ fn ordinary_soft_wrap_counts_keep_their_spaces() {
     }
 }
 
+/// Rows of several styles are justified too: every row but the last ends at the paragraph's right
+/// edge, and the run styles stay. (It was refused before #2515, so as not to left-align silently.)
 #[test]
-fn styled_existing_justification_is_refused_instead_of_silently_left_aligning() {
-    let mut doc = mixed_region_page();
-    let before = page_content_bytes(&doc, 0);
+fn a_mixed_style_paragraph_can_be_justified() {
+    let mut doc = text_page(
+        "BT 0 g /F1 10 Tf 72 582 Td (Plain ) Tj 0 0.2 0.5 rg (blue) Tj 0 g ( text that is wide) Tj ET \
+         BT 0 g /F1 10 Tf 72 568 Td (and a second row, near) Tj ET BT 0 g /F1 10 Tf 72 554 Td (the end) Tj ET",
+    );
     let blocks = text::text_blocks(&doc, 0).unwrap();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
     let style = text::BlockStyle { align: Some(added::Align::Justify), ..Default::default() };
-    let error = text::rewrite_block(&mut doc, 0, 1, Some(&blocks[1].editor_text), &style).unwrap_err();
-    assert!(error.to_string().contains("justification"));
-    assert_eq!(page_content_bytes(&doc, 0), before);
-    assert_eq!(page_content_bytes(&reopen(&doc), 0), before);
+    text::rewrite_block(&mut doc, 0, 0, Some(&blocks[0].editor_text), &style).unwrap();
+    let lines = text::text_lines(&reopen(&doc), 0).unwrap();
+    let right = |baseline: f64| lines.iter().filter(|l| (l.baseline()[1] - baseline).abs() < 1.0).map(|l| l.rect[2]).fold(0.0, f64::max);
+    assert!((right(582.0) - right(568.0)).abs() < 0.5, "the second row ends where the first does");
+    assert!(right(554.0) < right(582.0) - 20.0, "the last row isn't stretched");
+    assert!(lines.iter().any(|l| l.text.contains("blue") && l.color[2] > 0.4), "{lines:?}");
 }
 
 /// Two table cells side by side on one baseline, each in its own clipping path, are two

@@ -11,7 +11,7 @@ use super::lines::{
 };
 use super::{
     Dict, Document, EditError, HashMap, HashSet, Matrix, Metrics, Object, Op, PdfString, TextLine, TextSession, alignment_frame, existing_gap,
-    group_blocks, is_centred, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step,
+    group_blocks, is_centred, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step, with_source_rows,
 };
 
 /// What replacing a line did.
@@ -249,7 +249,7 @@ fn replace_line_with(doc: &mut Document, page: usize, line: usize, text: &str, m
     // How long the new line is isn't known here: across the page, it is not cut.
     let [x0, y0, x1, y1] = target.rect;
     let far = p.crop(doc)[2].max(x1);
-    let mut clips = roomier_clips(&ops, &drops, first_op_after_damage(&streams, &pieces, &ops), &inked(&lines, &drops), [x0, y0, far, y1]);
+    let mut clips = roomier_clips(&ops, &lines, &drops, first_op_after_damage(&streams, &pieces, &ops), [x0, y0, far, y1]);
     let new_data = splice(&pieces, &ops, |i| {
         if let Some(clip) = clips.remove(&i) {
             return (vec![clip], false);
@@ -540,6 +540,20 @@ fn right_anchored_row(b: &TextBlock, lines: &[TextLine], right_margin: f64, left
     right_aligned && !left_aligned
 }
 
+/// Whether the first row starts to the right of the others, which share a left edge.
+fn first_row_indented(b: &TextBlock, lines: &[TextLine]) -> bool {
+    let left = |row: &Vec<usize>| row.iter().filter_map(|i| lines.get(*i)).map(|l| l.rect[0]).fold(f64::INFINITY, f64::min);
+    let lefts: Vec<f64> = b.rows.iter().map(left).collect();
+    let [first, second, others @ ..] = lefts.as_slice() else { return false };
+    let near = b.size * 0.1;
+    b.rotation.abs() < 0.01
+        && !b.invisible
+        && first - second > near
+        && first - second < b.size * 6.0
+        && !others.is_empty()
+        && others.iter().all(|x| (x - second).abs() < near)
+}
+
 /// Where a paragraph sits on its page, for choosing the width it is laid out in.
 struct ParaGeometry {
     rect: [f64; 4],
@@ -553,6 +567,8 @@ struct ParaGeometry {
     /// The requested horizontal move, in points.
     dx: f64,
     single_line: bool,
+    /// Where the box it is clipped to ends ([`clip_reach`]).
+    clip_right: Option<f64>,
     anchored_right: bool,
     centred: bool,
 }
@@ -572,7 +588,7 @@ impl ParaGeometry {
             None if !self.upright => (self.frame[2] - self.frame[0]).max(self.size * self.k),
             None if self.anchored_right => own.max(right + self.dx - (self.crop[0] + 36.0)),
             // A centred line is not stretched to the margin: its own box is the frame it is centred in.
-            None if self.single_line && !self.centred => own.max(self.crop[2] - 36.0 - (left + self.dx)),
+            None if self.single_line && !self.centred => own.max(self.clip_right.unwrap_or(self.crop[2] - 36.0 - self.dx) - left),
             None => own,
         };
         if width.is_finite() { Ok(width) } else { Err(EditError::Invalid("the paragraph's width must be a number".into())) }
@@ -1213,12 +1229,18 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
     if let Some(edit) = text.and_then(|draft| rewrite_changed_words(doc, page, b, lines, draft, style, max_glyphs)) {
         return Ok(edit);
     }
+    // A justified or indented paragraph's text without its line breaks (as the tools give it) goes
+    // back into the rows it had, so only the rows the edit reaches move (#2515).
+    let shaped = b.justified || first_row_indented(b, lines);
+    let rows = if shaped && style.width.is_none() && style.family.is_none() && style.bold.is_none() {
+        with_source_rows(b, text.unwrap_or(&b.text))
+    } else {
+        None
+    };
+    let text = rows.as_deref().or(text);
     let mut res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let mut fonts_res = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
     let dispatch = choose_rewrite_path(doc, &fonts_res, b, &members, first, text, style)?;
-    if dispatch.use_styled_path && style.align == Some(crate::added::Align::Justify) {
-        return Err(EditError::Invalid("justification of mixed-style existing paragraphs is not supported".into()));
-    }
     // The styled path lays its rows out from left to right, so a column came out as a row (#7280). The plain
     // one keeps a column, in the look of its first run.
     let vertical = dispatch.use_styled_path
@@ -1244,7 +1266,11 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
     let o = &first.origin;
     let last = members.last().copied().unwrap_or(first);
     let emit = &last.origin;
-    let (font_name, ParaStyle { state: o_state, size, old_size, k }) = paragraph_style(o, style, b.phrase_size())?;
+    let (font_name, ParaStyle { state: mut o_state, size, old_size, k }) = paragraph_style(o, style, b.phrase_size())?;
+    // The word spacing of a justified row stretches that row only.
+    if b.justified {
+        o_state.word_spacing = 0.0;
+    }
     let source = source_font(doc, &fonts_res, &font_name, first, &flat, style);
     let reuse = source.reuse;
     // Preserve every drawable source glyph; cache missing-glyph lookups as well.
@@ -1300,10 +1326,23 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
         && upright
         && style.width.is_none()
         && members.len() == 1;
-    let geometry = ParaGeometry { rect: b.rect, frame, crop, upright, k, size, dx, single_line: members.len() == 1, anchored_right, centred };
+    let geometry = ParaGeometry {
+        rect: b.rect,
+        frame,
+        crop,
+        upright,
+        k,
+        size,
+        dx,
+        single_line: members.len() == 1,
+        clip_right: clip_reach(doc, page, b, lines),
+        anchored_right,
+        centred,
+    };
     let width = geometry.width(style.width)?;
-    let align =
-        if centred { Some(crate::added::Align::Center) } else { style.align.or((rtl || anchored_right).then_some(crate::added::Align::Right)) };
+    let own_align =
+        if rtl || anchored_right { Some(crate::added::Align::Right) } else { (b.justified && upright).then_some(crate::added::Align::Justify) };
+    let align = if centred { Some(crate::added::Align::Center) } else { style.align.or(own_align) };
     // Where a right-aligned line ends, from the paragraph's left edge (user space).
     let right_edge = if anchored_right { (b.rect[2] - b.rect[0]).max(0.0) } else { width };
     let movement = drawn_movement(emit.ctm, dx, dy)?;
@@ -1406,7 +1445,7 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
     let taller = wrapped.len() > members.len() || size > old_size;
     let grown = crate::Reach { width: drawn, ..reach }.bounds();
     let need = if taller || !upright { grown } else { [grown[0], b.rect[1].min(b.rect[1] + dy), grown[2], b.rect[3].max(b.rect[3] + dy)] };
-    let mut clips = roomier_clips(&ops, &dropped, first_op_after_damage(&streams, &pieces, &ops), &inked(lines, &dropped), need);
+    let mut clips = roomier_clips(&ops, lines, &dropped, first_op_after_damage(&streams, &pieces, &ops), need);
     let new_data = splice(&pieces, &ops, |i| {
         if let Some(clip) = clips.remove(&i) {
             return (vec![clip], false);
@@ -1618,6 +1657,11 @@ const IN_OWN_CLIP: [&str; 40] = [
 /// at or past `hidden` ([`first_op_after_damage`]) is left out: a stream between that wasn't
 /// read may draw in it too.
 fn own_clip_scopes(ops: &[Op], selected: &std::collections::BTreeSet<usize>, hidden: usize) -> Vec<(usize, usize, Matrix)> {
+    text_clip_scopes(ops, |shows| shows.iter().all(|i| selected.contains(i)), hidden)
+}
+
+/// The scopes of [`own_clip_scopes`] whose text-showing operators `chosen` accepts, all in one list.
+fn text_clip_scopes(ops: &[Op], chosen: impl Fn(&[usize]) -> bool, hidden: usize) -> Vec<(usize, usize, Matrix)> {
     let is_show = |o: &Op| o.is("Tj") || o.is("TJ") || o.is("'") || o.is("\"");
     let mut scopes = Vec::new();
     let mut ctm = Matrix::IDENTITY;
@@ -1637,8 +1681,7 @@ fn own_clip_scopes(ops: &[Op], selected: &std::collections::BTreeSet<usize>, hid
                 && ops.get(j + 2).is_some_and(|o| o.is("n"));
             if clip {
                 let mut k = j + 3;
-                let mut shows = 0_usize;
-                let mut own = true;
+                let mut shows = Vec::new();
                 let mut depth = 0_usize;
                 while let Some(o) = ops.get(k) {
                     if o.is("q") && depth < 64 {
@@ -1650,13 +1693,12 @@ fn own_clip_scopes(ops: &[Op], selected: &std::collections::BTreeSet<usize>, hid
                         break;
                     }
                     if is_show(o) {
-                        own &= selected.contains(&k);
-                        shows += 1;
+                        shows.push(k);
                     }
                     k += 1;
                 }
                 // A scan stopped by other drawing, short of its `Q`, found a shared clip.
-                if own && shows > 0 && k < hidden && ops.get(k).is_some_and(|o| o.is("Q")) {
+                if !shows.is_empty() && k < hidden && chosen(&shows) && ops.get(k).is_some_and(|o| o.is("Q")) {
                     scopes.push((i, k, ctm));
                 }
             }
@@ -1686,45 +1728,83 @@ fn inked(lines: &[TextLine], dropped: &std::collections::HashSet<usize>) -> Vec<
     lines.iter().filter(|l| l.ops.iter().any(|op| dropped.contains(op))).flat_map(|l| l.ink.iter().copied()).collect()
 }
 
-/// The `re` operators, each with what replaces it, of the clips that hold only the text of the
-/// `dropped` operators, widened to show the box `need` (user space) too. macOS writes every line of a page
-/// in a clip as wide as the line, so a longer text lost its end (#5207). The clip is widened, not
+/// Bounds of the box `r` drawn in the space `m`.
+fn bounds_in(m: &Matrix, [x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
+    [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        .map(|(x, y)| m.apply(x, y))
+        .iter()
+        .fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
+            [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
+        })
+}
+
+/// The clip of a scope that starts at `q` with the matrix `ctm`: its `re` operator, the matrix it
+/// is drawn in and its box in user space.
+fn scope_clip(ops: &[Op], q: usize, mut ctm: Matrix) -> Option<(usize, Matrix, [f64; 4])> {
+    let mut at = q + 1;
+    while let Some(m) = ops.get(at).filter(|o| o.is("cm")) {
+        if let Some(m) = m.nums::<6>() {
+            ctm = Matrix(m).then(&ctm);
+        }
+        at += 1;
+    }
+    let [x, y, w, h] = ops.get(at)?.nums::<4>()?;
+    Some((at, ctm, bounds_in(&ctm, [x, y, x + w, y + h])))
+}
+
+/// How far to the right a one-row paragraph may grow before it leaves the box it is clipped to
+/// (a table cell, a banner), keeping the margin it has on its left (#3877). `None` when nothing
+/// but its page bounds it, or when the clip is drawn tight around the row itself, as macOS writes
+/// every line: that one says nothing about its room.
+pub(crate) fn clip_reach(doc: &Document, page: usize, b: &TextBlock, lines: &[TextLine]) -> Option<f64> {
+    if b.rows.len() != 1 || b.rotation.abs() > 0.01 {
+        return None;
+    }
+    let p = page_dict(doc, page).ok()?;
+    let streams = content_streams(doc, &p.dict).ok()?;
+    let pieces = joined(&streams);
+    let ops = pieces.parse().ops;
+    let shown: Vec<usize> = b.lines.iter().filter_map(|i| lines.get(*i)).flat_map(|l| l.ops.iter().copied()).collect();
+    text_clip_scopes(&ops, |shows| shown.iter().all(|i| shows.contains(i)), first_op_after_damage(&streams, &pieces, &ops))
+        .into_iter()
+        .filter_map(|(q, _, ctm)| scope_clip(&ops, q, ctm))
+        .filter(|(_, _, clip)| clip[2] - b.rect[2] > b.size)
+        .map(|(_, _, clip)| clip[2] - (b.rect[0] - clip[0]).clamp(0.0, b.size))
+        .reduce(f64::min)
+}
+
+/// The `re` operators, each with what replaces it, of the clips that hold only text, the `dropped`
+/// operators' among it, widened to show the box `need` (user space) too. macOS writes every line of a page
+/// in a clip as wide as the line, so a longer text lost its end (#5207), and Word's exports clip a
+/// cell's text to the rows it had (#3877). The clip is widened, not
 /// removed: it is also what keeps the paragraphs of two table cells apart. One that hides some of
-/// what the text drew (`ink`) is there to do that, and stays.
-fn roomier_clips(ops: &[Op], dropped: &std::collections::HashSet<usize>, hidden: usize, ink: &[[f64; 4]], need: [f64; 4]) -> HashMap<usize, Op> {
+/// the text it holds, the old text or another paragraph's, hides it on purpose and stays.
+pub(crate) fn roomier_clips(
+    ops: &[Op],
+    lines: &[TextLine],
+    dropped: &std::collections::HashSet<usize>,
+    hidden: usize,
+    need: [f64; 4],
+) -> HashMap<usize, Op> {
     /// How far past a clip, in points, ink may reach that is still taken as shown: glyph boxes
     /// are a little wider than the outlines a tight clip is measured on.
     const SLACK: f64 = 2.0;
-    let bounds = |m: &Matrix, [x0, y0, x1, y1]: [f64; 4]| {
-        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-            .map(|(x, y)| m.apply(x, y))
-            .iter()
-            .fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
-                [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
-            })
-    };
-    let selected = dropped.iter().copied().collect();
+    let ink = inked(lines, dropped);
     let mut out = HashMap::new();
-    for (q, _, mut ctm) in own_clip_scopes(ops, &selected, hidden) {
-        let mut at = q + 1;
-        while let Some(m) = ops.get(at).filter(|o| o.is("cm")) {
-            if let Some(m) = m.nums::<6>() {
-                ctm = Matrix(m).then(&ctm);
-            }
-            at += 1;
-        }
-        let Some([x, y, w, h]) = ops.get(at).and_then(|o| o.nums::<4>()) else { continue };
+    for (q, end, ctm) in text_clip_scopes(ops, |shows| shows.iter().any(|i| dropped.contains(i)), hidden) {
+        let Some((at, ctm, clip)) = scope_clip(ops, q, ctm) else { continue };
         let Some(inverse) = ctm.invert() else { continue };
-        let clip = bounds(&ctm, [x, y, x + w, y + h]);
-        let cut = ink.iter().any(|r| r[0] < clip[0] - SLACK || r[2] > clip[2] + SLACK || r[1] < clip[1] - SLACK || r[3] > clip[3] + SLACK);
+        let held = lines.iter().filter(|l| l.ops.iter().any(|op| (q..end).contains(op))).flat_map(|l| l.ink.iter());
+        let cut =
+            ink.iter().chain(held).any(|r| r[0] < clip[0] - SLACK || r[2] > clip[2] + SLACK || r[1] < clip[1] - SLACK || r[3] > clip[3] + SLACK);
         // Text that reaches no further than the old did shows as much as it did.
         let shown = ink.iter().fold(clip, |a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]);
         let fits = need[0] >= shown[0] && need[1] >= shown[1] && need[2] <= shown[2] && need[3] <= shown[3];
         if cut || fits {
             continue;
         }
-        let new = bounds(&inverse, need);
-        let old = [x.min(x + w), y.min(y + h), x.max(x + w), y.max(y + h)];
+        let new = bounds_in(&inverse, need);
+        let old = bounds_in(&inverse, clip);
         let [x0, y0, x1, y1] = [old[0].min(new[0]), old[1].min(new[1]), old[2].max(new[2]), old[3].max(new[3])];
         if [x0, y0, x1, y1].iter().all(|v| v.is_finite() && v.abs() <= 1e9) {
             out.insert(at, Op::new("re", [x0, y0, x1 - x0, y1 - y0].into_iter().map(pdfcraft_content::num).collect()));

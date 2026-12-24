@@ -1,10 +1,12 @@
 use super::super::interp::TextState;
+use super::flow::Flow;
 use super::grouping::{across, is_centred, row_rect};
 use super::{
     BlockStyle, Dict, Document, EditError, EmbeddedFace, HashMap, LineEdit, MAX_TYPE3_GLYPHS, Matrix, Metrics, Object, Op, PdfString, Pieces,
-    RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, coincident_ops, content_streams, fallback_face, japanese_glyph_from,
-    needs_type3, no_fallback_font, no_glyph_for, page_dict, reveal_ops, rewritten_contents, row_break, source_encodes, source_family, source_program,
-    source_show, source_space, source_width, splice, type3_faces, type3_glyph, write_type3_glyphs,
+    RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, clip_reach, coincident_ops, content_streams, fallback_face,
+    first_op_after_damage, japanese_glyph_from, needs_type3, no_fallback_font, no_glyph_for, page_dict, reveal_ops, rewritten_contents,
+    roomier_clips, row_break, source_encodes, source_family, source_program, source_show, source_space, source_width, splice, type3_faces,
+    type3_glyph, write_type3_glyphs,
 };
 
 // The draft is capped at 4 MiB; also bound the outline data prepared across all fallback faces.
@@ -754,7 +756,7 @@ fn page_font_metrics(
     (fonts, metrics)
 }
 
-fn paragraph_geometry(crop: [f64; 4], axes: Matrix, block: &TextBlock, style: &BlockStyle) -> Result<(f64, f64, f64), EditError> {
+fn paragraph_geometry(crop: [f64; 4], clip: Option<f64>, axes: Matrix, block: &TextBlock, style: &BlockStyle) -> Result<(f64, f64, f64), EditError> {
     if [style.size, style.line_spacing, style.paragraph_spacing, style.char_spacing, style.scale, style.width]
         .iter()
         .flatten()
@@ -769,7 +771,7 @@ fn paragraph_geometry(crop: [f64; 4], axes: Matrix, block: &TextBlock, style: &B
     }
     let (dx, dy) = axes.apply(dx, dy);
     let natural = if block.invisible || block.rows.len() == 1 {
-        (crop[2] - 36.0 - (block.rect[0] + dx)).max(block.rect[2] - block.rect[0])
+        (clip.unwrap_or(crop[2] - 36.0 - dx) - block.rect[0]).max(block.rect[2] - block.rect[0])
     } else {
         block.rect[2] - block.rect[0]
     };
@@ -784,6 +786,18 @@ fn row_step(style: &BlockStyle, size: f64, source_leading: f64) -> f64 {
     } else {
         style.line_spacing.unwrap_or(1.5).clamp(0.5, 5.0) * style.size.unwrap_or(size)
     }
+}
+
+/// The end of the word (or the white space) that starts at `at`: a word ends at a space, or where
+/// Chinese, Japanese or Thai text may break inside it.
+fn word_end(chars: &[StyledChar], break_before: &[bool], at: usize) -> usize {
+    let mut end = at + 1;
+    if chars.get(at).is_some_and(|c| !c.0.is_whitespace()) {
+        while chars.get(end).is_some_and(|c| !c.0.is_whitespace()) && !break_before.get(end).copied().unwrap_or(false) {
+            end += 1;
+        }
+    }
+    end
 }
 
 type WrappedStyledRows = (StyledRows, RowRanges, Vec<usize>, Vec<bool>, Vec<usize>, ExplicitRows);
@@ -813,6 +827,7 @@ fn styled_break_before(chars: &[StyledChar]) -> Vec<bool> {
 fn wrap_styled_rows(
     chars: &[StyledChar],
     width: f64,
+    flow: &Flow,
     measure: impl Fn(&[StyledChar]) -> Result<f64, EditError>,
 ) -> Result<WrappedStyledRows, EditError> {
     let break_before = styled_break_before(chars);
@@ -830,24 +845,53 @@ fn wrap_styled_rows(
     let mut row_lines: Vec<usize> = Vec::new();
     let mut draft_line = 0usize;
     let mut row_start = 0;
+    // Just after the row's last character that wasn't trimmed off by a wrap.
+    let mut row_end = 0;
     // Which rows a line break in the draft started, as against wrapping: the paragraph spacing,
     // when one is set, goes before those.
     let mut explicit: ExplicitRows = vec![false];
     let mut row = Vec::new();
     let mut row_width = 0.0;
+    // Whether the row began with words the row before had no room for; `fixed`: it is a source
+    // row as it was, which fits however it measures.
+    let (mut spilled, mut fixed) = (false, flow.is_fixed(0));
     let mut at = 0;
     while at < chars.len() {
         let Some(item) = chars.get(at) else { break };
+        let limit = (width - flow.inset(rows.len())).max(1.0) + 0.5;
         if item.0 == '\r' {
             at += 1;
             continue;
         }
+        let wrap = item.0 == '\n' && flow.wraps_at(at);
+        if wrap && row.last().is_some_and(|c: &StyledChar| c.0 != '-') && (spilled || flow.justified && !fixed) {
+            // Words that ran over from the row above go on with the next source row, as far as it
+            // has room, rather than standing on a short row of their own. A justified row that
+            // became short takes words from the next one too. A row ending in a hyphen keeps its break: the
+            // hyphen may be the word's own.
+            let next = at + 1;
+            let end = word_end(chars, &break_before, next);
+            let space = (' ', item.1, item.2.clone());
+            let word = measure(std::slice::from_ref(&space))? + measure(chars.get(next..end).unwrap_or_default())?;
+            if row_width + word <= limit {
+                // A row that already ends in a space needs no other in the break's place.
+                if !row.last().is_some_and(|c| c.0.is_whitespace()) {
+                    row_width += measure(std::slice::from_ref(&space))?;
+                    row.push(space);
+                }
+                row_end = next;
+                draft_line = draft_line.saturating_add(1);
+                at = next;
+                continue;
+            }
+        }
         if item.0 == '\n' {
             row_soft.push(next_soft);
-            next_soft = false;
+            next_soft = wrap;
             row_gap.push(next_gap);
-            next_gap = 0;
-            row_ranges.push(row_start..row_start + row.len());
+            next_gap = usize::from(wrap);
+            (spilled, fixed) = (false, flow.is_fixed(at + 1));
+            row_ranges.push(row_start..row_end);
             row_lines.push(draft_line);
             draft_line = draft_line.saturating_add(1);
             rows.push(std::mem::take(&mut row));
@@ -855,34 +899,32 @@ fn wrap_styled_rows(
             row_width = 0.0;
             at += 1;
             row_start = at;
+            row_end = at;
             continue;
         }
-        let mut end = at + 1;
-        if !item.0.is_whitespace() {
-            // A word ends at a space, or where Chinese, Japanese or Thai text may break inside it.
-            while chars.get(end).is_some_and(|c| !c.0.is_whitespace()) && !break_before.get(end).copied().unwrap_or(false) {
-                end += 1;
-            }
-        }
+        let end = word_end(chars, &break_before, at);
         let word = chars.get(at..end).unwrap_or_default();
         let word_width = measure(word)?;
-        if !row.is_empty() && !item.0.is_whitespace() && row_width + word_width > width + 0.5 {
+        if !row.is_empty() && !fixed && !item.0.is_whitespace() && row_width + word_width > limit {
+            spilled = true;
             let mut trimmed = 0usize;
             while row.last().is_some_and(|c: &StyledChar| c.0.is_whitespace()) {
                 row.pop();
                 trimmed += 1;
             }
+            row_end = row_end.saturating_sub(trimmed);
             row_soft.push(next_soft);
             next_soft = true;
             row_gap.push(next_gap);
             next_gap = trimmed;
-            row_ranges.push(row_start..row_start + row.len());
+            row_ranges.push(row_start..row_end);
             row_lines.push(draft_line);
             rows.push(std::mem::take(&mut row));
             explicit.push(false);
             row_width = 0.0;
             row_start = at;
         }
+        row_end = end;
         row.extend_from_slice(word);
         row_width += word_width;
         at = end;
@@ -890,7 +932,7 @@ fn wrap_styled_rows(
     if !row.is_empty() {
         row_soft.push(next_soft);
         row_gap.push(next_gap);
-        row_ranges.push(row_start..row_start + row.len());
+        row_ranges.push(row_start..row_end);
         row_lines.push(draft_line);
         rows.push(row);
     }
@@ -1721,7 +1763,7 @@ fn rewrite_anchor<'a>(
 /// attributed to the lines between them, whatever the characters around it are (a character
 /// prefix and suffix cannot tell `Two\nNew\nThree` from `Two\nThree` where the break is). Between
 /// them, what is left of each is aligned by its common character prefix and suffix.
-struct Origins {
+pub(super) struct Origins {
     of: Vec<Option<usize>>,
 }
 
@@ -1740,7 +1782,7 @@ fn line_ranges(text: &[char]) -> Vec<std::ops::Range<usize>> {
 }
 
 impl Origins {
-    fn new(old: &[char], new: &[char]) -> Self {
+    pub(super) fn new(old: &[char], new: &[char]) -> Self {
         let (old_lines, new_lines) = (line_ranges(old), line_ranges(new));
         // A line's text without its break, and whether it has one: lines are the same when the
         // text is, and a break is shared only when both have it.
@@ -1812,7 +1854,7 @@ impl Origins {
     }
 
     /// The source character the draft character `i` is, if the edit left it alone.
-    fn of(&self, i: usize) -> Option<usize> {
+    pub(super) fn of(&self, i: usize) -> Option<usize> {
         self.of.get(i).copied().flatten()
     }
 }
@@ -1963,6 +2005,66 @@ fn draft_sources(block: &TextBlock, draft: &str, style: &BlockStyle) -> Result<V
     Ok(style.sources.clone())
 }
 
+/// Where a row's words are, up to the last one's last character, and the width of what follows it.
+fn row_words(row: &[StyledChar], measure: impl Fn(&[StyledChar]) -> Result<f64, EditError>) -> Result<(std::ops::Range<usize>, f64), EditError> {
+    let words = row.iter().position(|c| c.0 != ' ').zip(row.iter().rposition(|c| c.0 != ' ')).map_or(0..0, |(from, to)| from..to);
+    let trailing = measure(row.get(words.end.saturating_add(1)..).unwrap_or_default())?;
+    Ok((words, trailing))
+}
+
+/// The widths of a run's characters with `stretch` added to each of the row's spaces between words.
+fn stretched_widths(widths: Option<&Vec<f64>>, run: &[StyledChar], pos: usize, words: &std::ops::Range<usize>, stretch: f64) -> Vec<f64> {
+    let mut widths = widths.cloned().unwrap_or_default();
+    for (i, (width, c)) in widths.iter_mut().zip(run).enumerate() {
+        if c.0 == ' ' && words.contains(&(pos + i)) {
+            *width += stretch;
+        }
+    }
+    widths
+}
+
+/// Shows the run `text`, which starts at character `pos` of its row, moving on by `gap` (in
+/// thousandths of its size) after each space between the row's words. Word spacing would do it for
+/// single-byte spaces only (ISO 32000-1 §9.3.3). Returns how many spaces it widened.
+fn show_stretched(
+    ops: &mut Vec<Op>,
+    text: &str,
+    pos: usize,
+    words: &std::ops::Range<usize>,
+    gap: f64,
+    show: impl Fn(&str) -> Result<Vec<Op>, EditError>,
+) -> Result<usize, EditError> {
+    if gap == 0.0 || !gap.is_finite() {
+        ops.extend(show(text)?);
+        return Ok(0);
+    }
+    let (mut at, mut widened) = (pos, 0);
+    for piece in text.split_inclusive(' ') {
+        ops.extend(show(piece)?);
+        at += piece.chars().count();
+        if piece.ends_with(' ') && words.contains(&(at - 1)) {
+            ops.push(Op::new("TJ", vec![Object::Array(vec![pdfcraft_content::num(-gap)])]));
+            widened += 1;
+        }
+    }
+    Ok(widened)
+}
+
+/// How much wider each space among `words` gets so a row `natural` points wide ends `room` points
+/// from its start. Nothing for a row a line break ended well short of the edge (a short line of its
+/// own, not `wrapped`), or one with no space to widen. A row a little too long is drawn together, as
+/// its source was.
+fn justified_gap(words: &[StyledChar], natural: f64, room: f64, wrapped: bool) -> f64 {
+    let spaces = words.iter().filter(|c| c.0 == ' ').count();
+    let gap = (room - natural) / spaces as f64;
+    if spaces == 0 || !gap.is_finite() || (!wrapped && natural < room * 0.75) { 0.0 } else { gap }
+}
+
+/// The box that holds `rect` and where a move by `offset` puts it.
+fn moved_box([x0, y0, x1, y1]: [f64; 4], [dx, dy]: [f64; 2]) -> [f64; 4] {
+    [x0 + dx.min(0.0), y0 + dy.min(0.0), x1 + dx.max(0.0), y1 + dy.max(0.0)]
+}
+
 /// Bounds in layout coordinates. The page rotation only interchanges or reverses axes.
 fn turned_bounds(axes: Matrix, rect: [f64; 4]) -> [f64; 4] {
     let (x0, y0) = axes.apply(rect[0], rect[1]);
@@ -1992,9 +2094,14 @@ pub(crate) fn rewrite_styled_block(
     let sources = draft_sources(block, draft, style)?;
     let source_lines = lines;
     let source_block = block;
-    let mut styled = apply_range_styles(source_first, lines, sources, &ranges, style, block.phrase_size())?;
     let p = page_dict(doc, page)?;
     let mut crop = p.crop(doc);
+    let plain = BlockStyle { ranges: Vec::new(), sources: Vec::new(), aligns: Vec::new(), ..style.clone() } == BlockStyle::default();
+    let centered = is_centred(block, lines, (crop[0] + crop[2]) / 2.0, source_first.size);
+    let flow = Flow::new(block, lines, draft, style, plain, centered);
+    let natural = flow.unstretched(lines);
+    let lines = natural.as_ref();
+    let mut styled = apply_range_styles(source_first, lines, sources, &ranges, style, block.phrase_size())?;
     let mut axes = Matrix::IDENTITY;
     let mut layout_block = std::borrow::Cow::Borrowed(block);
     if style.resource.is_some() && block.lines.iter().filter_map(|i| lines.get(*i)).any(|line| !line.upright()) {
@@ -2029,7 +2136,11 @@ pub(crate) fn rewrite_styled_block(
     let overrides = styled.overrides;
     let mut res = p.dict.get(b"Resources").and_then(|resource| doc.resolve(resource).as_dict().cloned()).unwrap_or_default();
     let (mut fonts, mut metrics) = page_font_metrics(doc, &res, block, lines);
-    let (dx, dy, width) = paragraph_geometry(crop, axes, block, style)?;
+    let (dx, dy, mut width) = paragraph_geometry(crop, clip_reach(doc, page, source_block, source_lines), axes, block, style)?;
+    // Trailing spaces can reach past the edge the rows are justified to.
+    if style.width.is_none() && flow.justified && flow.right > block.rect[0] {
+        width = flow.right - block.rect[0];
+    }
     let prepared = CharacterPreparation {
         doc,
         first,
@@ -2062,12 +2173,13 @@ pub(crate) fn rewrite_styled_block(
         if let Some(w) = spaces.borrow().get(name) {
             return *w;
         }
-        let w = source_space(doc, &fonts, m);
+        let w = flow.space_in(m).unwrap_or_else(|| source_space(doc, &fonts, m));
         spaces.borrow_mut().insert(name.to_owned(), w);
         w
     };
     let mut calibration = calibration_factors(lines, &chars, &metrics, style, &overrides, space_of);
     fit_to_phrase(&mut calibration, lines, phrase_size);
+    flow.drop_stretched(&mut calibration, source_lines, lines);
     let advance = |item: &(char, usize, String)| -> f64 {
         let source = lines.get(item.1).unwrap_or(first);
         let Some(m) = metrics.get(&item.2) else { return 0.0 };
@@ -2115,7 +2227,7 @@ pub(crate) fn rewrite_styled_block(
         }
         Ok(width)
     };
-    let (mut rows, row_ranges, row_lines, row_soft, row_gap, explicit) = wrap_styled_rows(&chars, width, measure)?;
+    let (mut rows, row_ranges, row_lines, row_soft, row_gap, explicit) = wrap_styled_rows(&chars, width, &flow, measure)?;
     let space_styles: Vec<_> = rows.iter_mut().map(|row| assign_subset_space_fonts(row, &metrics)).collect();
     let streams = content_streams(doc, &p.dict)?;
     let pieces = crate::text::joined(&streams);
@@ -2123,7 +2235,6 @@ pub(crate) fn rewrite_styled_block(
     // A row the edit doesn't reach keeps its source operators, so its kerning, TJ word gaps and
     // glyph widths stay exactly as they were instead of being rebuilt from the text state. A row
     // aligned on its own is reached; the rows around it are not.
-    let plain = BlockStyle { ranges: Vec::new(), sources: Vec::new(), aligns: Vec::new(), ..style.clone() } == BlockStyle::default();
     let mut kept = if plain {
         untouched_rows(block, draft, &row_ranges)
             .into_iter()
@@ -2146,8 +2257,12 @@ pub(crate) fn rewrite_styled_block(
     let at = if split { start } else { o.bt_op };
     validate_contextual_rows(&rows, &kept)?;
     let measured: Vec<_> = rows.iter().map(|row| measure(row)).collect::<Result<_, _>>()?;
+    let row_words: Vec<(std::ops::Range<usize>, f64)> = rows.iter().map(|row| row_words(row, measure)).collect::<Result<_, _>>()?;
     let shaped = prepare_shaped_rows(doc, &fonts, &thai, &rows, &kept, advance)?;
     let ShapedRows { runs: shaped_runs, advances: segment_advances, char_advances } = shaped;
+    if style.align == Some(crate::added::Align::Justify) && !shaped_runs.is_empty() {
+        return Err(EditError::Invalid("justification of a paragraph with shaped text (Arabic, Thai, joined marks) is not supported".into()));
+    }
     let glyph_resources = embed_shaped_resources(doc, &mut fonts, &shaped_runs)?;
     let n = pdfcraft_content::num;
     let mut block_ops = vec![Op::new("q", vec![])];
@@ -2165,7 +2280,6 @@ pub(crate) fn rewrite_styled_block(
     // that marker, so it is omitted and geometry groups those rows as before.
     let marked = kept.iter().all(|row| !*row);
     push_whole_paragraph_marker(&mut block_ops, marked, "BMC");
-    let centered = is_centred(block, lines, (crop[0] + crop[2]) / 2.0, first.size);
     let source_leading = block
         .rows
         .windows(2)
@@ -2197,6 +2311,9 @@ pub(crate) fn rewrite_styled_block(
     let initial = TextState::initial();
     let drawn_from = if over { &initial } else { after };
     let mut baseline = first.origin.baseline - first.rise();
+    // The left, bottom and right edges of the rows drawn.
+    let mut drawn = [source_block.rect[0], source_block.rect[1], source_block.rect[2]];
+    let last_baseline = source_baseline(source_block, source_lines, source_block.rows.len().saturating_sub(1)).unwrap_or(baseline);
     for (row_index, row) in rows.iter().enumerate() {
         let anchor;
         (baseline, anchor) = spacing.place(row_index, baseline);
@@ -2211,16 +2328,40 @@ pub(crate) fn rewrite_styled_block(
         let w = measured.get(row_index).copied().unwrap_or(0.0);
         // The row's own alignment, or the paragraph's.
         let asked = row_lines.get(row_index).and_then(|l| style.aligns.get(*l)).copied().flatten().or(style.align);
-        let align = asked.unwrap_or(if centered { crate::added::Align::Center } else { crate::added::Align::Left });
-        let original_rect = block.rows.get(row_index).and_then(|row| row_rect(row, lines)).unwrap_or(block.rect);
-        let left = if style.width.is_none() && asked.is_none() { original_rect[0] } else { block.rect[0] };
-        let available = if style.width.is_none() && asked.is_none() { original_rect[2] - original_rect[0] } else { width };
+        let align = asked.unwrap_or(match (centered, flow.justified) {
+            (true, _) => crate::added::Align::Center,
+            (_, true) => crate::added::Align::Justify,
+            _ => crate::added::Align::Left,
+        });
+        let inset = flow.inset(row_index);
+        let own = style.width.is_none() && asked.is_none();
+        let original_rect = block.rows.get(row_index).and_then(|row| row_rect(row, lines)).unwrap_or([
+            block.rect[0] + inset,
+            block.rect[1],
+            block.rect[2],
+            block.rect[3],
+        ]);
+        let left = if own { original_rect[0] } else { block.rect[0] };
+        let available = if own { original_rect[2] - original_rect[0] } else { width };
+        // What each space between two words takes on in a justified row.
+        let (words, trailing) = row_words.get(row_index).cloned().unwrap_or_default();
+        let stretch = if align == crate::added::Align::Justify && row_index + 1 < rows.len() {
+            let room = if own { block.rect[0] + width - left } else { width };
+            let wrapped = row_soft.get(row_index + 1).copied().unwrap_or(false);
+            justified_gap(row.get(words.clone()).unwrap_or_default(), w - trailing, room, wrapped)
+        } else {
+            0.0
+        };
         let mut x = left
             + match align {
                 crate::added::Align::Center => (available - w) / 2.0,
                 crate::added::Align::Right => available - w,
                 _ => 0.0,
             };
+        drawn[0] = drawn[0].min(x);
+        if baseline < last_baseline - 0.5 {
+            drawn[1] = drawn[1].min(baseline - largest * 0.25);
+        }
         let mut pos = 0;
         while pos < row.len() {
             let Some(item) = row.get(pos) else { break };
@@ -2271,21 +2412,18 @@ pub(crate) fn rewrite_styled_block(
                 block_ops.push(Op::new("BT", vec![]));
                 block_ops.extend(state.ops());
                 block_ops.push(Op::new("Tm", tm.iter().map(|v| n(*v)).collect()));
-                block_ops.extend(source_show(
-                    m,
-                    &string,
-                    size_of(source, item.1),
-                    spaces.borrow().get(&item.2).copied().unwrap_or_else(|| source_space(doc, &fonts, m)),
-                    state.char_spacing,
-                    state.word_spacing,
-                )?);
+                let size = size_of(source, item.1);
+                let space = spaces.borrow().get(&item.2).copied().or_else(|| flow.space_in(m)).unwrap_or_else(|| source_space(doc, &fonts, m));
+                let gap = stretch / (size * state.scale * across(source)) * 1000.0;
+                let show = |piece: &str| source_show(m, piece, size, space, state.char_spacing, state.word_spacing);
+                segment_width += stretch * show_stretched(&mut block_ops, &string, pos, &words, gap, show)? as f64;
                 block_ops.push(Op::new("ET", vec![]));
             }
             // A space reassigned onto a neighbour keeps that neighbour's grouping key, and its
             // own style for the underline. Stroke each run of one underline style separately.
-            let widths = char_advances.get(&(row_index, pos)).map(Vec::as_slice).unwrap_or(&[]);
+            let widths = stretched_widths(char_advances.get(&(row_index, pos)), segment, pos, &words, stretch);
             for (style_index, from, to) in
-                segment_underline_runs(widths, segment_width, x, item.1, space_styles.get(row_index).map(Vec::as_slice), pos)
+                segment_underline_runs(&widths, segment_width, x, item.1, space_styles.get(row_index).map(Vec::as_slice), pos)
             {
                 let source = lines.get(style_index).unwrap_or(first);
                 if underlines.get(&style_index).copied().or(style.underline) != Some(true) || to <= from {
@@ -2307,6 +2445,7 @@ pub(crate) fn rewrite_styled_block(
             x += segment_width;
             pos = end;
         }
+        drawn[2] = drawn[2].max(x);
         baseline -= row_step(style, anchor.size, source_leading);
     }
     push_whole_paragraph_marker(&mut block_ops, marked, "EMC");
@@ -2325,13 +2464,22 @@ pub(crate) fn rewrite_styled_block(
     let mut advances = crate::text::dropped_advances(doc, &ops, &res, &drop);
     let mut tags = crate::text::tagged::kept(doc, &p.dict, &ops, &drop)?;
     let split_at = split.then_some(start);
+    let mut clips = HashMap::new();
+    if axes == Matrix::IDENTITY {
+        let need = moved_box([drawn[0], drawn[1], drawn[2], source_block.rect[3] + (largest - first.size).max(0.0)], [dx, dy]);
+        clips = roomier_clips(&ops, source_lines, &drop, first_op_after_damage(&streams, &pieces, &ops), need);
+    }
+    let gone: std::collections::HashSet<usize> = drop.iter().chain(clips.keys()).copied().collect();
     let left_behind = |i: usize, keep: bool| {
+        if let Some(clip) = clips.remove(&i) {
+            return vec![clip];
+        }
         let mut out = crate::text::dropped_side_effects(&ops, i, keep, split_at);
         out.extend(advances.remove(&i));
         out.extend(tags.remove(&i));
         out
     };
-    let data = splice_with_marker(&pieces, &ops, marker, at, block_ops, &drop, left_behind);
+    let data = splice_with_marker(&pieces, &ops, marker, at, block_ops, &gone, left_behind);
     let contents = rewritten_contents(doc, &streams, data)?;
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     doc.update_dict(p.obj, |d| {

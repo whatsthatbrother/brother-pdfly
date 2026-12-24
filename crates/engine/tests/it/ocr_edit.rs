@@ -79,6 +79,18 @@ fn editing_an_ocr_word_covers_the_scan_and_shows_the_new_text() {
     assert!(ink * 100 > px.len() * 3, "the new text shows in the scan's ink colour: {ink} of {}", px.len());
 }
 
+/// A line of the hidden text layer edited by its number changes the page as its paragraph does
+/// (#2413): rewriting the hidden text alone showed nothing.
+#[test]
+fn editing_a_line_of_the_ocr_layer_shows_the_new_text() {
+    let (mut s, id) = scanned();
+    s.apply(id, Edit::EditTextLine { page: 0, line: 0, text: "Jane".into() }).unwrap();
+    let blocks = s.get(id).unwrap().text_blocks(0);
+    assert_eq!(blocks.iter().map(|b| (b.text.as_str(), b.invisible)).collect::<Vec<_>>(), [("Jane", false)]);
+    let px = word_pixels(&s, id);
+    assert!(px.iter().filter(|p| near(**p, PAPER)).count() * 10 > px.len() * 4, "the scanned word is covered");
+}
+
 #[test]
 fn an_explicit_colour_is_kept_for_the_new_text() {
     let (mut s, id) = scanned();

@@ -137,7 +137,20 @@ pub(crate) fn is_centred(block: &TextBlock, lines: &[TextLine], page_centre: f64
     let lefts: Vec<_> = block.rows.iter().filter_map(|r| row_rect(r, lines).map(|r| r[0])).collect();
     if block.rows.len() > 1 {
         let left_span = lefts.iter().copied().fold(f64::NEG_INFINITY, f64::max) - lefts.iter().copied().fold(f64::INFINITY, f64::min);
-        return left_span > size * 0.5
+        // An indented paragraph's rows can have nearly one centre too, but all rows after its first
+        // start at one edge.
+        let indented = match block.rows.iter().filter_map(|r| row_rect(r, lines)).collect::<Vec<_>>().as_slice() {
+            [first, second] => {
+                opens_indented(*first, *second, size)
+                    || (first[2] - first[0] >= size * 20.0
+                        && first[0] - second[0] > size
+                        && ((first[0] + first[2] - second[0] - second[2]) / 2.0).abs() > size * 0.1)
+            }
+            [first, second, rest @ ..] => first[0] - second[0] > size * 0.5 && rest.iter().all(|r| (r[0] - second[0]).abs() < size * 0.05),
+            _ => false,
+        };
+        return !indented
+            && left_span > size * 0.5
             && block.rows.iter().all(|row| row_rect(row, lines).is_some_and(|r| ((r[0] + r[2]) / 2.0 - centre).abs() < size));
     }
     lefts.first().is_some_and(|left| {
@@ -268,6 +281,15 @@ fn starts_list_item(row: &[usize], lines: &[TextLine]) -> bool {
     row.iter().filter_map(|i| lines.get(*i)).map(|l| l.text.trim_start()).find(|t| !t.is_empty()).is_some_and(opens_with_marker)
 }
 
+/// Whether the row `first` is an indented first row of the paragraph `second` goes on with: as wide
+/// as body text, further right than `second` by an indent, and the one that reaches the right edge.
+/// Read apart, the indented row was taken for one line on the right margin: it grew to the left
+/// when edited, and what no longer fitted was drawn over the rows below it.
+fn opens_indented(first: [f64; 4], second: [f64; 4], size: f64) -> bool {
+    let indent = first[0] - second[0];
+    indent > 0.0 && indent <= size * 4.0 && first[2] - first[0] >= size * 20.0 && second[2] <= first[2] + size * 0.1
+}
+
 /// Whether `row` opens a body paragraph under a larger heading `above`: `row` is set distinctly
 /// smaller, the `next` row continues it in the same size from the same left edge (give or take a
 /// first-line indent, up to the heading's size, which `aligned` accepts too), and the step
@@ -356,7 +378,8 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
             let aligned = (pr[0] - frame[0]).abs() < tol
                 || ((pr[0] + pr[2] - frame[0] - frame[2]) / 2.0).abs() < tol
                 || (pr[2] - frame[2]).abs() < tol
-                || hanging;
+                || hanging
+                || (block.rows.len() == 1 && opens_indented(pr, frame, tol));
             // Once a paragraph has two rows, its own leading is the measured baseline gap. A
             // blank line is about twice that, so a wider gap is the next paragraph (#2517). A
             // single row uses the text object's TL when it has one: a gap equal to that TL
@@ -432,8 +455,9 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
                 && (!mixed || !(invisible(prev) || invisible(first)))
                 && (mixed || same_style(prev, first))
                 && same_plane(prev, first)
-                // The rewrite sets every row in the first one's horizontal scale.
-                && (prev.origin.state.scale - first.origin.state.scale).abs() < 1e-6
+                // The rewrite sets every row in the first one's horizontal scale. Rows an edit wrote
+                // together may differ a little: each run is fitted to the width it was drawn in.
+                && (prev.origin.state.scale - first.origin.state.scale).abs() < if prev.scope.is_some() { 0.05 } else { 1e-6 }
                 && aligned
                 && super::super::row_style::compatible(prev_row, row, lines)
                 && gap > first.size.min(prev.size) * 0.8
@@ -456,6 +480,7 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
                 rows: Vec::new(),
                 invisible: true,
                 clips: false,
+                justified: false,
             });
         }
         let Some(block) = blocks.last_mut() else { continue };
@@ -499,6 +524,7 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
     }
     for block in &mut blocks {
         block.reflow_text = reflow_text(block, lines);
+        block.justified = super::flow::is_justified(block, lines);
     }
     for block in blocks.iter_mut().filter(|block| block.invisible && block.lines.len() > 1) {
         // Each word counts once: neighbouring words OCR sized alike share a run.
@@ -548,7 +574,7 @@ fn reflow_text(block: &TextBlock, lines: &[TextLine]) -> String {
 /// spaces — the count a `/PCSoft` marker recorded ([`TextLine::soft_gap`]), or, for a line this
 /// app did not mark (a file written elsewhere, or an older save), a single space when the
 /// geometry looks like an ordinary wrapped body line (`#2529`).
-fn break_gap(block: &TextBlock, lines: &[TextLine], row_index: usize) -> Option<usize> {
+pub(super) fn break_gap(block: &TextBlock, lines: &[TextLine], row_index: usize) -> Option<usize> {
     let line = block.rows.get(row_index).and_then(|row| row.first()).and_then(|i| lines.get(*i))?;
     if line.hard_break {
         return None;
@@ -563,7 +589,21 @@ fn break_gap(block: &TextBlock, lines: &[TextLine], row_index: usize) -> Option<
     let width = prev[2] - prev[0];
     // Short rows define the right edge by their own letters. A body line that fills the
     // measure leaves almost no room for the next word.
-    (slack <= size * 0.75 && width >= size * 8.0 && (next[2] - next[0]) + size * 0.25 > slack).then_some(1)
+    let filled = slack <= size * 0.75 && width >= size * 8.0 && (next[2] - next[0]) + size * 0.25 > slack;
+    (filled || ragged_wraps(block, lines)).then_some(1)
+}
+
+/// Whether every row of a paragraph with an uneven right edge ends because the next row's first
+/// word had no room on it. Only a paragraph of three rows or more, as wide as body text, is read
+/// this way: a short list or an address can end its rows so by chance.
+fn ragged_wraps(block: &TextBlock, lines: &[TextLine]) -> bool {
+    let size = block.size.max(1.0);
+    block.rows.len() > 2
+        && block.rows.windows(2).all(|pair| {
+            let [above, below] = pair else { return false };
+            let word = below.first().and_then(|i| lines.get(*i)).and_then(|line| line.ink.first()).map(|word| word[2] - word[0]);
+            row_rect(above, lines).zip(word).is_some_and(|(row, word)| row[2] - row[0] >= size * 20.0 && word + size * 0.2 > block.rect[2] - row[2])
+        })
 }
 
 /// The size an OCR phrase is set in. Recognize text sizes each word from its own box and a guess

@@ -27,7 +27,12 @@ pub(super) fn source_look(base_font: &str, size: f64, color: [f64; 3], detected_
 }
 
 pub(super) fn look_of(b: &pdfcraft_engine::TextBlock) -> pdfcraft_engine::AddedText {
-    source_look(&b.base_font, b.size, b.color, b.bold, b.italic)
+    let mut look = source_look(&b.base_font, b.size, b.color, b.bold, b.italic);
+    // Shown as it is, so Left can be chosen for it.
+    if b.justified {
+        look.align = pdfcraft_engine::TextAlign::Justify;
+    }
+    look
 }
 
 pub(crate) fn editor_font(look: &pdfcraft_engine::AddedText, size: f32) -> FontId {

@@ -15,6 +15,15 @@
 
 ### Fixed
 
+- **Edit text:** a justified paragraph stays justified when its text changes, and can be justified when it mixes bold, colours or
+  fonts. It fell back to the left edge, narrower, on the next edit.
+- **Edit text:** words that no longer fit on their row run on into the next one. They stood on a short row of their own in the middle
+  of the paragraph.
+- **Edit text:** an indented paragraph keeps its indent and its rows. Its first row could be taken for a line of its own, grow to the left
+  and end up drawn over the row below. Text in fonts without a space keeps its letters' width, and the paragraph stays one after an edit.
+- **Edit text:** text that grows inside a banner or a table cell is shown, and wraps at the cell's edge. The new rows were cut off.
+- **Scanned pages:** editing a line of recognised text by its number (command line and AI tools) changes the page. It said it had
+  and nothing showed.
 - **Edit text in PDFs made on a Mac:** a longer text is no longer cut off at the end of the old one. Every line of such a file is
   drawn in a frame of its own size, which now grows with the text.
 - **Edit text:** a letter the PDF's own font lacks is drawn in another font in LaTeX documents too. It was saved but not seen.

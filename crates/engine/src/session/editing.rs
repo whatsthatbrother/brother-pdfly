@@ -34,6 +34,25 @@ fn prepare_ocr_text_edit(editor: &mut crate::history::Editor, info: &pdfcraft_re
             }
             Edit::EditTextBlock { page, block, text, style }
         }
+        Edit::EditTextLine { page, line, text } => {
+            // The line's own operators draw nothing, so rewriting them would show nothing (#2413):
+            // it is edited as the phrase it is in.
+            let phrase = editor.text_blocks(page).ok().and_then(|blocks| {
+                let block = blocks.iter().position(|b| b.invisible && b.lines.contains(&line))?;
+                let b = blocks.get(block)?;
+                let (at, _) = b.spans.iter().find(|(_, own)| *own == line)?;
+                let mut draft = b.editor_text.clone();
+                draft.replace_range(at.clone(), &text);
+                Some((block, draft))
+            });
+            let as_phrase = phrase.map(|(block, text)| Edit::EditTextBlock { page, block, text, style: Default::default() });
+            match as_phrase.map(|edit| prepare_ocr_text_edit(editor, info, edit)) {
+                // Without a scan under it there is nothing to cover, and the text stays hidden.
+                Some(Some(Edit::EditTextBlock { ref style, .. })) if style.cover.is_none() => Edit::EditTextLine { page, line, text },
+                Some(edit) => return edit,
+                None => Edit::EditTextLine { page, line, text },
+            }
+        }
         other => other,
     })
 }

@@ -38,6 +38,8 @@ pub struct TextBlock {
     /// behind them, so it can't be rewritten, cleared or moved (#3447) and the editor doesn't
     /// offer it (#4786).
     pub clips: bool,
+    /// Its rows are stretched to one right edge: justified (#2515). A rewrite keeps them so.
+    pub justified: bool,
 }
 
 impl TextBlock {
