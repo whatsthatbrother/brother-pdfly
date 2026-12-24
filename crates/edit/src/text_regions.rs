@@ -8,6 +8,8 @@ use super::{
     source_space, source_width, splice, strip_subset_tag, type3_faces, type3_glyph, union, word_lines, write_type3_glyphs,
 };
 
+#[path = "text_regions/arabic.rs"]
+mod arabic;
 #[path = "text_regions/flow.rs"]
 mod flow;
 #[path = "text_regions/grouping.rs"]
@@ -17,6 +19,7 @@ mod ocr_words;
 #[path = "text_regions/styled.rs"]
 mod styled;
 
+pub use arabic::{arabic_from_right, has_arabic};
 pub use flow::draft_wraps;
 pub(super) use flow::with_source_rows;
 pub(super) use grouping::{alignment_frame, group_blocks, group_reading_blocks, is_centred, opens_with_marker};

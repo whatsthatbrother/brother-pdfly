@@ -108,6 +108,9 @@ pub enum EditNotice {
     /// The edited paragraph took more rows and now runs into what is below it on the page, which
     /// stayed where it was: something beside or under it could not move along.
     TextRunsOver,
+    /// Words of an edited paragraph are drawn in `font`: the document's own lacks `letters`, or, with
+    /// none, the joined forms the words need.
+    AnotherFont { letters: String, font: String },
     /// Applying redactions left these places as they were, and they still hold the removed text
     /// (bookmark titles, attachments, the comments that remain, XMP on other objects; see
     /// [`RedactionElsewhere`](crate::RedactionElsewhere)). Only when one is counted, or the text
@@ -136,6 +139,12 @@ impl std::fmt::Display for EditNotice {
                     "{which} {} changed after the background was added, so {own} own white backdrop was not turned back on (it looks the same on white paper)",
                     page_runs(pages)
                 )
+            }
+            EditNotice::AnotherFont { letters, font } if letters.is_empty() => {
+                write!(f, "Some words are drawn in {font}: the document's font has no glyphs for them.")
+            }
+            EditNotice::AnotherFont { letters, font } => {
+                write!(f, "The document's font has no {letters}, so words with it are drawn in {font}.")
             }
             EditNotice::TextRunsOver => write!(f, "{TEXT_RUNS_OVER}"),
             EditNotice::RedactionElsewhere(e) => elsewhere_text(e, f),

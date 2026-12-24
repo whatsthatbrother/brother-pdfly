@@ -2066,6 +2066,41 @@ mod tests {
         assert!(rows.iter().all(|w| *w > width * 0.6), "no short row in the middle: {widths:?} of {width}");
     }
 
+    /// An open Arabic paragraph is laid out in the interface's face, which joins its letters, and from the
+    /// right edge, not in the document's subset, which has no glyph for a letter by itself.
+    #[test]
+    fn an_arabic_paragraph_is_edited_from_its_right_edge() {
+        if pdfcraft_fonts::document_arabic_font().is_none() {
+            return;
+        }
+        let (mut app, mut ed) = preview_app();
+        let id = app.views[0].id;
+        let added = pdfcraft_engine::AddedText {
+            rect: [100.0, 400.0, 300.0, 500.0],
+            text: "السلام عليكم\nورحمة".into(),
+            size: 14.0,
+            align: pdfcraft_engine::TextAlign::Right,
+            ..Default::default()
+        };
+        app.session.apply(id, Edit::AddText { page: 0, text: added }).unwrap();
+        let doc = app.session.get(id).unwrap();
+        let block = doc.text_blocks(0).into_iter().find(|b| pdfcraft_engine::has_arabic(&b.text)).unwrap();
+        ed.original = block.editor_text.clone();
+        ed.look = look_of(&block);
+        ed.look0 = look_of(&block);
+        ed.text = format!("{} يا", block.editor_text);
+        let (width, lines) = ((block.rect[2] - block.rect[0]) as f32 + 60.0, doc.text_lines(0));
+        assert!(pdfcraft_engine::arabic_from_right(&block, &lines, &ed.text), "{block:?}");
+        ed.source = Some((block, lines));
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let galley = editor_galley(ui.ctx(), &ed, &BTreeMap::new(), &ed.text, 1.0, width);
+            assert!(galley.rows.iter().all(|row| (row.rect().right() - width).abs() < 1.0), "every row ends at the right edge");
+        })
+        .textures_delta
+        .clear();
+    }
+
     #[test]
     fn a_refused_paragraph_stays_open_with_its_text() {
         let (mut app, mut ed) = preview_app();

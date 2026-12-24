@@ -873,6 +873,12 @@ struct TextRunState<'a> {
     soft_gap: usize,
 }
 
+/// The text of one glyph, in the order glyphs are drawn. One glyph of several right-to-left letters (lam
+/// and alef) states them in typing order, among glyphs that stand as drawn: `السلام` read `السالم`.
+fn letters_as_drawn(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.chars().nth(1).is_some() && text.chars().all(crate::bidi::is_rtl) { crate::bidi::to_visual(text).into() } else { text.into() }
+}
+
 fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), EditError> {
     let ts = &mut *state.ts;
     let tm = &mut *state.tm;
@@ -966,7 +972,7 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
                                 .text_left
                                 .checked_sub(t.len())
                                 .ok_or_else(|| EditError::Invalid("the page's text is too large to read".into()))?;
-                            text.push_str(t);
+                            text.push_str(&letters_as_drawn(t));
                         }
                         None => decodable = false,
                     }

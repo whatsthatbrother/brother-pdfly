@@ -84,3 +84,13 @@ fn paragraphs_stay_where_something_would_be_left_behind_and_it_is_said() {
         assert_eq!(s.get(id).unwrap().edit_notices, [EditNotice::TextRunsOver], "{name}");
     }
 }
+
+/// Words the paragraph's font can't show are drawn in another, and it is said which letters did that.
+#[test]
+fn the_letters_a_font_lacks_are_named() {
+    let (mut s, id) = open("", "");
+    let text = s.get(id).unwrap().text_blocks(0)[0].editor_text.replace("lazy", "Žižka Ω");
+    s.apply(id, Edit::EditTextBlock { page: 0, block: 0, text, style: Default::default() }).unwrap();
+    let notices = &s.get(id).unwrap().edit_notices;
+    assert!(matches!(&notices[..], [EditNotice::AnotherFont { letters, .. }] if letters == "Ω"), "{notices:?}");
+}

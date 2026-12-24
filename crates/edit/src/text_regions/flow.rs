@@ -247,6 +247,11 @@ impl Flow {
         calibration.retain(|index, _| styled.get(*index).and_then(|line| line.ops.first()).is_none_or(|op| !ops.contains(op)));
     }
 
+    /// The gap the paragraph's words stand apart by, for its size 1.
+    pub(super) fn space(&self) -> Option<f64> {
+        self.space
+    }
+
     /// The width of a space in a font that has none of its own: the gap its words stand apart by.
     pub(super) fn space_in(&self, m: &Metrics) -> Option<f64> {
         self.space.filter(|_| m.encode(" ").is_none())

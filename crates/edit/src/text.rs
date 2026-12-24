@@ -26,11 +26,11 @@ mod regions;
 #[path = "text_session.rs"]
 mod session;
 pub use fallback::strip_subset_tag;
-pub use regions::draft_wraps;
 use regions::{
     alignment_frame, existing_gap, group_blocks, is_centred, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step,
     with_source_rows,
 };
+pub use regions::{arabic_from_right, draft_wraps, has_arabic};
 pub use session::TextSession;
 
 #[path = "text_containers.rs"]
@@ -77,7 +77,7 @@ pub(crate) use lines::{
 };
 pub use lines::{FormLine, MAX_FORM_DEPTH, MAX_FORM_VISITS, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, text_lines};
 use lines::{page_dict, word_lines};
-pub use rewrite::{LineEdit, replace_line, rewrite_block};
+pub use rewrite::{LineEdit, letters_lacking, replace_line, rewrite_block};
 use rewrite::{clip_reach, coincident_ops, rewrite_block_from, roomier_clips};
 pub(crate) use rewrite::{paragraph_ops, reveal_ops, selectable_blocks, show_starts, translate_blocks};
 #[cfg(test)]

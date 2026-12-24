@@ -214,7 +214,9 @@ pub(super) fn editor_job(
             let mut font = editor_font(&look, (look.size as f32 * scale).clamp(1.0, 300.0));
             let original_face =
                 ed.look.family == ed.look0.family && !ed.family_chosen && ed.look.bold == ed.look0.bold && ed.look.italic == ed.look0.italic;
-            let source_face = faces.get(&line.font).filter(|_| original_face);
+            // A subset's program has no tables to join Arabic letters by: the interface's face draws them.
+            let joined = pdfcraft_engine::has_arabic(text.get(range.clone()).unwrap_or_default());
+            let source_face = faces.get(&line.font).filter(|_| original_face && !joined);
             let embedded = source_face.is_some();
             if let Some(face) = source_face {
                 font.family = face.family();
@@ -335,6 +337,7 @@ pub(super) fn editor_galley(
         };
         sources.windows(2).map(|r| (r[0].0 - r[1].0).abs()).rfind(|v| *v > 0.0).unwrap_or(fallback)
     };
+    let from_right = pdfcraft_engine::arabic_from_right(block, lines, text);
     let g = Arc::make_mut(&mut galley);
     // Which line of the text (between `\n`s) each row is on: rows aligned on their own go where
     // the rewrite will put them, in the paragraph's width.
@@ -362,6 +365,7 @@ pub(super) fn editor_galley(
             Some(pdfcraft_engine::TextAlign::Right) => free,
             Some(pdfcraft_engine::TextAlign::Left | pdfcraft_engine::TextAlign::Justify) => 0.0,
             None if centered => (width - row.size.x) / 2.0,
+            None if from_right => free,
             None => (source_rect[0] - block.rect[0]) as f32 * scale,
         };
         for glyph in &mut row.glyphs {

@@ -15,6 +15,13 @@
 
 ### Fixed
 
+- **Edit text in Arabic, Persian and Urdu:** existing text can be edited. Its letters join and it runs from the right, with numbers and
+  English words in their place, on the page and in the box while you type. Words keep the document's own font when the page already shows the
+  shapes they need; others are drawn in the bundled Arabic one. It was refused, or came out in separate letters.
+- **Edit text:** a letter the document's font lacks sets only its word in another font, not the whole paragraph, and the app says which
+  letter it was.
+- **Edit text in Arabic:** words with لا and other joined letters are read in the right order; "السلام" opened as "السالم". A line
+  with numbers or English in it is one line, not many.
 - **Edit text:** a justified paragraph stays justified when its text changes, and can be justified when it mixes bold, colours or
   fonts. It fell back to the left edge, narrower, on the next edit.
 - **Edit text:** words that no longer fit on their row run on into the next one. They stood on a short row of their own in the middle

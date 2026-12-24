@@ -125,7 +125,8 @@ pub use pdfcraft_forms::{
 
 pub use pdfcraft_a11y as a11y;
 pub use pdfcraft_edit::{
-    Backdrop, BlockKey, BlockStyle, PageImage, RangeStyle, TextBlock, TextLine, block_overlapping, draft_wraps, first_undrawable,
+    Backdrop, BlockKey, BlockStyle, PageImage, RangeStyle, TextBlock, TextLine, arabic_from_right, block_overlapping, draft_wraps, first_undrawable,
+    has_arabic,
 };
 pub use pdfcraft_measure as measure;
 pub use pdfcraft_xfa::Report as XfaLayout;

@@ -1,4 +1,5 @@
 use super::super::interp::TextState;
+use super::arabic::{ArabicRows, Drawn, has_arabic, shown_fonts};
 use super::flow::Flow;
 use super::grouping::{across, is_centred, row_rect};
 use super::{
@@ -141,6 +142,8 @@ struct ThaiShaping {
     /// Draft-only names whose rows, Latin ones included, are shaped and embedded with the
     /// complete program of this same-face resource: a span its subsets can't show in place.
     program: HashMap<String, String>,
+    /// The draft-only name of an Arabic paragraph's characters, and what lays its rows out.
+    arabic: Option<(String, ArabicRows)>,
 }
 
 /// How a Thai span keeps its source face ([`legacy_thai_font`]).
@@ -162,14 +165,19 @@ struct CharacterPreparation<'a> {
     fonts: &'a mut Dict,
     metrics: &'a mut std::collections::BTreeMap<String, Metrics>,
     max_glyphs: usize,
+    /// What lays the rows of an Arabic paragraph out, when its own font can't.
+    arabic: Option<ArabicRows>,
 }
 
 impl CharacterPreparation<'_> {
     fn prepare(self) -> Result<PreparedCharacters, EditError> {
-        let Self { doc, first, lines, draft, spans, style, overrides, fonts, metrics, max_glyphs } = self;
+        let Self { doc, first, lines, draft, spans, style, overrides, fonts, metrics, max_glyphs, arabic } = self;
         let thai_choice = builtin_thai_choice(fonts);
         let mut thai = ThaiShaping::default();
         let mut thai_programs = pdfcraft_cos::DecodeBudget::new(MAX_THAI_PROGRAMS, 0);
+        if let Some(rows) = arabic {
+            return arabic_characters(rows, first, lines, draft, &spans, metrics);
+        }
         let mut chars = Vec::new();
         let mut substituted = None;
         let mut fallback = FallbackBuilder::new(max_glyphs);
@@ -289,6 +297,7 @@ impl CharacterPreparation<'_> {
             }
         }
         drop(resolver);
+        whole_words_in_substitutes(&mut chars);
         for group in fallback.groups {
             let written = write_type3_glyphs(doc, fonts, group.face, false, group.glyphs, fallback.per_font);
             for name in &written.names {
@@ -307,6 +316,116 @@ impl CharacterPreparation<'_> {
         }
         Ok(PreparedCharacters { values: chars, substituted, thai })
     }
+}
+
+/// A word with a letter its font lacks is set in the substitute whole, as an edited line's is
+/// (`source_runs`): one letter of another face inside a word shows more than a word of it.
+fn whole_words_in_substitutes(chars: &mut [StyledChar]) {
+    for word in chars.chunk_by_mut(|a, b| a.1 == b.1 && !a.0.is_whitespace() && !b.0.is_whitespace()) {
+        let Some(name) = word.iter().map(|c| &c.2).find(|name| name.starts_with("PCEd")).cloned() else { continue };
+        if word.iter().all(|c| pdfcraft_fonts::win_ansi_encodable(c.0)) {
+            word.iter_mut().for_each(|c| c.2.clone_from(&name));
+        }
+    }
+}
+
+/// The characters of an Arabic paragraph's draft. A row is laid out as one, whatever direction its parts
+/// run in, so all of it takes the look of the paragraph's first Arabic text.
+fn arabic_characters(
+    rows: ArabicRows,
+    first: &TextLine,
+    lines: &[TextLine],
+    draft: &str,
+    spans: &[(std::ops::Range<usize>, usize)],
+    metrics: &mut std::collections::BTreeMap<String, Metrics>,
+) -> Result<PreparedCharacters, EditError> {
+    let index = spans
+        .iter()
+        .map(|(_, index)| *index)
+        .find(|i| lines.get(*i).is_some_and(|line| has_arabic(&line.text)))
+        .or_else(|| spans.first().map(|(_, index)| *index))
+        .unwrap_or_default();
+    let source = lines.get(index).unwrap_or(first);
+    let mut name = "PCRowArabic".to_owned();
+    while metrics.contains_key(&name) {
+        name.push('_');
+    }
+    // Draft-only: it is never saved, but the layout looks every character's font up.
+    if let Some(m) = metrics.get(&source.font).or_else(|| metrics.values().next()).cloned() {
+        metrics.insert(name.clone(), m);
+    }
+    let mut values = Vec::new();
+    let mut chars = draft.chars().peekable();
+    while let Some(c) = chars.next() {
+        let c = match c {
+            '\r' if chars.peek() == Some(&'\n') => '\r',
+            c if row_break(c) => '\n',
+            c if c.is_whitespace() => ' ',
+            c => c,
+        };
+        values.push((c, index, name.clone()));
+    }
+    let substituted = rows.needs_face(draft).then(|| pdfcraft_fonts::document_arabic_font().map(|f| f.family.to_owned())).flatten();
+    Ok(PreparedCharacters { values, substituted, thai: ThaiShaping { arabic: Some((name, rows)), ..Default::default() } })
+}
+
+/// What lays the rows of paragraph `block` out when `draft` has Arabic that its own font can't shape: a font
+/// embedded whole, with its joining tables, is left to do it. Refused for a part styled by itself: a
+/// row is one run.
+fn arabic_rows(
+    doc: &Document,
+    page: &pdfcraft_model::Page,
+    (fonts, metrics): (&Dict, &std::collections::BTreeMap<String, Metrics>),
+    block: &TextBlock,
+    lines: &[TextLine],
+    (draft, style): (&str, &BlockStyle),
+    flow: &Flow,
+) -> Result<Option<ArabicRows>, EditError> {
+    if !has_arabic(draft) || style.resource.is_some() {
+        return Ok(None);
+    }
+    let own: Vec<&TextLine> = block.lines.iter().filter_map(|i| lines.get(*i)).collect();
+    let uniform = own.windows(2).all(|pair| pair[0].font == pair[1].font);
+    if uniform
+        && let Some(line) = own.first()
+        && let Some(font) = fonts.get(line.font.as_bytes()).and_then(|f| doc.dict(f))
+    {
+        let candidates = program_candidates(doc, fonts, &line.font, font, &line.base_font);
+        let rows = || draft.split(row_break).filter(|row| !row.is_empty());
+        if candidates.iter().any(|(_, font)| rows().all(|row| shape_with_program(doc, font, row).is_some())) {
+            return Ok(None);
+        }
+    }
+    if !style.ranges.is_empty() {
+        return Err(EditError::Invalid("formatting part of right-to-left (Arabic) text isn't supported yet".into()));
+    }
+    // The paragraph's Arabic font first, with every subset of its face, then its others. Fonts an earlier
+    // edit made hold only what it drew.
+    let streams = content_streams(doc, &page.dict)?;
+    let ops = crate::text::joined(&streams).parse().ops;
+    let shown = shown_fonts(&ops, &own.iter().flat_map(|line| line.ops.iter().copied()).collect(), metrics);
+    let drawn = |arabic: bool| shown.iter().filter(move |(name, own)| *own == arabic && !name.starts_with("PC")).map(|(name, _)| name.as_str());
+    let key = |name: &str| metrics.get(name).map(|m| pdfcraft_fonts::embedding::face_key(&m.base_font));
+    let face = drawn(true).next().and_then(key);
+    let mut used: Vec<(String, Metrics)> = Vec::new();
+    let same = metrics.iter().filter(|(name, _)| face.is_some() && key(name) == face).map(|(name, _)| name.as_str());
+    for name in drawn(true).chain(same).chain(drawn(false)) {
+        if used.len() < 64
+            && !used.iter().any(|(n, _)| n == name)
+            && let Some(m) = metrics.get(name)
+        {
+            used.push((name.to_owned(), m.clone()));
+        }
+    }
+    let first = own.iter().find(|line| has_arabic(&line.text)).or(own.first());
+    let space = match used.first() {
+        Some((_, m)) => m.encode(" ").map(|b| m.codes(&b).iter().map(|(c, _)| m.width(*c)).sum::<f64>()),
+        None => None,
+    };
+    let rtl = crate::bidi::rtl_base(draft);
+    let bold = style.bold.unwrap_or_else(|| first.is_some_and(|line| line.bold));
+    let space = space.or_else(|| flow.space()).unwrap_or(0.26);
+    Ok(Some(ArabicRows::new(&ops, lines, used, space, rtl, bold)))
 }
 
 impl FallbackBuilder {
@@ -383,8 +502,13 @@ type RowRanges = Vec<std::ops::Range<usize>>;
 type ExplicitRows = Vec<bool>;
 enum ShapedFont {
     Existing(Vec<(String, Vec<u8>)>),
-    Program { bytes: Vec<u8>, family: String },
+    Program {
+        bytes: Vec<u8>,
+        family: String,
+    },
     ThaiOutlines,
+    /// Each glyph on its own: a code of a font the page has, or a bundled face's outline.
+    Arabic(Vec<Drawn>),
 }
 struct ShapedText {
     run: pdfcraft_fonts::source_shaping::ShapedRun,
@@ -427,6 +551,28 @@ fn prepare_shaped_rows(
     Ok(ShapedRows { runs, advances, char_advances })
 }
 
+/// The resource and code of each glyph of an Arabic row, those the page has no code for in a new font.
+fn arabic_resources(
+    doc: &mut Document,
+    fonts: &mut Dict,
+    run: &pdfcraft_fonts::source_shaping::ShapedRun,
+    drawn: &[Drawn],
+) -> Result<Vec<(String, Vec<u8>)>, EditError> {
+    let outlined: Vec<_> = drawn
+        .iter()
+        .zip(&run.glyphs)
+        .filter_map(|(drawn, glyph)| if let Drawn::Outline(script, id) = drawn { Some((*script, *id, glyph.text.as_str())) } else { None })
+        .collect();
+    let mut made = crate::added::outline_glyph_resources(doc, fonts, &outlined, "PCArabic")?.into_iter();
+    drawn
+        .iter()
+        .map(|drawn| match drawn {
+            Drawn::Code(resource, code) => Ok((resource.clone(), code.clone())),
+            Drawn::Outline(..) => made.next().ok_or_else(|| EditError::Invalid("shaped glyph resource is missing".into())),
+        })
+        .collect()
+}
+
 type ShapedResources = HashMap<(usize, usize), Vec<(String, Vec<u8>)>>;
 
 fn embed_shaped_resources(doc: &mut Document, fonts: &mut Dict, runs: &ShapedRunCache) -> Result<ShapedResources, EditError> {
@@ -435,6 +581,7 @@ fn embed_shaped_resources(doc: &mut Document, fonts: &mut Dict, runs: &ShapedRun
         let glyphs = match &shaped.font {
             ShapedFont::Existing(codes) => codes.clone(),
             ShapedFont::ThaiOutlines => crate::added::thai_glyph_resources(doc, fonts, &shaped.run)?,
+            ShapedFont::Arabic(drawn) => arabic_resources(doc, fonts, &shaped.run, drawn)?,
             ShapedFont::Program { bytes, family } => {
                 let mappings: Vec<_> =
                     glyph_texts(&shaped.run.glyphs).into_iter().zip(&shaped.run.glyphs).map(|(text, glyph)| (text, glyph.id)).collect();
@@ -1455,6 +1602,10 @@ fn shape_with_program(doc: &Document, font: &Dict, text: &str) -> Option<(Vec<u8
 
 /// Shape in the source or an explicitly registered matching full face. Never use interface fonts.
 fn shape_source(doc: &Document, fonts: &Dict, thai: &ThaiShaping, name: &str, text: &str) -> Result<Option<ShapedText>, EditError> {
+    if let Some((_, rows)) = thai.arabic.as_ref().filter(|(own, _)| own == name) {
+        let (run, drawn) = rows.shape(text)?;
+        return Ok(Some(ShapedText { run, font: ShapedFont::Arabic(drawn) }));
+    }
     if thai.outlined.contains(name) {
         let shaped = shape_thai_row(text)?;
         return Ok(Some(ShapedText { run: shaped, font: ShapedFont::ThaiOutlines }));
@@ -2121,6 +2272,27 @@ fn justified_gap(words: &[StyledChar], natural: f64, room: f64, wrapped: bool) -
     if spaces == 0 || !gap.is_finite() || (!wrapped && natural < room * 0.75) { 0.0 } else { gap }
 }
 
+/// Whether the rows of a right-to-left draft end at the paragraph's right edge.
+fn runs_from_right(block: &TextBlock, lines: &[TextLine], draft: &str, centred: bool) -> bool {
+    crate::bidi::rtl_base(draft) && !centred && !left_edge_shared(block, lines)
+}
+
+/// The width a single row that ends at its right edge can take: it grows to the left, up to `margin`.
+fn right_to_left_width(from_right: bool, block: &TextBlock, margin: f64) -> Option<f64> {
+    let [left, _, right, _] = block.rect;
+    (from_right && block.rows.len() == 1).then(|| (right - margin).max(right - left))
+}
+
+/// Whether the rows of a paragraph of several start at one left edge and end at different right ones.
+pub(super) fn left_edge_shared(block: &TextBlock, lines: &[TextLine]) -> bool {
+    let edges: Vec<[f64; 4]> = block.rows.iter().filter_map(|row| row_rect(row, lines)).collect();
+    let apart = |side: usize| {
+        let values = edges.iter().filter_map(|r| r.get(side).copied());
+        values.clone().fold(f64::NEG_INFINITY, f64::max) - values.fold(f64::INFINITY, f64::min) > block.size * 0.5
+    };
+    edges.len() > 1 && !apart(0) && apart(2)
+}
+
 /// The box that holds `rect` and where a move by `offset` puts it.
 fn moved_box([x0, y0, x1, y1]: [f64; 4], [dx, dy]: [f64; 2]) -> [f64; 4] {
     [x0 + dx.min(0.0), y0 + dy.min(0.0), x1 + dx.max(0.0), y1 + dy.max(0.0)]
@@ -2202,6 +2374,10 @@ pub(crate) fn rewrite_styled_block(
     if style.width.is_none() && flow.justified && flow.right > block.rect[0] {
         width = flow.right - block.rect[0];
     }
+    let arabic = arabic_rows(doc, &p, (&fonts, &metrics), source_block, source_lines, (draft, style), &flow)?;
+    // Rows that run from the right end where the paragraph's do, unless it is set from the left.
+    let from_right = arabic.is_some() && runs_from_right(block, lines, draft, centered);
+    width = right_to_left_width(from_right && style.width.is_none(), block, crop[0] + 36.0 - dx).unwrap_or(width);
     let prepared = CharacterPreparation {
         doc,
         first,
@@ -2213,6 +2389,7 @@ pub(crate) fn rewrite_styled_block(
         fonts: &mut fonts,
         metrics: &mut metrics,
         max_glyphs,
+        arabic,
     }
     .prepare()?;
     let thai = prepared.thai;
@@ -2389,7 +2566,8 @@ pub(crate) fn rewrite_styled_block(
         let w = measured.get(row_index).copied().unwrap_or(0.0);
         // The row's own alignment, or the paragraph's.
         let asked = row_lines.get(row_index).and_then(|l| style.aligns.get(*l)).copied().flatten().or(style.align);
-        let align = asked.unwrap_or(match (centered, flow.justified) {
+        let align = asked.unwrap_or(match (centered, flow.justified && !from_right) {
+            _ if from_right => crate::added::Align::Right,
             (true, _) => crate::added::Align::Center,
             (_, true) => crate::added::Align::Justify,
             _ => crate::added::Align::Left,

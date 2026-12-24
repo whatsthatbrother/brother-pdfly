@@ -19,13 +19,14 @@ mod layout;
 mod store;
 mod types;
 
-pub(crate) use draw::thai_glyph_resources;
 #[cfg(test)]
 use draw::{GLYPHS_PER_FONT, LaidLine, draw_laid_shaped};
+pub(crate) use draw::{outline_glyph_resources, thai_glyph_resources};
 #[cfg(test)]
 use layout::Piece;
 #[cfg(test)]
 pub(crate) use layout::WRAP_CALLS;
+pub(crate) use layout::arabic_error;
 pub use layout::{PASTE_STEP, first_undrawable, lines, paste_place, paste_rect, text_rect, text_width};
 #[cfg(test)]
 pub(crate) use layout::{faces_of, shaped_width};

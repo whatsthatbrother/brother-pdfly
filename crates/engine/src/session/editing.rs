@@ -522,6 +522,12 @@ impl Session {
         if cx.redaction_identification != pdfcraft_redact::Identification::default() {
             notices.push(EditNotice::RedactionIdentification(cx.redaction_identification));
         }
+        if let Some((letters, font)) = cx.drawn_in_another_font.take() {
+            // Enough to tell which they are; a text in another alphabet would name all of it.
+            let more = if letters.chars().count() > 8 { "…" } else { "" };
+            let letters = letters.chars().take(8).chain(more.chars()).collect();
+            notices.push(EditNotice::AnotherFont { letters, font: font.trim_end_matches(" Type3").to_owned() });
+        }
         if cx.text_runs_over {
             notices.push(EditNotice::TextRunsOver);
         }

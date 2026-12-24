@@ -71,8 +71,9 @@ pub mod paragraph_align;
 pub mod text;
 pub use text::{
     BlockKey, BlockStyle, FormLine, LineEdit, MAX_FORM_DEPTH, MAX_FORM_VISITS, RangeStyle, ReadingBlocks, RunSources, TextBlock, TextLine,
-    TextSession, block_overlapping, clear_block, draft_wraps, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, reading_blocks,
-    reading_blocks_checked, replace_block, replace_line, rewrite_block, shown_blocks_checked, text_blocks, text_lines,
+    TextSession, arabic_from_right, block_overlapping, clear_block, draft_wraps, form_glyph_lines, glyph_text_lines,
+    glyph_text_lines_with_blank_clips, has_arabic, letters_lacking, reading_blocks, reading_blocks_checked, replace_block, replace_line,
+    rewrite_block, shown_blocks_checked, text_blocks, text_lines,
 };
 pub mod printer_marks;
 pub use printer_marks::{PrinterMarks, add_printer_marks};
@@ -110,6 +111,8 @@ use place::{ISOLATION_MAX_DEPTH, OLD_WRAP_CLOSE, WRAP_CLOSE, WRAP_OPEN, is_wrap_
 use place::{Reach, check, check_on_top, contents, draw_on_top, lift_on_top, page_list, place_tagged, revealed_under_paint};
 pub use place::{add_type3_fonts, stamp, stamp_redaction, stamp_with_fonts, undrawable_message};
 
+#[cfg(test)]
+mod arabic_edit_tests;
 #[cfg(test)]
 mod find_replace_rows_tests;
 #[cfg(test)]

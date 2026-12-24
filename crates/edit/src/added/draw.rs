@@ -551,28 +551,35 @@ pub(crate) fn thai_glyph_resources(
     fonts: &mut Dict,
     shaped: &pdfcraft_fonts::source_shaping::ShapedRun,
 ) -> Result<Vec<(String, Vec<u8>)>, EditError> {
-    if shaped.glyphs.len() > 65_534 {
+    let glyphs: Vec<_> = shaped.glyphs.iter().map(|glyph| (ShapedScript::Thai, glyph.id.to_u32(), glyph.text.as_str())).collect();
+    outline_glyph_resources(doc, fonts, &glyphs, "PCThai")
+}
+
+/// Type 3 fonts named `name` that draw `glyphs`, each a glyph of a bundled face and the text it stands for:
+/// the resource and the code that draws each one.
+pub(crate) fn outline_glyph_resources(
+    doc: &mut Document,
+    fonts: &mut Dict,
+    glyphs: &[(ShapedScript, u32, &str)],
+    name: &str,
+) -> Result<Vec<(String, Vec<u8>)>, EditError> {
+    if glyphs.len() > 65_534 {
         return Err(EditError::Invalid("shaped row exceeds its geometry budget".into()));
     }
     let mut outlines = std::collections::HashMap::new();
     let mut clusters = Vec::new();
     let mut index = std::collections::HashMap::new();
     let mut indices = Vec::new();
-    for glyph in &shaped.glyphs {
-        let id = glyph.id.to_u32();
-        let key = (ShapedScript::Thai, id);
+    for &(script, id, text) in glyphs {
+        let key = (script, id);
         if let std::collections::hash_map::Entry::Vacant(entry) = outlines.entry(key) {
-            entry.insert(shaped_glyph(ShapedScript::Thai, id).map_err(|e| thai_error(e, &glyph.text))?);
+            let refused = |e| if script == ShapedScript::Arabic { arabic_error(e, text) } else { thai_error(e, text) };
+            entry.insert(shaped_glyph(script, id).map_err(refused)?);
         }
-        let at = *index.entry((id, glyph.text.as_str())).or_insert_with(|| {
+        let at = *index.entry((script, id, text)).or_insert_with(|| {
             let at = clusters.len();
             let width = outlines.get(&key).map_or(0.0, |g| g.width);
-            clusters.push(pdfcraft_fonts::ShapedCluster {
-                script: ShapedScript::Thai,
-                glyphs: vec![(id, [0.0, 0.0])],
-                advance: width,
-                text: glyph.text.clone(),
-            });
+            clusters.push(pdfcraft_fonts::ShapedCluster { script, glyphs: vec![(id, [0.0, 0.0])], advance: width, text: text.to_owned() });
             at
         });
         indices.push(at);
@@ -583,19 +590,19 @@ pub(crate) fn thai_glyph_resources(
     for chunk in clusters.chunks(shaped_text::GLYPHS_PER_FONT) {
         let refs: Vec<_> = chunk.iter().collect();
         let font = shaped_text::add_type3_font(doc, &refs, &outlines);
-        doc.update_dict(font, |f| f.set(b"Name".to_vec(), Object::name("PCThai")))?;
-        let mut name = format!("PCThai{}", font.num);
-        while fonts.contains(name.as_bytes()) {
-            name.push('_');
+        doc.update_dict(font, |f| f.set(b"Name".to_vec(), Object::name(name)))?;
+        let mut resource = format!("{name}{}", font.num);
+        while fonts.contains(resource.as_bytes()) {
+            resource.push('_');
         }
-        fonts.set(name.as_bytes().to_vec(), Object::Ref(font));
-        names.push(name);
+        fonts.set(resource.as_bytes().to_vec(), Object::Ref(font));
+        names.push(resource);
     }
     indices
         .into_iter()
         .map(|at| {
-            let name = names.get(at / shaped_text::GLYPHS_PER_FONT).ok_or_else(|| EditError::Invalid("Thai font resource is missing".into()))?;
-            let code = u8::try_from(at % shaped_text::GLYPHS_PER_FONT + 1).map_err(|_| EditError::Invalid("Thai glyph limit".into()))?;
+            let name = names.get(at / shaped_text::GLYPHS_PER_FONT).ok_or_else(|| EditError::Invalid("shaped font resource is missing".into()))?;
+            let code = u8::try_from(at % shaped_text::GLYPHS_PER_FONT + 1).map_err(|_| EditError::Invalid("shaped glyph limit".into()))?;
             Ok((name.clone(), vec![code]))
         })
         .collect()

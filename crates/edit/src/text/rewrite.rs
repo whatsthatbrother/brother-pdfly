@@ -11,7 +11,7 @@ use super::lines::{
 };
 use super::{
     Dict, Document, EditError, HashMap, HashSet, Matrix, Metrics, Object, Op, PdfString, TextLine, TextSession, alignment_frame, existing_gap,
-    group_blocks, is_centred, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step, with_source_rows,
+    group_blocks, has_arabic, is_centred, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step, with_source_rows,
 };
 
 /// What replacing a line did.
@@ -46,7 +46,18 @@ fn refuse_clipping_text(lines: &[TextLine], dropped: &std::collections::HashSet<
 
 /// [`replace_line`] with the most unique characters one generated font may hold (tests lower it).
 pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
-    let source = text_lines(doc, page)?.get(line).map(|l| l.text.clone()).unwrap_or_default();
+    let lines = text_lines(doc, page)?;
+    let source = lines.get(line).map(|l| l.text.clone()).unwrap_or_default();
+    // Arabic letters join and run from the right: the line is laid out as a row of its paragraph.
+    if (has_arabic(text) || has_arabic(&source)) && !text.trim().is_empty() && lines.get(line).is_some_and(TextLine::upright) {
+        let blocks = group_blocks(&lines);
+        let paragraph = blocks.iter().enumerate().find_map(|(i, b)| Some((i, b, b.spans.iter().find(|(_, own)| *own == line)?.0.clone())));
+        if let Some((block, b, at)) = paragraph {
+            let mut draft = b.editor_text.clone();
+            draft.replace_range(at, &text.replace(row_break, " "));
+            return rewrite_block_from(doc, page, lines, block, Some(&draft), &BlockStyle::default(), max_glyphs);
+        }
+    }
     as_drawn(doc, text, &source, |doc, typed| replace_line_with(doc, page, line, typed.map_or(text, |typed| typed.text.as_str()), max_glyphs))
 }
 
@@ -368,6 +379,31 @@ struct RewriteDispatch {
     use_styled_path: bool,
 }
 
+/// Whether `line`'s font shows some of `text`'s letters and lacks others.
+fn source_lacks_some(doc: &Document, fonts: &Dict, line: &TextLine, text: &str) -> bool {
+    let Some(font) = fonts.get(line.font.as_bytes()).and_then(|f| doc.dict(f)) else { return false };
+    let metrics = Metrics::from_dict(doc, &font);
+    let shows = |c: char| metrics.encode(c.encode_utf8(&mut [0; 4])).is_some();
+    let letters = || text.chars().filter(|c| !c.is_whitespace());
+    letters().any(|c| !shows(c)) && letters().any(shows)
+}
+
+/// The letters of `text` that no font of `block`'s runs shows, each once, in order.
+pub fn letters_lacking(doc: &Document, page: usize, lines: &[TextLine], block: &TextBlock, text: &str) -> String {
+    let resources = page_dict(doc, page).ok().and_then(|p| p.dict.get(b"Resources").and_then(|r| doc.dict(r)));
+    let Some(fonts) = resources.and_then(|r| r.get(b"Font").and_then(|f| doc.dict(f))) else { return String::new() };
+    let names: std::collections::BTreeSet<&str> = block.lines.iter().filter_map(|i| lines.get(*i)).map(|line| line.font.as_str()).collect();
+    let metrics: Vec<Metrics> =
+        names.into_iter().filter_map(|name| fonts.get(name.as_bytes()).and_then(|f| doc.dict(f))).map(|f| Metrics::from_dict(doc, &f)).collect();
+    let mut out = String::new();
+    for c in text.chars().filter(|c| !c.is_whitespace() && !is_variation_selector(*c)) {
+        if !out.contains(c) && !metrics.iter().any(|m| m.encode(c.encode_utf8(&mut [0; 4])).is_some()) {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn choose_rewrite_path(
     doc: &Document,
     fonts: &Dict,
@@ -387,6 +423,8 @@ fn choose_rewrite_path(
         ));
     }
     let upright = members.iter().all(|line| line.upright());
+    // Its letters join, which only the styled path's rows lay out, whatever is asked of their look.
+    let arabic = !hebrew && upright && has_arabic(text.unwrap_or(&block.text));
     let visual_indic = members.iter().any(|line| line.visual_order);
     // A whole-paragraph face can use styled layout in the displayed page's axes.
     // Individually styled ranges on turned text still need their own layout.
@@ -400,15 +438,24 @@ fn choose_rewrite_path(
     });
     let has_multiple_runs = block.rows.iter().any(|row| row.len() > 1)
         || members.iter().any(|line| line.font != first.font || line.size != first.size || line.color != first.color);
-    let source_requires_styled_path =
-        has_special_text || registered_face || text.is_some_and(|draft| source_program_completes(doc, fonts, first, draft)) || has_multiple_runs;
+    // The words a subset lacks a letter of are set in the substitute, not the whole paragraph (#2378).
+    // Letters no standard font has are drawn one by one on the plain path already.
+    let lacks_a_letter = !block.invisible
+        && text.is_some_and(|draft| !needs_type3(&draft.replace(row_break, " ")))
+        && text.is_some_and(|draft| source_lacks_some(doc, fonts, first, draft));
+    let source_requires_styled_path = lacks_a_letter
+        || has_special_text
+        || registered_face
+        || text.is_some_and(|draft| source_program_completes(doc, fonts, first, draft))
+        || has_multiple_runs;
     let explicit_styled_text = !style.ranges.is_empty() || style.resource.is_some();
     Ok(RewriteDispatch {
         upright,
-        use_styled_path: (upright || style.resource.is_some())
-            && !hebrew
-            && !visual_indic
-            && (explicit_styled_text || (source_requires_styled_path && style.family.is_none() && style.bold.is_none())),
+        use_styled_path: arabic
+            || (upright || style.resource.is_some())
+                && !hebrew
+                && !visual_indic
+                && (explicit_styled_text || (source_requires_styled_path && style.family.is_none() && style.bold.is_none())),
     })
 }
 
@@ -1231,8 +1278,9 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
     }
     // A justified or indented paragraph's text without its line breaks (as the tools give it) goes
     // back into the rows it had, so only the rows the edit reaches move (#2515).
-    let shaped = b.justified || first_row_indented(b, lines);
-    let rows = if shaped && style.width.is_none() && style.family.is_none() && style.bold.is_none() {
+    let arabic = has_arabic(&b.text);
+    let shaped = b.justified || arabic || first_row_indented(b, lines);
+    let rows = if shaped && style.width.is_none() && (arabic || style.family.is_none() && style.bold.is_none()) {
         with_source_rows(b, text.unwrap_or(&b.text))
     } else {
         None

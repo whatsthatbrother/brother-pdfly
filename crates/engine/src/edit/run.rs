@@ -362,6 +362,9 @@ pub(crate) struct EditCtx {
     pub(crate) xfa_relaid: bool,
     /// An edited paragraph grew over text below it that could not move.
     pub(crate) text_runs_over: bool,
+    /// The letters an edited paragraph's font lacks, and the font that draws them (or the Arabic words it
+    /// can't join the letters of, with none).
+    pub(crate) drawn_in_another_font: Option<(String, String)>,
     pub(crate) xfa_instances_removed: Vec<String>,
     /// The edit took the XFA out of the form: what went with it, for the document's warnings.
     pub(crate) xfa_removed: Vec<String>,
@@ -440,6 +443,7 @@ impl EditCtx {
             xfa_answers: Default::default(),
             xfa_relaid: false,
             text_runs_over: false,
+            drawn_in_another_font: None,
             xfa_instances_removed: Vec::new(),
             xfa_removed: Vec::new(),
             pages: 0,
@@ -694,6 +698,32 @@ fn invalidate_form_script_snapshot(cx: &mut EditCtx) {
         js.invalidate_calculations();
         js.invalidate_field_snapshots();
     }
+}
+
+/// Rewrites a paragraph, makes room under it, and notes what the user should hear about it.
+fn edit_paragraph(
+    doc: &mut pdfcraft_cos::Document,
+    (page, block): (usize, usize),
+    text: &str,
+    style: &pdfcraft_edit::BlockStyle,
+    cx: &mut EditCtx,
+) -> Result<(), EditError> {
+    // A paragraph moved, widened or restyled by hand goes where it was put.
+    let typed = style.offset.is_none() && style.width.is_none();
+    let source =
+        if typed { pdfcraft_edit::text_lines(doc, page).ok().zip(pdfcraft_edit::text_blocks(doc, page)?.into_iter().nth(block)) } else { None };
+    let lacking = source
+        .as_ref()
+        .filter(|(_, b)| !b.invisible && style.family.is_none())
+        .map(|(lines, b)| pdfcraft_edit::letters_lacking(doc, page, lines, b, text));
+    let edited = pdfcraft_edit::rewrite_block(doc, page, block, Some(text), style)?;
+    if let (Some(letters), Some(font)) = (lacking, edited.substituted) {
+        cx.drawn_in_another_font = Some((letters, font));
+    }
+    if let Some((lines, source)) = source {
+        cx.text_runs_over |= pdfcraft_edit::make_room(doc, page, &lines, &source)? == pdfcraft_edit::Room::Missing;
+    }
+    Ok(())
 }
 
 /// Perform an edit on a working copy (the caller discards it on error).
@@ -1140,17 +1170,7 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::DeleteObjects { page, objects } => crate::object_clip::delete(doc, *page, objects, |doc, edit| run_edit(doc, edit, cx))?,
         Edit::PasteObjects { page, clip, offset } => crate::object_clip::paste(doc, *page, clip, *offset)?,
         Edit::EditTextBlock { page, block, text, style } => {
-            // A paragraph moved, widened or restyled by hand goes where it was put.
-            let typed = style.offset.is_none() && style.width.is_none();
-            let source = if typed {
-                pdfcraft_edit::text_lines(doc, *page).ok().zip(pdfcraft_edit::text_blocks(doc, *page)?.into_iter().nth(*block))
-            } else {
-                None
-            };
-            pdfcraft_edit::rewrite_block(doc, *page, *block, Some(text), style)?;
-            if let Some((lines, source)) = source {
-                cx.text_runs_over |= pdfcraft_edit::make_room(doc, *page, &lines, &source)? == pdfcraft_edit::Room::Missing;
-            }
+            edit_paragraph(doc, (*page, *block), text, style, cx)?;
         }
         Edit::PrepareText { page } => {
             let result = pdfcraft_edit::text::forms::prepare(doc, *page)?;

@@ -362,7 +362,7 @@ pub(crate) fn shaped_width(t: &AddedText, s: &str, rtl: bool, faces: Faces) -> f
     shaped_layout(t, s, rtl, faces).map(|(_, w)| w).unwrap_or_else(|_| latin_width(t, s))
 }
 
-pub(super) fn arabic_error(e: GlyphError, text: &str) -> EditError {
+pub(crate) fn arabic_error(e: GlyphError, text: &str) -> EditError {
     EditError::Invalid(match e {
         GlyphError::NoFont => "Arabic text needs Brother Pdfly's Arabic font, which this build doesn't include \
                                (to build it in, set CRAFT_FONTS_DIR to a craft-fonts checkout that has an Arab face)"

@@ -311,11 +311,61 @@ fn heading_over_body(above: &[usize], row: &[usize], next: Option<&Vec<usize>>, 
         && (leading - gap).abs() > scale * 0.08 + 0.5
 }
 
+/// The ink a run draws, along its row: from its first word to its last.
+fn ink_span(line: &TextLine) -> Option<(f64, f64)> {
+    let span = line.ink.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), word| (low.min(word[0]), high.max(word[2])));
+    (span.0 <= span.1).then_some(span)
+}
+
+/// The space between two runs of a row with right-to-left text, whichever of them stands first; below
+/// zero when they overlap. `None` for left-to-right text.
+fn ink_distance(a: &TextLine, b: &TextLine) -> Option<f64> {
+    if !a.upright() || !b.upright() || ![a, b].iter().any(|line| line.text.chars().any(crate::bidi::is_rtl)) {
+        return None;
+    }
+    let ((a0, a1), (b0, b1)) = (ink_span(a)?, ink_span(b)?);
+    Some((b0 - a1).max(a0 - b1))
+}
+
+/// How far `line` stands from the nearest run of `row`, in a row with right-to-left text, whose runs a
+/// producer writes in typing order, each to the left of the one before it. `None` for other rows.
+fn right_to_left_gap(row: &[usize], line: &TextLine, lines: &[TextLine]) -> Option<f64> {
+    let runs = || row.iter().filter_map(|i| lines.get(*i));
+    if !runs().chain([line]).any(|run| super::has_arabic(&run.text)) {
+        return None;
+    }
+    let ((low, high), prev) = (ink_span(line)?, runs().next_back()?);
+    // Left-to-right parts still read on to the right.
+    let distance = |run: &TextLine| ink_span(run).map(|(a, b)| (low - b).max(a - high));
+    if !line.upright() || !prev.upright() { None } else { runs().filter_map(distance).reduce(f64::min) }
+}
+
+/// Puts the runs of a row with Arabic in reading order: from the right, but the left-to-right ones that
+/// stand together (an English phrase) from their left.
+fn order_right_to_left(row: &mut [usize], lines: &[TextLine]) {
+    let run = |i: &usize| lines.get(*i);
+    let text: String = row.iter().filter_map(run).map(|line| line.text.as_str()).collect();
+    if row.len() < 2 || !super::has_arabic(&text) || !crate::bidi::rtl_base(&text) || row.iter().filter_map(run).any(|line| ink_span(line).is_none())
+    {
+        return;
+    }
+    let right = |i: &usize| run(i).and_then(ink_span).map_or(0.0, |(_, right)| right);
+    row.sort_by(|a, b| right(b).total_cmp(&right(a)));
+    let from_left =
+        |i: &usize| run(i).is_some_and(|line| !line.text.chars().any(crate::bidi::is_rtl) && line.text.chars().any(char::is_alphanumeric));
+    for island in row.chunk_by_mut(|a, b| from_left(a) && from_left(b)) {
+        if island.first().is_some_and(from_left) {
+            island.reverse();
+        }
+    }
+}
+
 fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
     let mut rows: Vec<Vec<usize>> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let joins = rows.last().and_then(|r| r.last()).and_then(|i| lines.get(*i)).is_some_and(|prev| {
-            let gap = line.frame_rect()[0] - prev.frame_rect()[2];
+            let row = rows.last().map(Vec::as_slice).unwrap_or_default();
+            let gap = right_to_left_gap(row, line, lines).unwrap_or_else(|| line.frame_rect()[0] - prev.frame_rect()[2]);
             let rise = prev.frame_origin().1 - line.frame_origin().1;
             let smaller = prev.size.min(line.size);
             let larger = prev.size.max(line.size);
@@ -350,6 +400,9 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
         } else {
             rows.push(vec![i]);
         }
+    }
+    for row in &mut rows {
+        order_right_to_left(row, lines);
     }
     let mut blocks: Vec<TextBlock> = Vec::new();
     for row_at in 0..rows.len() {
@@ -497,7 +550,7 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
             if let Some(prev) = prev_in_row
                 && !row_text.ends_with(char::is_whitespace)
                 && !line.text.starts_with(char::is_whitespace)
-                && line.frame_rect()[0] - prev.frame_rect()[2] > line.size * 0.12
+                && (line.frame_rect()[0] - prev.frame_rect()[2]).max(ink_distance(prev, line).unwrap_or(0.0)) > line.size * 0.12
             {
                 row_text.push(' ');
                 block.editor_text.push(' ');
@@ -585,7 +638,7 @@ pub(super) fn break_gap(block: &TextBlock, lines: &[TextLine], row_index: usize)
     let prev = block.rows.get(row_index.wrapping_sub(1)).and_then(|row| row_rect(row, lines))?;
     let next = block.rows.get(row_index).and_then(|row| row_rect(row, lines))?;
     let size = line.size.max(1.0);
-    let slack = block.rect[2] - prev[2];
+    let slack = if super::has_arabic(&block.text) && crate::bidi::rtl_base(&block.text) { prev[0] - block.rect[0] } else { block.rect[2] - prev[2] };
     let width = prev[2] - prev[0];
     // Short rows define the right edge by their own letters. A body line that fills the
     // measure leaves almost no room for the next word.

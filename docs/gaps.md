@@ -214,6 +214,16 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 3, day 18 (2026-12-24), each with a test:** existing Arabic-script text is edited (#5727, #7243, #6419, #4555, part of #7221:
+  `crates/edit/src/text_regions/arabic.rs`). A row is laid out whole by the bidirectional algorithm. A subset has no joining tables,
+  so which glyph is which form of a letter is learnt from the words the page shows, and a word whose forms are all there keeps
+  the document's font; other words are drawn from the bundled Arabic face. Runs of a right-to-left row join into one row
+  (`right_to_left_gap`), and one glyph of several letters reads in typing order. In a paragraph, a letter the font lacks sets its
+  word in the substitute (#2378), as an edited line's already did, and the app names the letters (`EditNotice::AnotherFont`).
+- **Limits of day 18:** An edited Arabic row takes one colour, size and style, those of its first Arabic text; formatting part of it is
+  refused, and Superscript with it. The bundled Arabic face has no bold, italic or serif. Words with vowel marks always take it. An
+  edited Arabic row is not justified again. Hebrew keeps its own, older path. Persian fonts that name no open licence still can't be
+  loaded (#7221, on purpose). Tried on files made by Chrome and LibreOffice, not by Word or InDesign.
 - **Round 3, day 17 (2026-12-24), each with a test:** a paragraph that grows moves the ones below it down (`crates/edit/src/make_room.rs`),
   or says that it runs over them (`EditNotice::TextRunsOver`); the editor shows words running on into the next row while they are typed
   (`draft_wraps`); each word of a shaped line, or of one in a font without a space, has its own `/ActualText`, and a cluster's
@@ -222,7 +232,8 @@ update the numbers.
   drawn, and a loaded document font can be chosen).
 - **Limits of day 17:** Paragraphs move only when nothing but text is between and beside them, so in a table or a page of two columns
   they stay, with the notice. A clip that ends among them, as macOS writes round every line, keeps them too. A paragraph that gets shorter pulls
-  nothing up. The push is seen once the edit is applied. Right-to-left lines keep one `/ActualText` for the whole line. #4919 was not tried
+  nothing up. Paragraphs closer to the longer one than a blank line move
+  too, even when it would not touch them: nearer, the two would read as one. The push is seen once the edit is applied. Right-to-left lines keep one `/ActualText` for the whole line. #4919 was not tried
   in Acrobat or Foxit. Choosing a font for part of turned text is still refused.
 - **Round 3, day 16 (2026-12-24), text that must not move when it is edited, each fix with a test:** whether a paragraph is justified is
   read off its rows (#2515: `TextBlock::justified`, `crates/edit/src/text_regions/flow.rs`) and kept, mixed styles included; words that
@@ -233,8 +244,7 @@ update the numbers.
 - **Limits of day 16:** While you type, the box shows a justified text from the left; the page gets it right when the edit is applied. A justified paragraph of which only one row is full is known by gaps clearly wider than its
   last row's; otherwise it becomes left-aligned. A row that ends in a hyphen keeps its break, as the hyphen may be the word's own, so
   words before it can still stand on a short row. Rows that wrap by chance in a list or an address are told from wraps only by width
-  (20 letters' sizes or more). Paragraphs with Arabic, Thai or joined marks can't be justified. A missing letter that turns a whole paragraph into
-  Helvetica (#2378; a single line keeps its own font) is open.
+  (20 letters' sizes or more). Paragraphs with Arabic, Thai or joined marks can't be justified.
 - **Round 2, day 15 (2026-12-24):** the rest of #3432. Scripts fill choice lists (`addItem`, `clearItems`, `deleteItem`, `setItems`),
   word captions and run other events (`execEvent`), all kept with the form when it is saved (`Overrides` in `crates/xfa/src/script.rs`);
   script objects up to 2 MB. A script no longer starts from a copy of the whole form (`Nodes` in `crates/js/src/xfa/host.rs`), only from

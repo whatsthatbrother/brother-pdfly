@@ -404,6 +404,13 @@ impl PdfCraftApp {
             self.notify(match &n {
                 pdfcraft_engine::EditNotice::Undrawn(t) => crate::content_ui::undrawn_message(t),
                 pdfcraft_engine::EditNotice::BackdropsLeftOff { pages } => crate::marks_ui::backdrops_left_off_message(pages),
+                pdfcraft_engine::EditNotice::AnotherFont { letters, font } if letters.is_empty() => {
+                    crate::i18n::fmt(tl!("Some words are drawn in {font}: the document's font has no glyphs for them."), &[("font", font)])
+                }
+                pdfcraft_engine::EditNotice::AnotherFont { letters, font } => crate::i18n::fmt(
+                    tl!("The document's font has no {letters}, so words with it are drawn in {font}."),
+                    &[("letters", letters), ("font", font)],
+                ),
                 pdfcraft_engine::EditNotice::TextRunsOver => {
                     tl!("The longer text runs into what is below it on the page. Shorten it, or move one of them.").to_string()
                 }

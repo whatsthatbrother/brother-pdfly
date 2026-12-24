@@ -6,12 +6,12 @@
     {"click_page": {"x": 120, "y": 704}},
     {"type": {"text": "Alpha first row.\nTwo\nThree"}},
     {"key": {"key": "Enter", "modifiers": ["command"]}},
-    {"click_page": {"x": 120, "y": 660}},
+    {"click_page": {"x": 120, "y": 645.6}},
     {"expect_editor": {"contains": "Neighbor stays.", "text": "Neighbor stays."}},
     {"click_page": {"x": 120, "y": 704}},
     {"type": {"text": "Alpha first row.\nTwo\nFour"}},
     {"key": {"key": "Enter", "modifiers": ["command"]}},
-    {"click_page": {"x": 120, "y": 660}},
+    {"click_page": {"x": 120, "y": 645.6}},
     {"expect_editor": {"contains": "Neighbor stays.", "text": "Neighbor stays."}},
     {"shot": {"name": "partial-rewrite-keeps-neighbor"}}
   ]
