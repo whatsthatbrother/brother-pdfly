@@ -1759,3 +1759,34 @@ fn a_paragraph_far_from_a_table_is_not_a_row_of_it() {
     assert_eq!(rows_with(150.0), [4], "38 points above");
     assert_eq!(rows_with(186.0), [5], "right above, as close as the rows are");
 }
+
+/// A line written from right to left goes out read from the right, with the names and numbers in it as they
+/// are, and its paragraph marked so; wrapped lines of it join. Every Arabic paragraph came out left to right
+/// (#2486).
+#[test]
+fn right_to_left_lines_are_read_from_the_right() {
+    let bold = |b: Block| Block { bold: true, ..b };
+    let page = Page {
+        width: 612.0,
+        height: 792.0,
+        blocks: vec![
+            block("السطر الأول", 330.0, 700.0, 540.0, 712.0),
+            // The name stands left of its number, as it is written.
+            bold(block("Adobe", 230.0, 700.0, 272.0, 712.0)),
+            block("Reader 9", 276.0, 700.0, 325.0, 712.0),
+            block("مع كلمات", 72.0, 700.0, 226.0, 712.0),
+            block("وبقية النص", 400.0, 685.0, 540.0, 697.0),
+        ],
+        ..Page::default()
+    };
+    let (doc, _) = crate::as_word::flow_doc(std::slice::from_ref(&page), &crate::as_word::Meta { title: "", language: None, font: "Arial" });
+    let paras: Vec<(String, Option<bool>)> = doc
+        .body
+        .iter()
+        .filter_map(|b| match &**b {
+            craft_wordmodel::Block::Para(p) => Some((p.text.to_string(), p.props.bidi)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paras, [("السطر الأول Adobe Reader 9 مع كلمات وبقية النص".to_string(), Some(true))]);
+}

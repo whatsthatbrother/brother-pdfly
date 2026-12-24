@@ -1045,6 +1045,36 @@ fn prev_offset(data: &[u8], trailer: &Dict, off: u64, lookup: impl Fn(u32) -> Op
     }
 }
 
+/// Brother Pdfly patch: the number and position of everything in `data` that starts as an object header, in
+/// that order. A table that is wrong about most objects had the whole file read again for each of them:
+/// twenty thousand took minutes, with the window frozen.
+pub(super) fn header_positions(data: &[u8]) -> Vec<(u32, usize)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    // From one `obj` to the next, so that the numbers in content are never looked at.
+    while let Some(obj) = find(data, b"obj", at, data.len()) {
+        // The two numbers before it, past white space.
+        let back = |end: usize, wanted: fn(u8) -> bool| data[..end].iter().rposition(|&b| !wanted(b)).map_or(0, |p| p + 1);
+        let digit = |b: u8| b.is_ascii_digit();
+        let generation_end = back(obj, is_whitespace);
+        let generation = back(generation_end, digit);
+        let number_end = back(generation, is_whitespace);
+        let number = back(number_end, digit);
+        if generation < generation_end
+            && number < number_end
+            && number_end < generation
+            // After white space, or right after the `endobj` before it.
+            && (number == 0 || is_whitespace(data[number - 1]) || data[..number].ends_with(b"endobj"))
+            && let Some(num) = data.get(number..number_end).and_then(|n| std::str::from_utf8(n).ok()).and_then(|n| n.parse().ok())
+        {
+            found.push((num, number));
+        }
+        at = obj + 3;
+    }
+    found.sort_unstable();
+    found
+}
+
 pub(crate) fn find(hay: &[u8], needle: &[u8], from: usize, to: usize) -> Option<usize> {
     let to = to.min(hay.len());
     if from >= to || needle.is_empty() || to - from < needle.len() {

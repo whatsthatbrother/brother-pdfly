@@ -947,7 +947,9 @@ fn find_last_xref_pos_controlled(data: &[u8], control: Option<&crate::cancel::Co
     finder.jump(pos);
     finder.forward_tag(needle)?;
     finder.skip_white_spaces_and_comments();
-    finder.read_without_context::<i32>()?.try_into().ok()
+    // Brother Pdfly patch: 64-bit offsets, here and in the tables. A file over 2 GB was taken for a damaged
+    // one, and read from end to end twice before it showed.
+    finder.read_without_context::<i64>()?.try_into().ok()
 }
 
 const STARTXREF_TAIL: usize = 4096;
@@ -1156,23 +1158,15 @@ struct XRefEntry {
 impl XRefEntry {
     pub(crate) fn read(data: &[u8]) -> Option<Self> {
         #[inline(always)]
-        fn parse_u32(data: &[u8]) -> Option<u32> {
-            let mut accum = 0_u32;
-
-            for byte in data {
-                accum = accum.checked_mul(10)?;
-
-                match *byte {
-                    b'0'..=b'9' => accum = accum.checked_add((*byte - b'0') as u32)?,
-                    _ => return None,
-                }
-            }
-
-            Some(accum)
+        fn digits(data: &[u8]) -> Option<u64> {
+            data.iter().try_fold(0_u64, |sum, byte| {
+                byte.is_ascii_digit().then(|| sum * 10 + u64::from(*byte - b'0'))
+            })
         }
 
-        let offset = parse_u32(&data[0..10])? as usize;
-        let gen_number = i32::try_from(parse_u32(&data[11..16])?).ok()?;
+        // At most ten digits, which fit.
+        let offset = usize::try_from(digits(&data[0..10])?).ok()?;
+        let gen_number = i32::try_from(digits(&data[11..16])?).ok()?;
 
         let used = data[17] == b'n';
 
@@ -1200,7 +1194,7 @@ fn populate_xref_controlled<'a>(data: &'a [u8], pos: usize, xref_map: &mut XrefM
 // `indirectPrev.pdf`), that is the offset; otherwise its object number is (tiff2pdf, in JHOVE's
 // PDF-HUL-157 files), as other readers take it.
 fn prev_offset(data: &[u8], trailer: &Dict<'_>, own: &XrefMap) -> Option<usize> {
-    if let Some(prev) = trailer.get::<i32>(PREV) {
+    if let Some(prev) = trailer.get::<i64>(PREV) {
         return usize::try_from(prev).ok();
     }
 
@@ -1211,7 +1205,7 @@ fn prev_offset(data: &[u8], trailer: &Dict<'_>, own: &XrefMap) -> Option<usize> 
             let mut reader = Reader::new(data);
             reader.jump(*at);
             reader
-                .read_with_context::<IndirectObject<i32>>(&ReaderContext::dummy_with_control(trailer.ctx().decode_limits(), trailer.ctx().control().cloned()))
+                .read_with_context::<IndirectObject<i64>>(&ReaderContext::dummy_with_control(trailer.ctx().decode_limits(), trailer.ctx().control().cloned()))
                 .filter(|o| o.id() == &id)
                 .map(|o| o.get())
                 .filter(|p| *p >= 0)
@@ -1219,7 +1213,7 @@ fn prev_offset(data: &[u8], trailer: &Dict<'_>, own: &XrefMap) -> Option<usize> 
         _ => None,
     };
 
-    usize::try_from(held.unwrap_or(r.obj_number)).ok()
+    usize::try_from(held.unwrap_or(i64::from(r.obj_number))).ok()
 }
 
 /// Maximum number of allowed xref `Prev` pointers before we abort.
@@ -1332,8 +1326,8 @@ fn populate_from_xref_table<'a>(
 
     // In hybrid files, entries in `XRefStm` should have higher priority, therefore we insert them
     // after looking at `PREV`.
-    if let Some(xref_stm) = trailer.get::<i32>(XREF_STM) {
-        populate_xref_impl_inner(data, xref_stm as usize, insert_map, visited, limits, reader.control().cloned())?;
+    if let Some(xref_stm) = trailer.get::<i64>(XREF_STM).and_then(|at| usize::try_from(at).ok()) {
+        populate_xref_impl_inner(data, xref_stm, insert_map, visited, limits, reader.control().cloned())?;
     }
 
     merge_entries_controlled(insert_map, own, reader.control())?;
@@ -1396,28 +1390,13 @@ fn populate_from_xref_stream<'a>(
     Some(stream.dict().data())
 }
 
-fn xref_stream_num(data: &[u8]) -> Option<u32> {
-    Some(match data.len() {
-        0 => return None,
-        1 => u8::from_be(data[0]) as u32,
-        2 => u16::from_be_bytes(data[0..2].try_into().ok()?) as u32,
-        3 => u32::from_be_bytes([0, data[0], data[1], data[2]]),
-        4 => u32::from_be_bytes(data[0..4].try_into().ok()?),
-        8 => {
-            if let Ok(num) = u32::try_from(u64::from_be_bytes(data[0..8].try_into().ok()?)) {
-                return Some(num);
-            } else {
-                warn!("xref stream number is too large");
+fn xref_stream_num(data: &[u8]) -> Option<u64> {
+    if data.is_empty() || data.len() > 8 {
+        warn!("invalid xref stream number width {}", data.len());
 
-                return None;
-            }
-        }
-        _n => {
-            warn!("invalid xref stream number {_n}");
-
-            return None;
-        }
-    })
+        return None;
+    }
+    Some(data.iter().fold(0, |sum, byte| sum << 8 | u64::from(*byte)))
 }
 
 fn xref_stream_subsection<'a>(
@@ -1480,8 +1459,8 @@ fn xref_stream_subsection<'a>(
 
                 insert_entry(
                     insert_map,
-                    ObjectIdentifier::new(obj_number, gen_number as i32),
-                    EntryType::Normal(offset as usize),
+                    ObjectIdentifier::new(obj_number, u32::try_from(gen_number).ok()? as i32),
+                    EntryType::Normal(usize::try_from(offset).ok()?),
                 )?;
             }
             2 => {
@@ -1500,7 +1479,7 @@ fn xref_stream_subsection<'a>(
                 insert_entry(
                     insert_map,
                     ObjectIdentifier::new(obj_number, gen_number),
-                    EntryType::ObjStream(obj_stream_number, index),
+                    EntryType::ObjStream(u32::try_from(obj_stream_number).ok()?, u32::try_from(index).ok()?),
                 )?;
             }
             _ => {
@@ -1894,6 +1873,15 @@ mod tests {
         assert!(fallback_controlled(data, b"", DecodeLimits::default(), Some(control.clone())).is_none());
         assert!(control.check().is_none());
         assert_eq!(polls.load(core::sync::atomic::Ordering::Relaxed), 10);
+    }
+
+    #[test]
+    fn offsets_past_two_and_four_gigabytes_are_read() {
+        assert_eq!(super::find_last_xref_pos(b"startxref\n5368709120\n%%EOF"), Some(5_368_709_120));
+        let entry = super::XRefEntry::read(b"5368709120 00000 n \n").unwrap();
+        assert_eq!((entry.offset, entry.gen_number, entry.used), (5_368_709_120, 0, true));
+        assert_eq!(super::xref_stream_num(&[1, 0x40, 0, 0, 0]), Some(5_368_709_120));
+        assert_eq!(super::xref_stream_num(&[0; 9]), None);
     }
 
     #[test]

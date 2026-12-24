@@ -18,6 +18,8 @@ skrifa = "0.44"
 # Arabic shaping for text written into PDFs; already in the tree via egui, on the same read-fonts.
 harfrust = "0.12"
 unicode-bidi = "0.3"
+# Letters typed with separate accents; already in the build through pdfcraft-crypt (stringprep).
+unicode-normalization = "0.1"
 
 [build-dependencies]
 # `build.rs` reads each craft-fonts manifest with its parser, so the table carries the face index and role.

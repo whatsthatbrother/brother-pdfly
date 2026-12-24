@@ -8934,3 +8934,36 @@ fn other_scripts_a_field_font_cannot_hold_are_drawn_from_the_bundled_faces() {
         assert_eq!((undrawn_fields(&doc).is_empty(), !need_appearances(&doc)), (face.is_some(), face.is_some()), "{value}");
     }
 }
+
+/// Check boxes written as fields of their own with one name and a state each are alternatives: ticking one
+/// turns the others off. All of them went on, or the first stayed on (#6262).
+#[test]
+fn ticking_a_box_turns_off_the_others_of_its_name_with_another_state() {
+    let widget = |n: usize, state: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Btn /T (home) /Rect [{} 700 {} 720] /P 3 0 R /AS /Off /AP << /N << /{state} 9 0 R /Off 9 0 R >> >> >>",
+            50 * n,
+            50 * n + 20
+        )
+    };
+    let objs: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 600 800] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R 7 0 R 8 0 R] >>".into(),
+        "<< /Fields [5 0 R 6 0 R 7 0 R 8 0 R] >>".into(),
+        widget(1, "Owner"),
+        widget(2, "Lodger"),
+        widget(3, "Tenant"),
+        // A copy of the second box, as on another page.
+        widget(4, "Lodger"),
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>\nstream\n\nendstream".into(),
+    ];
+    let mut doc = document(&objs);
+    let on = |doc: &Document| fields(doc).iter().map(|f| f.widget_on(0)).collect::<Vec<_>>();
+    set_value(&mut doc, "home", &FieldValue::Text("Lodger".into())).unwrap();
+    assert_eq!(on(&doc), [false, true, false, true]);
+    set_value(&mut doc, "home", &FieldValue::Text("Owner".into())).unwrap();
+    assert_eq!(on(&doc), [true, false, false, false]);
+    set_value(&mut doc, "home", &FieldValue::Check(false)).unwrap();
+    assert_eq!(on(&doc), [false; 4]);
+}

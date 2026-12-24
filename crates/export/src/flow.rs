@@ -243,8 +243,13 @@ fn wraps_into(prev: &[Run], next: &[Run], [left, right]: [f64; 2]) -> bool {
         .rev()
         .take_while(|r| on_one_line(r.block.rect, a.rect))
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, r), x| (l.min(x.block.rect[0]), r.max(x.block.rect[2])));
-    let full = line_right >= right - (FULL_LINE.0 * size).max(FULL_LINE.1 * (right - left));
-    let same_left = (b.rect[0] - line_left).abs() <= SAME_LEFT;
+    let short = (FULL_LINE.0 * size).max(FULL_LINE.1 * (right - left));
+    // A line written from the right is full when it reaches the left edge.
+    let (full, same_left) = if super::layout::runs_right_to_left(prev.iter().chain(next).map(|r| r.text.as_str())) {
+        (line_left <= left + short, (b.rect[2] - line_right).abs() <= SAME_LEFT)
+    } else {
+        (line_right >= right - short, (b.rect[0] - line_left).abs() <= SAME_LEFT)
+    };
     // Just below: no paragraph space between the two lines.
     let gap = a.rect[1] - b.rect[3];
     full && same_left && (-LINE_GAP * size..=LINE_GAP * size).contains(&gap)

@@ -212,7 +212,22 @@ pub(crate) struct Run<'a> {
     pub(crate) text: String,
 }
 
-/// A page's paragraphs, each a list of runs from left to right along its line. A block that
+/// Whether a paragraph of `texts` is written from right to left: at least half of its letters are Arabic, Hebrew or
+/// another script that is.
+pub(crate) fn runs_right_to_left<'t>(texts: impl IntoIterator<Item = &'t str>) -> bool {
+    let (mut right, mut left) = (0usize, 0usize);
+    for c in texts.into_iter().flat_map(str::chars).filter(|c| c.is_alphabetic()) {
+        *if craft_wordmodel::bidi::is_rtl_script(c) { &mut right } else { &mut left } += 1;
+    }
+    right > 0 && right >= left
+}
+
+fn is_rtl(b: &Block) -> bool {
+    craft_wordmodel::bidi::has_rtl(&b.text)
+}
+
+/// A page's paragraphs, each a list of runs in reading order along its line: from left to right, or from the
+/// right in a line written that way ([`runs_right_to_left`]). A block that
 /// continues another on the same line ([`continued_from`]: an italic case name, a link, a
 /// superscript) is a run in its own style inside that block's paragraph, not a paragraph of its
 /// own (#4158). Blocks marked in `skip` (table cells, a slide title) are left out and join
@@ -249,12 +264,23 @@ pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<
         .into_iter()
         .filter(|m| !m.is_empty())
         .map(|m| {
-            let mut runs: Vec<Run<'a>> = Vec::with_capacity(m.len());
-            for b in m.into_iter().filter_map(|bi| blocks.get(bi)) {
+            let mut line: Vec<&'a Block> = m.into_iter().filter_map(|bi| blocks.get(bi)).collect();
+            let right_to_left = runs_right_to_left(line.iter().map(|b| b.text.as_str()));
+            if right_to_left {
+                // Read from the right, but what is written from left to right in it (a name, a number) is not.
+                line.reverse();
+                line.chunk_by_mut(|a, b| !is_rtl(a) && !is_rtl(b)).for_each(<[&Block]>::reverse);
+            }
+            let mut runs: Vec<Run<'a>> = Vec::with_capacity(line.len());
+            for b in line {
                 if let Some(prev) = runs.last_mut()
                     && !prev.text.ends_with(char::is_whitespace)
                     && !b.text.starts_with(char::is_whitespace)
-                    && (prev.block.space_around[1] || b.space_around[0] || b.rect[0] - prev.block.rect[2] > b.size * WORD_GAP)
+                    && if b.rect[0] >= prev.block.rect[0] {
+                        prev.block.space_around[1] || b.space_around[0] || b.rect[0] - prev.block.rect[2] > b.size * WORD_GAP
+                    } else {
+                        prev.block.space_around[0] || b.space_around[1] || prev.block.rect[0] - b.rect[2] > b.size * WORD_GAP
+                    }
                 {
                     prev.text.push(' ');
                 }

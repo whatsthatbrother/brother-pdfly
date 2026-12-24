@@ -130,9 +130,10 @@ fn is_hangul(c: char) -> bool {
     matches!(u32::from(c), 0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF)
 }
 
-/// Direction marks, embeddings, overrides and isolates: they steer the order and are not drawn.
+/// Direction marks, embeddings, overrides and isolates: they steer the order and are not drawn. Neither are a
+/// word joiner and a byte order mark, which come with copied text (#7971).
 fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    matches!(c, '\u{2060}' | '\u{FEFF}' | '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// `line` split as a generated appearance draws it, in drawing order: with `thai`, its Thai runs
@@ -984,6 +985,8 @@ mod tests {
             matches!(&accent[..], [Piece::Latin(a), Piece::Shaped(c), Piece::Latin(b)] if a == "Caf" && b == "!" && c.iter().map(|c| c.text.as_str()).collect::<String>() == "e\u{301}"),
             "{accent:?}"
         );
+        // Characters that show nothing are left out, not refused.
+        assert_eq!(fallback_pieces("a\u{2060}b\u{feff}", false, true).unwrap(), [Piece::Latin("ab".into())]);
         // Without `latin`, nothing changes.
         assert_eq!(fallback_pieces("Γειά", false, false).unwrap(), [Piece::Latin("Γειά".into())]);
         // The fonts are built under PCLa names, and a character no face here has stays `?`.

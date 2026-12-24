@@ -46,6 +46,34 @@ fn refuse_clipping_text(lines: &[TextLine], dropped: &std::collections::HashSet<
 
 /// [`replace_line`] with the most unique characters one generated font may hold (tests lower it).
 pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
+    let source = text_lines(doc, page)?.get(line).map(|l| l.text.clone()).unwrap_or_default();
+    as_drawn(doc, text, &source, |doc, typed| replace_line_with(doc, page, line, typed.map_or(text, |typed| typed.text.as_str()), max_glyphs))
+}
+
+/// `edit` with `text` without what shows nothing and, where no font can place its separate accents, with the
+/// accents in one piece with their letters ([`pdfcraft_fonts::typed`]). `edit` is given `None` for the text as it is.
+fn as_drawn(
+    doc: &mut Document,
+    text: &str,
+    source: &str,
+    edit: impl Fn(&mut Document, Option<&pdfcraft_fonts::typed::Typed>) -> Result<LineEdit, EditError>,
+) -> Result<LineEdit, EditError> {
+    use pdfcraft_fonts::typed::{typed, without_invisible};
+    let plain = without_invisible(text, source);
+    let joined = typed(text, source).filter(|joined| plain.as_ref().map_or(text, |plain| plain.text.as_str()) != joined.text);
+    let Some(joined) = joined else { return edit(doc, plain.as_ref()) };
+    // A refusal may come after a font was added; unchanged objects are shared by the copy.
+    let mut work = doc.clone();
+    match edit(&mut work, plain.as_ref()) {
+        Ok(done) => {
+            *doc = work;
+            Ok(done)
+        }
+        Err(_) => edit(doc, Some(&joined)),
+    }
+}
+
+fn replace_line_with(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
     let text = text.replace(row_break, " ");
     let lines = text_lines(doc, page)?;
     let target = lines.get(line).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no line {}", page + 1, line + 1)))?;
@@ -1118,6 +1146,33 @@ pub(crate) fn rewrite_block_from(
 ) -> Result<LineEdit, EditError> {
     let blocks = group_blocks(&lines);
     let b = blocks.get(block).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no paragraph {}", page + 1, block + 1)))?;
+    let place = Place { page, lines: &lines, blocks: &blocks, block: &b, max_glyphs };
+    let Some(draft) = text else { return rewrite_paragraph(doc, &place, None, style) };
+    let source = b.editor_text.clone();
+    as_drawn(doc, draft, &source, |doc, typed| {
+        let Some(typed) = typed else { return rewrite_paragraph(doc, &place, text, style) };
+        // The style of its parts moves along with them.
+        let mut style = style.clone();
+        style.ranges.iter_mut().for_each(|r| r.range = typed.range(&r.range));
+        style.ranges.retain(|r| !r.range.is_empty());
+        style.sources.iter_mut().for_each(|(range, _)| *range = typed.range(range));
+        style.sources.retain(|(range, _)| !range.is_empty());
+        rewrite_paragraph(doc, &place, Some(&typed.text), &style)
+    })
+}
+
+/// A paragraph among the page's lines and paragraphs, and the most unique characters a font made for it may hold.
+struct Place<'a> {
+    page: usize,
+    lines: &'a [TextLine],
+    blocks: &'a [TextBlock],
+    block: &'a TextBlock,
+    max_glyphs: usize,
+}
+
+/// [`rewrite_block_from`], with `text` as it is drawn.
+fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, style: &BlockStyle) -> Result<LineEdit, EditError> {
+    let Place { page, lines, blocks, block: b, max_glyphs } = *place;
     // Existing PDF paragraphs do not yet persist selected-row alignment intent. Refuse
     // that operation before writing anything; whole-paragraph `align` remains supported.
     if style.aligns.iter().any(Option::is_some) {
@@ -1128,7 +1183,7 @@ pub(crate) fn rewrite_block_from(
     // An alignment for a one-row paragraph is laid out across the column it sits in, as a
     // paragraph of that width moved to its left edge.
     let framed;
-    let style = match alignment_frame(&lines, &blocks, &b, style, text.unwrap_or(&b.editor_text)) {
+    let style = match alignment_frame(lines, blocks, b, style, text.unwrap_or(&b.editor_text)) {
         Some([left, right]) => {
             framed = BlockStyle { width: Some(right - left), offset: Some([left - b.rect[0], 0.0]), ..style.clone() };
             &framed
@@ -1137,9 +1192,9 @@ pub(crate) fn rewrite_block_from(
     };
     let members: Vec<&TextLine> = b.lines.iter().map(|i| &lines[*i]).collect();
     // One clipping run is enough: rewriting the paragraph would drop its mask with the rest.
-    let mut dropped = coincident_ops(&lines, &members);
+    let mut dropped = coincident_ops(lines, &members);
     dropped.extend(members.iter().flat_map(|l| l.ops.iter().copied()));
-    refuse_clipping_text(&lines, &dropped)?;
+    refuse_clipping_text(lines, &dropped)?;
     let first = members.first().copied().ok_or_else(|| EditError::Invalid("the paragraph has no source runs".into()))?;
     members.iter().try_for_each(|line| line.ensure_editable())?;
     let p = page_dict(doc, page)?;
@@ -1148,12 +1203,12 @@ pub(crate) fn rewrite_block_from(
     if b.invisible {
         crate::check_on_top(doc, &p)?;
     }
-    if let Some(edit) = text.and_then(|draft| rewrite_changed_words(doc, page, &b, &lines, draft, style, max_glyphs)) {
+    if let Some(edit) = text.and_then(|draft| rewrite_changed_words(doc, page, b, lines, draft, style, max_glyphs)) {
         return Ok(edit);
     }
     let mut res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let mut fonts_res = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
-    let dispatch = choose_rewrite_path(doc, &fonts_res, &b, &members, first, text, style)?;
+    let dispatch = choose_rewrite_path(doc, &fonts_res, b, &members, first, text, style)?;
     if dispatch.use_styled_path && style.align == Some(crate::added::Align::Justify) {
         return Err(EditError::Invalid("justification of mixed-style existing paragraphs is not supported".into()));
     }
@@ -1170,7 +1225,7 @@ pub(crate) fn rewrite_block_from(
         ));
     }
     if dispatch.use_styled_path && !vertical {
-        return rewrite_styled_block(doc, page, &b, &lines, text, style, max_glyphs);
+        return rewrite_styled_block(doc, page, b, lines, text, style, max_glyphs);
     }
     let upright = dispatch.upright;
     let streams = content_streams(doc, &p.dict)?;
@@ -1227,14 +1282,14 @@ pub(crate) fn rewrite_block_from(
     // grows or wraps, rather than being grown to the right up to the page's margin (#2581).
     // Turned text is left alone: its centre lives along its own baseline, not in page space.
     let crop = p.crop(doc);
-    let centred = upright && !rtl && style.width.is_none() && style.align.is_none() && is_centred(&b, &lines, (crop[0] + crop[2]) / 2.0, first.size);
+    let centred = upright && !rtl && style.width.is_none() && style.align.is_none() && is_centred(b, lines, (crop[0] + crop[2]) / 2.0, first.size);
     // A detected left-to-right right-aligned row keeps its right edge only when no other alignment
     // is asked for: centre, left and justify measure from the left edge, so they would run off
     // the page from a box that reaches back to the left margin.
     let anchored_right = (rtl
         || (!centred
             && matches!(style.align, None | Some(crate::added::Align::Right))
-            && right_anchored_row(&b, &lines, crop[2] - 36.0, crop[0] + 36.0)))
+            && right_anchored_row(b, lines, crop[2] - 36.0, crop[0] + 36.0)))
         && upright
         && style.width.is_none()
         && members.len() == 1;
@@ -1289,8 +1344,8 @@ pub(crate) fn rewrite_block_from(
         },
         &mut fonts_res,
     )?;
-    let lead = line_lead(&b, &lines, style, &LeadScale { k, size, old_size, leading: o_state.leading });
-    let gaps = paragraph_gaps((&b, &lines), &text, &starts, style, (k, size))?;
+    let lead = line_lead(b, lines, style, &LeadScale { k, size, old_size, leading: o_state.leading });
+    let gaps = paragraph_gaps((b, lines), &text, &starts, style, (k, size))?;
     let start = last.ops.first().copied().unwrap_or(emit.bt_op);
     let split = shows_before_paragraph(&ops, emit.bt_op, start, &dropped);
     // What the text after the paragraph expects, and what is in force where the paragraph is
@@ -1328,18 +1383,8 @@ pub(crate) fn rewrite_block_from(
     let over = crate::revealed_under_paint(doc, page, b.invisible, reach.bounds(), &ops, at);
     let initial = TextState::initial();
     let drawn_from = if over { &initial } else { after };
-    let plan = BlockPlan {
-        block: &b,
-        lines: &lines,
-        style,
-        emit,
-        after: drawn_from,
-        movement,
-        state: o_state,
-        tm,
-        size,
-        underline: style.underline == Some(true),
-    };
+    let plan =
+        BlockPlan { block: b, lines, style, emit, after: drawn_from, movement, state: o_state, tm, size, underline: style.underline == Some(true) };
     let mut block_ops = block_ops(&plan, &writer, &wrapped, &gaps, font.show_font.clone())?;
     let on_top = crate::lift_on_top(over, &mut block_ops);
     block_ops.extend(after.ops().into_iter().filter(|op| !op.is("Tf") || after.font.is_some()));

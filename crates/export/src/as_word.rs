@@ -8,7 +8,7 @@ mod pictures;
 
 use super::as_docx::{rgb8, room_for};
 use super::as_html::{allowed, language_tag};
-use super::layout::{Image, Item, Page, Table, body_size, items, reading_order};
+use super::layout::{Image, Item, Page, Table, body_size, items, reading_order, runs_right_to_left};
 use craft_wordmodel::para::{Anchor, Float, ShapeKind, Wrap};
 use craft_wordmodel::props::{Border, BorderStyle, Borders, CellProps, LineSpacing, TableProps};
 use craft_wordmodel::{Block, CharProps, Document, InlineObject, ParaProps, Paragraph, PartKind, Rgb, SectionProps, Style, StyleSheet, TextColor};
@@ -230,6 +230,7 @@ impl<'a> Builder<'a> {
                 if matches!(lvl, 1 | 2) {
                     p.props.style = Some(format!("Heading{lvl}"));
                 }
+                p.props.bidi = runs_right_to_left(runs.iter().map(|r| r.text.as_str())).then_some(true);
                 for r in &runs {
                     push_text(&mut p, &r.text, chr(r.block.size, r.block.bold, r.block.italic, r.block.color));
                 }
@@ -396,6 +397,7 @@ fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page) {
         let (x, y) = (layout_number(bl.rect[0] + (bw - w) / 2.0), layout_number(page.height - bl.rect[3] + (bh - h) / 2.0));
         let mut p = Paragraph::new();
         p.props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..ParaProps::default() };
+        p.props.bidi = runs_right_to_left([bl.text.as_str()]).then_some(true);
         push_text(&mut p, &bl.text, chr(bl.size, bl.bold, bl.italic, bl.color));
         let story = b.doc.add_part(PartKind::TextBox, vec![craft_wordmodel::para_block(p)]);
         if let Some(part) = b.doc.parts.get_mut(&story) {

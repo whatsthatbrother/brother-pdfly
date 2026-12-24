@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::as_docx::{image_mime, room_for};
 use crate::{Image, Page, Run, Table, hex};
 use craft_pptx::table::{Cell, Table as DmlTable};
-use craft_pptx::text::{Paragraph, Run as DmlRun, RunKind, RunProps, TextBody};
+use craft_pptx::text::{Align, ParaProps, Paragraph, Run as DmlRun, RunKind, RunProps, TextBody};
 use craft_pptx::{
     ColorBase, ColorRef, Fill, Geom, Line, MediaId, MediaItem, Plain, Presentation, Rgba, Shape, ShapeId, ShapeKind, Size, Slide, SlideId, Xfrm,
     style::PictureFill,
@@ -199,7 +199,10 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
                     let mut est_h_pt = 0.0;
                     while let Some(SlideBodyItem::Para(runs)) = items.get(i) {
                         let dml_runs = runs.iter().map(|r| dml_run(&r.text, r.block.size, r.block.bold, r.block.italic, r.block.color)).collect();
-                        paragraphs.push(Paragraph { runs: dml_runs, ..Default::default() });
+                        // The slide has no mark for the direction; the lines at least start at their edge.
+                        let right = crate::layout::runs_right_to_left(runs.iter().map(|r| r.text.as_str()));
+                        let props = ParaProps { align: right.then_some(Align::Right), ..Default::default() };
+                        paragraphs.push(Paragraph { runs: dml_runs, props, ..Default::default() });
                         let len = runs.iter().map(|r| r.text.len()).fold(0usize, usize::saturating_add);
                         let size = runs.iter().map(|r| r.block.size).fold(10.0, f64::max);
                         let lines = (len as f64 / 60.0).ceil().max(1.0);

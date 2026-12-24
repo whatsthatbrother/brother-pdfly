@@ -15,6 +15,13 @@
 
 ### Fixed
 
+- **Arabic, Hebrew and Persian** go to Word, PowerPoint, HTML and RTF in reading order, from the right. Every word was spelt
+  backwards.
+- **Damaged files** with a wrong table for thousands of objects open at once. The window froze for minutes.
+- **Files over 2 GB** open as fast as they are read. They were searched from end to end first.
+- **Pasted text** with invisible characters in it is taken in Add text and Edit text; it was refused. Letters typed with
+  separate accents, as Vietnamese often is, are drawn as one.
+- **Forms:** ticking one of several check boxes that share a name turns the others off. The first stayed on.
 - **Redact and Remove hidden information** also take out content whose type or number the file gives by reference. It could
   stay in the file, hidden under the mark.
 - **Edit text:** changing one word no longer shows hidden text beside it, hides visible text, or moves and resizes the words

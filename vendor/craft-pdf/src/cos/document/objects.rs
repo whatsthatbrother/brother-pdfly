@@ -1,13 +1,13 @@
 use std::collections::{BTreeSet, HashSet};
 
-use super::reader::find;
+use super::reader::header_positions;
 use super::state::{
     LENGTHS, LoadGuard, Noted, ObjStm, ObjectNotes, ObjectReader, ReadFrame, ReadState, ScanLengths, Slot, SourceIdentity, loaded_bytes, loading,
     note_overlay_read, note_read, objstm_member, overlay_reads,
 };
 use super::xref::{Revision, XrefEntry, XrefIndex, resets_generation};
 use super::{
-    Arc, CosError, Cow, Dict, Document, Lexer, MAX_DECODED, MAX_JBIG2_GLOBALS, ObjRef, Object, Stream, is_whitespace, parse_indirect_shared,
+    Arc, CosError, Cow, Dict, Document, Lexer, MAX_DECODED, MAX_JBIG2_GLOBALS, ObjRef, Object, Stream, parse_indirect_shared,
 };
 
 /// The most decoded `/JBIG2Globals` a document keeps for its images to share (see
@@ -937,18 +937,13 @@ impl Document {
         }
         #[cfg(test)]
         super::tests::FILE_SCANS.with(|scans| scans.set(scans.get() + 1));
-        let needle = format!("{num} ");
         let data = &self.data;
+        let headers = self.headers.get_or_init(|| header_positions(data));
         let budget = ScanLengths::enter();
         let resolve = |r: ObjRef| if budget.take() { self.stream_length(r) } else { None };
         let mut found = None;
-        let mut i = 0;
-        while let Some(p) = find(data, needle.as_bytes(), i, data.len()) {
-            i = p + 1;
-            // Brother Pdfly patch: or right after the `endobj` before it.
-            if p > 0 && !is_whitespace(data[p - 1]) && !data[..p].ends_with(b"endobj") {
-                continue;
-            }
+        let first = headers.partition_point(|(n, _)| *n < num);
+        for &(_, p) in headers.iter().skip(first).take_while(|(n, _)| *n == num) {
             // An indirect `/Length` is resolved, as at the object's offset, or a stream that ends
             // in a misspelt `endstream` is searched on into a later object's. A header that parses
             // as far as the `/Length` starts with `num` itself, after white space. A budget shared

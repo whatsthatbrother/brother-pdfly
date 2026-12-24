@@ -256,3 +256,26 @@ fn content_nested_too_deep_is_reported() {
     let (drawn, warnings) = nested(80);
     assert!(!drawn && warnings > 0, "left out: {}, warnings: {warnings}", !drawn);
 }
+
+/// #3414: an update whose table is wrong about most of its objects. Each was searched for by reading the whole
+/// file again, which froze the window for minutes.
+#[test]
+fn a_table_wrong_about_thousands_of_objects_does_not_read_the_file_for_each() {
+    let mut objects = page("0 0 300 100 re f", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", Vec::new());
+    objects.extend((0..20_000).map(|n| format!("<< /N {n} /Rest [{}] >>", "0 ".repeat(100)).into_bytes()));
+    let mut file = pdf(&objects, false);
+    let table = file.len();
+    let mut rows = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    // Every offset lands inside another object.
+    (0..objects.len()).for_each(|n| rows.push_str(&format!("{:010} 00000 n \n", 40 + n * 200)));
+    file.extend(rows.bytes());
+    file.extend(format!("trailer << /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n", objects.len() + 1).bytes());
+    let start = Instant::now();
+    let doc = Document::open(Arc::new(file.clone())).unwrap();
+    let last = u32::try_from(objects.len()).unwrap();
+    assert!(doc.scan_objects().all(|(at, object)| at.num <= 5 || object.as_dict().is_some_and(|d| d.int(b"N") == Some(i64::from(at.num) - 6))));
+    assert!(matches!(&*doc.get(ObjRef::new(last, 0)), Object::Dict(_)));
+    assert!(ink(&drawn(file)).1 > 200);
+    // Minutes before, in a debug build; seconds at most now.
+    assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());
+}

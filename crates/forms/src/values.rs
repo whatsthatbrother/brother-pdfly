@@ -91,15 +91,17 @@ impl NamedFields {
 fn fill(doc: &mut Document, all: &[Field], named: &[usize], name: &str, value: &FieldValue, scripts: &mut dyn Scripts) -> Result<(), FormError> {
     let mut same = named.iter().filter_map(|&i| all.get(i));
     let first = same.clone().next().ok_or_else(|| FormError::NoSuchField(name.into()))?;
-    // Fields with the same fully qualified name are one field (ISO 32000-2 §12.7.4.2), so a radio
-    // option any of them draws is an option of the name: it is written through the first one
+    // Fields with the same fully qualified name are one field (ISO 32000-2 §12.7.4.2), so a
+    // choice any of them draws is an option of the name: it is written through the first one
     // that draws it, and the others turn off below.
     let choice = match value {
         FieldValue::Radio(Some(c)) | FieldValue::Text(c) => Some(c.as_str()),
         _ => None,
     };
     let f = match choice {
-        Some(c) if first.kind == FieldKind::Radio => same.find(|t| t.kind == FieldKind::Radio && t.state_for(c).is_some()).unwrap_or(first),
+        Some(c) if matches!(first.kind, FieldKind::Radio | FieldKind::CheckBox) => {
+            same.find(|t| t.kind == first.kind && t.state_for(c).is_some()).unwrap_or(first)
+        }
         _ => first,
     };
     // The name is read-only when the first field of it is, whichever field draws the choice; and
@@ -170,14 +172,12 @@ fn share_value(
     scripts: &mut dyn Scripts,
 ) -> Result<(), FormError> {
     match twin.kind {
-        FieldKind::CheckBox => {
-            let state = twin.widgets.iter().find_map(|w| w.on_state.clone()).unwrap_or_else(|| "Yes".into());
-            set_states(doc, twin, (!value.is_empty()).then_some(state.as_str()), None)
-        }
-        FieldKind::Radio => {
+        // Check boxes of one name with other on states are alternatives, as radio buttons are (Table 230): one
+        // that doesn't draw the state goes off. All of them went on, the first among them (#6262).
+        FieldKind::Radio | FieldKind::CheckBox => {
             let choice = value.first().filter(|c| twin.widgets.iter().any(|w| w.on_state.as_deref() == Some(c.as_str())));
             set_states(doc, twin, choice.map(String::as_str), None)?;
-            // The same value (§12.7.4.2), even when none of the twin's buttons draws it: they all
+            // The same value (§12.7.4.2), even when none of the twin's boxes draws it: they all
             // stay off, and only the field that draws the choice shows it.
             match value.first() {
                 Some(v) if choice.is_none() => Ok(doc.update_dict(twin.obj, |d| d.set(b"V".to_vec(), name_obj(v)))?),

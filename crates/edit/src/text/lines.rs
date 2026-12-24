@@ -513,14 +513,7 @@ fn text_lines_in(
     let mut last: Option<(usize, Pen)> = None; // the stream piece and where its last run ended
     let cells = super::cells::starts(&shown);
     for (mut s, cell) in shown.into_iter().zip(cells) {
-        // A single RTL glyph's ActualText (e.g. lam-alef) is an inline ligature, not a
-        // separate logical line. Put its letters into visual order before joining the
-        // surrounding glyphs; the completed line is recovered to typing order below.
-        // Multi-glyph and mixed-direction replacements keep their authoritative order.
-        if s.logical_order && s.glyph_count == 1 && s.text.chars().all(crate::bidi::is_rtl) {
-            s.text = crate::bidi::to_visual(&s.text);
-            s.logical_order = false;
-        }
+        ligature_as_drawn(&mut s);
         // A line belongs to one stream piece. Within it, PDF producers often put every word
         // in its own BT/ET: geometry and text state, not object boundaries, define a line.
         let si = ops.get(s.op).map_or(0, |op| pieces.pieces_of(op).0);
@@ -672,6 +665,16 @@ fn compatible_word(line: &TextLine, shown: &Shown) -> bool {
         && same(&[a.scale, a.rise], &[b.scale, b.rise])
         && a.fill.len() == b.fill.len()
         && a.fill.iter().zip(&b.fill).all(|(a, b)| a.op == b.op && a.operands == b.operands)
+}
+
+/// A single RTL glyph's ActualText (e.g. lam-alef) is an inline ligature, not a separate logical line. Put its
+/// letters into visual order before joining the surrounding glyphs; the completed line is recovered to typing
+/// order at the end. Multi-glyph and mixed-direction replacements keep their authoritative order.
+fn ligature_as_drawn(s: &mut Shown) {
+    if s.logical_order && s.glyph_count == 1 && s.text.chars().all(crate::bidi::is_rtl) {
+        s.text = crate::bidi::to_visual(&s.text);
+        s.logical_order = false;
+    }
 }
 
 /// The line `s` continues, or a new one: `last` is the previous run of the same stream
@@ -953,7 +956,10 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
         let mut last = None;
         let mut last_stream = None;
         let mut forms = invoked.into_iter().filter(|f| !is_hidden(f.0)).peekable();
-        for s in shown.into_iter().filter(|s| !is_hidden(s.op)) {
+        for mut s in shown.into_iter().filter(|s| !is_hidden(s.op)) {
+            if !glyphs {
+                ligature_as_drawn(&mut s);
+            }
             while let Some((i, name, ts)) = forms.next_if(|f| f.0 < s.op) {
                 enter(w, resources, &name, ts, &mut carry.text_left, carry.containers.clone(), [carry.at.as_slice(), &[i]].concat())?;
                 // Text after a form starts a new line.
@@ -1053,6 +1059,15 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
         let shown = l.text.clone();
         l.text = crate::indic::to_logical(&l.text);
         if l.text != shown {
+            l.runs.clear();
+        }
+    }
+    // Right-to-left text is drawn in visual order, as in `text_lines`: read as drawn, every Arabic and Hebrew
+    // word went to Word and PowerPoint spelt backwards (#2486).
+    for l in lines.iter_mut().filter(|l| !l.logical_order) {
+        let logical = crate::bidi::to_logical(&l.text);
+        if logical != l.text {
+            l.text = logical;
             l.runs.clear();
         }
     }

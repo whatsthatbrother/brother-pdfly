@@ -38,6 +38,9 @@ pub struct Document {
     data: Arc<Vec<u8>>,
     /// Where `endstream` occurs in `data`; see [`EndstreamIndex`].
     endstreams: Arc<EndstreamIndex>,
+    /// Brother Pdfly patch: where the header of each object is in `data`, by number, once an object had to be
+    /// searched for; see [`reader::header_positions`].
+    headers: Arc<std::sync::OnceLock<Vec<(u32, usize)>>>,
     source_identity: Arc<()>,
     entries: Arc<XrefIndex>,
     trailer: Dict,

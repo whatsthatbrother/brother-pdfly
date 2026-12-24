@@ -19613,3 +19613,69 @@ fn part_of_a_vertical_column_is_not_drawn_as_a_row() {
     assert!(matches!(&edit, Err(EditError::Invalid(m)) if m.contains("top to bottom")), "{edit:?}");
     assert_eq!(page_content_bytes(&doc, 0), before);
 }
+
+/// Pasted text is added and edited in without the characters that show nothing (#7971), and letters typed with
+/// separate accents are drawn as one (#5220); a formatted part keeps its place.
+#[test]
+fn pasted_text_is_drawn_without_what_shows_nothing() {
+    let pasted = "to\u{200b}day\u{feff} E\u{302}\u{309}";
+    for line in [false, true] {
+        let mut doc = text_page("BT /F1 24 Tf 72 700 Td (Hello) Tj ET");
+        if line {
+            text::replace_line(&mut doc, 0, 0, pasted).unwrap();
+        } else {
+            text::replace_block(&mut doc, 0, 0, pasted).unwrap();
+        }
+        assert_eq!(text::text_blocks(&reopen(&doc), 0).unwrap()[0].text, "today Ể", "line {line}");
+    }
+    let mut doc = text_page("BT /F1 24 Tf 72 700 Td (Hello) Tj ET");
+    let at = pasted.find("day").unwrap();
+    let range = text::RangeStyle {
+        range: at..at + 3,
+        family: None,
+        resource: None,
+        size: None,
+        color: Some([1.0, 0.0, 0.0]),
+        underline: None,
+        char_spacing: None,
+        scale: None,
+        rise: None,
+    };
+    text::rewrite_block(&mut doc, 0, 0, Some(pasted), &BlockStyle { ranges: vec![range], ..Default::default() }).unwrap();
+    let lines = text::text_lines(&reopen(&doc), 0).unwrap();
+    let red: String = lines.iter().filter(|l| l.color == [1.0, 0.0, 0.0]).map(|l| l.text.as_str()).collect();
+    assert_eq!(red.trim(), "day", "{lines:?}");
+    let mut doc = text_page("BT /F1 24 Tf 72 700 Td (Hello) Tj ET");
+    let item = AddedText { text: pasted.into(), rect: [72.0, 500.0, 300.0, 550.0], ..Default::default() };
+    assert_eq!(added::first_undrawable(&item), None);
+    added::add_content(&mut doc, 0, &Content::Text(item)).unwrap();
+    let doc = reopen(&doc);
+    assert!(matches!(&added::list_added(&doc)[0].content, Content::Text(t) if t.text == "today Ể"));
+}
+
+/// Arabic drawn in visual order reads as it is typed in what Export to Word takes from the page (#2486).
+#[test]
+fn an_exported_right_to_left_line_is_in_reading_order() {
+    // The codes A to E are the letters of "مرحبا", drawn from the left: its last letter first.
+    let mut doc = text_page("BT /F9 20 Tf 72 700 Td <0045004400430042004100200031> Tj ET");
+    let unicode = doc.add(Object::Stream(Stream::flate(
+        Dict::new(),
+        b"1 begincodespacerange <0000> <ffff> endcodespacerange 7 beginbfchar <0020> <0020> <0031> <0031> <0041> <0645> <0042> <0631> <0043> <062d> <0044> <0628> <0045> <0627> endbfchar",
+    )));
+    let descendant = Dict::from_iter([(b"Subtype".to_vec(), Object::name("CIDFontType2")), (b"DW".to_vec(), Object::Int(500))]);
+    let font = Dict::from_iter([
+        (b"Type".to_vec(), Object::name("Font")),
+        (b"Subtype".to_vec(), Object::name("Type0")),
+        (b"BaseFont".to_vec(), Object::name("Arabic")),
+        (b"Encoding".to_vec(), Object::name("Identity-H")),
+        (b"ToUnicode".to_vec(), Object::Ref(unicode)),
+        (b"DescendantFonts".to_vec(), Object::Array(vec![Object::Dict(descendant)])),
+    ]);
+    let page = pdfcraft_model::pages(&doc)[0].obj;
+    let resources = Dict::from_iter([(b"Font".to_vec(), Object::Dict(Dict::from_iter([(b"F9".to_vec(), Object::Dict(font))])))]);
+    doc.update_dict(page, |d| d.set(b"Resources".to_vec(), Object::Dict(resources))).unwrap();
+    let edited: Vec<String> = text::text_lines(&doc, 0).unwrap().into_iter().map(|l| l.text).collect();
+    let read: Vec<String> = text::reading_blocks(&doc, 0).unwrap().into_iter().map(|b| b.text).collect();
+    assert_eq!(read, edited);
+    assert!(read[0].contains("مرحبا"), "{read:?}");
+}

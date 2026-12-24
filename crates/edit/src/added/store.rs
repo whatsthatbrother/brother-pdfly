@@ -277,6 +277,13 @@ fn written_user_unit(params: &Dict) -> f64 {
 
 /// Write an item's stream (new, or replacing `obj`) and make its resources available to the page.
 fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> Result<ObjRef, EditError> {
+    let drawn = match c {
+        Content::Text(t) if t.font_resource.is_none() => {
+            pdfcraft_fonts::typed::typed(&t.text, "").map(|typed| Content::Text(AddedText { text: typed.text, ..t.clone() }))
+        }
+        _ => None,
+    };
+    let c = drawn.as_ref().unwrap_or(c);
     validate(c)?;
     let all = page_list(doc);
     check(&[page], all.len())?;

@@ -14,6 +14,7 @@ impl Document {
         let mut doc = Document {
             data: Arc::new(Vec::new()),
             endstreams: Arc::default(),
+            headers: Arc::default(),
             source_identity: Arc::new(()),
             entries: Arc::new(XrefIndex::empty()),
             trailer: Dict::new(),
@@ -105,6 +106,7 @@ impl Document {
         let mut doc = Document {
             data,
             endstreams: Arc::default(),
+            headers: Arc::default(),
             source_identity: Arc::new(()),
             entries: Arc::new(XrefIndex::empty()),
             trailer: Dict::new(),

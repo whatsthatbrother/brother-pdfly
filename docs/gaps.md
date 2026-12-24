@@ -214,6 +214,21 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 2, day 13 (2026-12-24), high-priority reports, each with a test:** a file whose last table is wrong about
+  thousands of objects read whole again for each (#3414: `header_positions` in `vendor/craft-pdf`); files over 2 GB taken
+  for damaged ones, their offsets read in 32 bits (#3976: `vendor/hayro-syntax/src/xref.rs`; a 2.6 GB file tried by hand);
+  pasted text refused for characters that show nothing (#7971) and accents typed apart drawn beside their letters
+  (#5220: `crates/fonts/src/typed.rs`); check boxes of one name and other states all ticked together (#6262);
+  right-to-left text exported in drawing order (#2486: `crates/export/src/layout.rs`).
+- **Read on day 13 and closed without a change:** #3988 (the app says why the file window can't open and shows its own),
+  #7645 (a selection runs on over pages), #7526 (Romanian letters in a font the file leaves out are drawn), #3914 (the
+  frame guard is there), #6640 and #6169 (our own Wayland clipboard). #7956 stays as it is: a section with a border around
+  something taller than the page is drawn without it, and the app says so. Hard links (#2658) are broken by every save on
+  purpose: the new file replaces the old in one step, so a power cut can't leave half of it.
+- **Limits of day 13:** text already in a file that is Arabic can't be edited with letters its font lacks (#5727 and five
+  more like it; round 3); an Arabic paragraph with bold words in it goes to Word in more than one paragraph; PowerPoint
+  gets right-aligned lines, not a direction; #6377 ("i" after "t") did not happen here; #5298 (redaction measured by glyph
+  outlines) is open.
 - **Round 2, day 12 (2026-12-24), high-priority reports, each with a test:** an edit redrawing a whole line in its first
   run's text state (#3215: runs in another state are lines of their own, `crates/edit/src/text/lines.rs`); an edited tagged
   run losing its tag (#3219: `text/tagged.rs`, which drops the `/ActualText` the edit makes untrue); part of a vertical
