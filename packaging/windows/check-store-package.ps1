@@ -1,12 +1,14 @@
 # Installs the Microsoft Store package the way the Store does, with a certificate made for this computer in place of
 # the Store's, and checks what a person gets; then removes it.
 #
-#   pwsh packaging/windows/check-store-package.ps1 -Package <…-store….msix> -Out <folder for screenshots and report.txt>
+#   powershell packaging/windows/check-store-package.ps1 -Package <store package.msix> -Out <folder for screenshots and report.txt>
+#
+# In Windows PowerShell 5.1: the certificate and package commands are at home there, and PowerShell 7 only borrows them.
 #
 # Meant for a throwaway Windows, as an administrator: it trusts a certificate and installs the app.
 param([Parameter(Mandatory)] [string] $Package, [Parameter(Mandatory)] [string] $Out)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms, System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $report = Join-Path $Out 'report.txt'; $script:failed = 0
 function Note([string] $text) { Write-Output $text; Add-Content $report $text }
@@ -19,6 +21,8 @@ function Shot([string] $name) {
 function Wait-For([int] $seconds, [scriptblock] $what) {
   for ($i = 0; $i -lt $seconds * 2; $i++) { $v = & $what; if ($v) { return $v }; Start-Sleep -Milliseconds 500 }
 }
+# A program's output, errors too, which Windows PowerShell would otherwise take for its own.
+function Said([string] $exe, [string[]] $arguments) { $ErrorActionPreference = 'Continue'; & $exe @arguments 2>&1 | Out-String }
 function App { Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 }
 
 # ---- a signature Windows accepts here
@@ -31,8 +35,8 @@ $cer = Join-Path $env:TEMP 'pdfly-check.cer'; Export-Certificate $cert -FilePath
 Import-Certificate $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $signed = Join-Path $env:TEMP 'pdfly-check.msix'; Copy-Item $Package $signed -Force
 $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
-& $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $signed | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "signing the test copy failed ($LASTEXITCODE)" }
+$said = Said $signtool.FullName 'sign', '/fd', 'SHA256', '/sha1', $cert.Thumbprint, $signed
+if ($LASTEXITCODE -ne 0) { throw "signing the test copy failed ($LASTEXITCODE): $said" }
 
 # ---- installing
 $roaming = Join-Path $env:APPDATA 'Brother Pdfly'
@@ -47,12 +51,12 @@ Check 'it is in the Start menu' ([bool](Get-StartApps | Where-Object AppID -eq "
 # ---- the command-line tool, by its name
 $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\brother-pdfly-cli.exe'
 Check 'the command-line tool has its name in every terminal' (Test-Path $alias)
-$said = & $alias --version 2>&1 | Out-String
+$said = Said $alias '--version'
 Check "it runs ($($said.Trim()))" ($LASTEXITCODE -eq 0 -and $said -match 'Pdfly')
 $dir = Join-Path $env:USERPROFILE 'Documents\store-check'; New-Item -ItemType Directory -Force $dir | Out-Null
 $steps = @(@{ tool = 'doc_create'; args = @{ from = 'text'; text = 'Written by the Store package' } }, @{ tool = 'doc_save'; args = @{ doc = 1; path = 'store check.pdf' } })
 ConvertTo-Json $steps -Depth 5 | Set-Content (Join-Path $dir 'steps.json')
-& $alias run --script (Join-Path $dir 'steps.json') --root $dir 2>&1 | Out-String | Write-Output
+Write-Output (Said $alias 'run', '--script', (Join-Path $dir 'steps.json'), '--root', $dir)
 $pdf = Join-Path $dir 'store check.pdf'
 Check 'a file it saves in Documents is there for every program' ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 0)
 
