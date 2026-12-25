@@ -169,3 +169,13 @@ fn a_paragraph_right_under_the_edited_one_goes_down() {
     assert_eq!(after[0].text, text);
     assert!((baseline(&doc, "A second") - (second - 12.0)).abs() < 0.1 && (baseline(&doc, "of the first") - (third - 12.0)).abs() < 0.1);
 }
+
+/// Text that runs up the page moves nothing, and says when it grew over something.
+#[test]
+fn turned_text_says_what_it_covers() {
+    let content = "BT /F1 10 Tf 0 1 -1 0 60 200 Tm (Page 25) Tj ET BT /F1 10 Tf 40 300 Td (Another text) Tj ET";
+    for (text, covers) in [("Page 26", false), ("Page 25 of a long report with a title", true)] {
+        let mut doc = crate::paragraph_spacing_tests::page(content);
+        assert_eq!(matches!(write(&mut doc, "Page 25", text), Room::Beside), covers, "{text}");
+    }
+}

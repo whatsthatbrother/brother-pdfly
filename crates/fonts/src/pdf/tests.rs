@@ -2394,3 +2394,14 @@ fn codes_of_several_lengths_are_written_as_they_are_read() {
     let m = Metrics::from_dict(&doc, &f);
     assert_eq!(m.encode("AСA").as_deref(), Some(b"A\xD0\xA1A".as_slice()));
 }
+
+/// WinAnsiEncoding shows a bullet at the codes it leaves unused; one that is typed takes the bullet's own (#7679).
+#[test]
+fn unused_winansi_codes_are_bullets() {
+    let mut doc = Document::new_empty();
+    let entries = vec![("Subtype", Object::name("Type1")), ("BaseFont", Object::name("Helvetica")), ("Encoding", Object::name("WinAnsiEncoding"))];
+    let f = font(&mut doc, entries);
+    let m = Metrics::from_dict(&doc, &f);
+    assert_eq!((m.text_of(0x7F).as_deref(), m.text_of(0x95).as_deref()), (Some("\u{2022}"), Some("\u{2022}")));
+    assert_eq!(m.encode("\u{2022}").as_deref(), Some([0x95].as_slice()));
+}

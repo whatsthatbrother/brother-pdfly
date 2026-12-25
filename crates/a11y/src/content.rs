@@ -215,7 +215,7 @@ pub(crate) fn document_rule(doc: &Document, rule: Rule, pages: &[Page], scan: &S
         Rule::Title => {
             let mut out = Vec::new();
             let info = doc.trailer().get(b"Info").map(|i| doc.resolve(i)).and_then(|i| i.as_dict().cloned()).unwrap_or_default();
-            if text_of(doc, &info, b"Title").is_none() {
+            if text_of(doc, &info, b"Title").is_none() && pdfcraft_preflight::metadata_title(doc).is_none() {
                 out.push(Finding::plain(None, "The document has no title"));
             }
             let shows = cat

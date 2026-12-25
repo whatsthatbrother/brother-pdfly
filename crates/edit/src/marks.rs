@@ -549,6 +549,15 @@ pub fn expand(template: &str, page_number: u32, count: usize, bates: u64, cx: &C
     out
 }
 
+impl HeaderFooter {
+    /// The six texts as they are drawn on the `k`th page they go on (from 0), in a document of `count` pages.
+    pub fn shown_on(&self, k: usize, count: usize, cx: &Context) -> [String; 6] {
+        let number = self.start_number.saturating_add(u32::try_from(k).unwrap_or(u32::MAX));
+        let bates = self.text.iter().find_map(|t| bates_start(t)).unwrap_or(1).saturating_add(k as u64);
+        self.text.each_ref().map(|t| expand(t, number, count, bates, cx))
+    }
+}
+
 /// The Bates start number in a template (`<<Bates Number#digits#start#…>>`), if any.
 pub(crate) fn bates_start(template: &str) -> Option<u64> {
     let i = template.find("<<Bates Number")?;
@@ -567,5 +576,21 @@ mod expand_tests {
         assert_eq!(expand("<<<1>>>", 3, 9, 1, &cx), "<3>");
         assert_eq!(expand("<< <<1>>", 3, 9, 1, &cx), "<< 3");
         assert_eq!(expand("<<x>> <<1>>", 3, 9, 1, &cx), "<<x>> 3");
+    }
+}
+
+#[cfg(test)]
+mod shown_on_tests {
+    use super::*;
+
+    /// A preview shows a page's own numbers, as they will be drawn (#8064).
+    #[test]
+    fn the_texts_of_a_page_have_its_numbers() {
+        let mut hf = HeaderFooter { start_number: 5, ..Default::default() };
+        hf.text[0] = "<<1 of n>>".into();
+        hf.text[4] = "<<yyyy-mm-dd>>".into();
+        hf.text[5] = "<<Bates Number#6#10#A#>>".into();
+        let shown = hf.shown_on(2, 9, &Context { date: (2026, 12, 25) });
+        assert_eq!([&shown[0], &shown[4], &shown[5]], ["7 of 9", "2026-12-25", "A000012"]);
     }
 }

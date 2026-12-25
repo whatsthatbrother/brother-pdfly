@@ -1290,6 +1290,8 @@ impl Metrics {
             if let Some(ch) = only_char(text)
                 && m.shows(code, ch)
                 && !m.text_is_guess(code)
+                // A bullet is written at its own code, not at one WinAnsiEncoding leaves unused.
+                && (ch != '\u{2022}' || code == 0x95 || !m.shows(0x95, ch))
             {
                 keep(&mut reverse, ch, code);
             }
@@ -2148,6 +2150,13 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool, reads: &mut Reads<'
         for (code, u) in table.into_iter().flatten().enumerate() {
             if let Some(c) = char::from_u32(*u).filter(|_| *u != 0) {
                 out.encoding.insert(code as u32, c.to_string());
+            }
+        }
+        // WinAnsiEncoding shows a bullet at every code above 0o40 it leaves unused (ISO 32000-2, Annex D.2, note 3);
+        // ReportLab writes them all as 0x7F.
+        if base_name.as_deref() == Some(b"WinAnsiEncoding") && !symbolic_builtin {
+            for code in [0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D] {
+                out.encoding.entry(code).or_insert_with(|| "\u{2022}".into());
             }
         }
         // A font named as Symbol or ZapfDingbats keeps reporting nothing: its names may be as

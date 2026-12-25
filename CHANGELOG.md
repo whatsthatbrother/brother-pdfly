@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Links and bookmarks** that turn to the next, previous, first or last page, show or hide form fields, or reset the form do so. They only
+  said the action was unsupported.
+- **Create PDF from images:** scanned TIFF pages stored turned or mirrored come out upright, and pictures whose pixels are not square keep
+  their shape. On Windows, several pictures picked at once become pages in the order of their names.
+- **Edit text in Hebrew:** a line replaced with a shorter one stays at the right edge.
+- **Edit text:** when longer text set along the side of a page covers something, the app says so.
+- **Header and footer:** the preview shows the page's number, today's date and the Bates number, not their placeholders.
+- **Forms:** Ctrl+Enter starts a new line in a field of several lines. It closed the field.
+- **XFA forms:** a ticked box shows the mark its form names, a cross where it names none. It was always a check or a dot.
+- **Export to Word, PowerPoint, HTML and RTF** says which pages lost content that was nested too deep or too large.
+- **Bullets** written the way ReportLab does are read, copied and exported. They were missing.
+- **Comments** whose text the file locks can't be reworded.
+- **Accessibility check:** a title kept in the document's metadata, as PDF 2.0 asks, counts as its title.
+- **Command line and AI tools:** `text_edit` makes part of a text bold or italic without a font being named, and `form_detect_fields`
+  measures from the top of the page, as the other tools do.
+
 ## Brother Pdfly 0.24.0 (2026-12-25)
 
 ### New

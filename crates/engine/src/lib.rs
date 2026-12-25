@@ -106,6 +106,7 @@ pub use pdfcraft_cos::{Algorithm, civil_from_days};
 pub use pdfcraft_create::{
     CONVERTIBLE, CreateError, IMAGE_EXTENSIONS, ImagePage, ImageResolution, OFFICE_EXTENSIONS, SourceKind, TEXT_EXTENSIONS, decode_text, source_kind,
 };
+pub use pdfcraft_edit::Context as MarkContext;
 pub use pdfcraft_edit::added::{
     CHAR_SPACING_LIMIT as ADDED_CHAR_SPACING_LIMIT, paste_place as added_paste_place, paste_rect as added_paste_rect, text_rect as added_text_rect,
     text_width as added_text_width,
@@ -126,7 +127,7 @@ pub use pdfcraft_forms::{
 pub use pdfcraft_a11y as a11y;
 pub use pdfcraft_edit::{
     Backdrop, BlockKey, BlockStyle, PageImage, RangeStyle, TextBlock, TextLine, arabic_from_right, block_overlapping, draft_wraps, first_undrawable,
-    has_arabic, joins_letters,
+    has_arabic, joins_letters, source_family,
 };
 pub use pdfcraft_measure as measure;
 pub use pdfcraft_xfa::Report as XfaLayout;
@@ -169,9 +170,7 @@ use bookmarks::outline_rows;
 pub use bookmarks::{BookmarkPage, BookmarkRow};
 use comments::comment_list;
 pub use comments::{SummarySort, comment_kind, comment_summary, comment_type_name};
-#[cfg(test)]
-use document::page_runs;
-pub use document::{Document, EditNotice, TEXT_RUNS_BESIDE, TEXT_RUNS_OVER, TextNotice, display_bytes_for, render_password_for};
+pub use document::{Document, EditNotice, TEXT_RUNS_BESIDE, TEXT_RUNS_OVER, TextNotice, display_bytes_for, page_runs, render_password_for};
 use document::{carry_verdict_marks, display_bytes, info_fields, recovered_render_password, same_pages, shown_under_redactions, undrawn_notices};
 pub use edit::{BATCH_LABELS, EDIT_LABELS, Edit};
 pub use error::{CopyOf, EditError, SourceProblem};

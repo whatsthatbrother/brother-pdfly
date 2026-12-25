@@ -280,6 +280,22 @@ mod tests {
     use super::*;
     use pdfcraft_engine::form_scripts::ButtonAction;
 
+    /// A link hides a field and turns the page as a button does (#4524).
+    #[test]
+    fn a_link_runs_the_actions_of_a_button() {
+        let mut app = PdfCraftApp::for_unit_tests();
+        let ctx = egui::Context::default();
+        app.open_bytes(&ctx, "source.pdf", None, include_bytes!("../../tests/data/form.pdf").to_vec()).unwrap();
+        let hide = pdfcraft_render::LinkTarget::ShowHide { fields: vec!["name".into()], hide: true };
+        assert!(super::super::follow_link(&mut app, &ctx, 0, Some(hide)).is_none());
+        let edit = format!("{:?}", app.views[0].session.pending_edit);
+        assert!(edit.contains("\"name\"") && edit.contains("display: Some(1)"), "{edit}");
+        app.views[0].session.pending_edit = None;
+        let reset = pdfcraft_render::LinkTarget::ResetForm { fields: Vec::new(), exclude: false };
+        super::super::follow_link(&mut app, &ctx, 0, Some(reset));
+        assert!(matches!(app.views[0].session.pending_edit, Some(pdfcraft_engine::Edit::ResetForm { names: None })));
+    }
+
     /// A reset button resets the fields it names: typing queued for another field (a scroll-out commit) stays.
     #[test]
     fn a_partial_reset_keeps_the_scroll_commit_of_another_field() {

@@ -94,11 +94,14 @@ pub enum WidgetKind {
     CheckBox {
         on: String,
         round: bool,
+        /// The ZapfDingbats character of its mark.
+        mark: char,
     },
     Radio {
         group: String,
         on: String,
         round: bool,
+        mark: char,
     },
     Button {
         caption: String,

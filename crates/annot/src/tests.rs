@@ -6534,3 +6534,16 @@ fn moving_a_comment_skips_direct_and_indirect_null_entries_but_refuses_dangling_
         if dangling { check_err(&mut doc, label, "/Rect") } else { check_ok(&mut doc, label) }
     }
 }
+
+/// A comment whose contents are locked (`/F` bit 10) keeps its text, and can still be deleted (#5216).
+#[test]
+fn locked_contents_keep_their_text() {
+    let mut doc = fixture();
+    let note = add_annotation(&mut doc, &new(0, Shape::Note { at: [100.0, 100.0], icon: NoteIcon::Comment }), &meta("n")).unwrap();
+    set_contents(&mut doc, 0, note, "agreed", &meta("n")).unwrap();
+    let r = crate::lookup::annot_ref(&mut doc, 0, note).unwrap().1;
+    doc.update_dict(r, |d| d.set(b"F".to_vec(), Object::Int(crate::types::FLAG_LOCKED_CONTENTS))).unwrap();
+    assert_eq!(set_contents(&mut doc, 0, note, "changed", &meta("n")), Err(AnnotError::Invalid("the comment's text is locked".into())));
+    assert_eq!(text(&list(&doc, 0)[note], b"Contents"), "agreed");
+    delete_annotation(&mut doc, 0, note).unwrap();
+}

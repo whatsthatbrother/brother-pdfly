@@ -822,6 +822,8 @@ pub(crate) const FLAG_HIDDEN: i64 = 2;
 pub(crate) const FLAG_NO_VIEW: i64 = 32;
 
 pub(crate) const FLAG_LOCKED: i64 = 128;
+/// LockedContents (ISO 32000-2, Table 167, bit 10): the text can't be changed, though the comment can be moved.
+pub(crate) const FLAG_LOCKED_CONTENTS: i64 = 512;
 
 /// Size of a note icon (points, unscaled by zoom).
 pub const NOTE_SIZE: f64 = 20.0;

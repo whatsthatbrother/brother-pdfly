@@ -515,6 +515,34 @@ impl<'a> Inspector<'a> {
         Some(source)
     }
 
+    /// The names of the form fields an action lists: one name or field, or an array of them. At most 1000 are read, and
+    /// their text is spent from `text_budget`.
+    fn action_fields(&self, list: &Object, text_budget: &mut usize) -> Vec<String> {
+        /// How far up the field tree a name is put together.
+        const DEEPEST: usize = 32;
+        let mut full_name = |o: &Object| -> Option<String> {
+            let o = self.resolve(o);
+            if let Ok(name) = o.as_str() {
+                return spend(name, text_budget, text_string);
+            }
+            let mut parts = Vec::new();
+            let mut field = o.as_dict().ok();
+            for _ in 0..DEEPEST {
+                let Some(d) = field else { break };
+                if let Some(part) = d.get(b"T").ok().and_then(|t| self.resolve(t).as_str().ok()) {
+                    parts.push(spend(part, text_budget, text_string)?);
+                }
+                field = d.get(b"Parent").ok().and_then(|p| self.resolve(p).as_dict().ok());
+            }
+            parts.reverse();
+            (!parts.is_empty()).then(|| parts.join("."))
+        };
+        match self.resolve(list).as_array() {
+            Ok(items) => items.iter().take(1000).filter_map(full_name).collect(),
+            Err(_) => full_name(list).into_iter().collect(),
+        }
+    }
+
     /// What an action does when a link or a bookmark runs it. Only a go-to's `/D` is a place in
     /// this document; a remote go-to's names a page or destination of another file (ISO 32000-2
     /// §12.6.4.3). `None` for an action without a type, or a go-to whose destination is not here.
@@ -533,6 +561,15 @@ impl<'a> Inspector<'a> {
                 }
             }
             "SetOCGState" => self.layer_state(a),
+            "Named" => LinkTarget::Named(self.name(a, b"N").filter(|name| name.len() <= 127)?),
+            "Hide" => {
+                let hide = a.get(b"H").ok().and_then(|h| self.resolve(h).as_bool().ok()).unwrap_or(true);
+                LinkTarget::ShowHide { fields: self.action_fields(a.get(b"T").ok()?, text_budget), hide }
+            }
+            "ResetForm" => {
+                let exclude = a.get(b"Flags").ok().and_then(|f| self.resolve(f).as_i64().ok()).is_some_and(|f| f & 1 != 0);
+                LinkTarget::ResetForm { fields: a.get(b"Fields").map(|f| self.action_fields(f, text_budget)).unwrap_or_default(), exclude }
+            }
             "GoToR" => self.remote_go_to(a).unwrap_or_else(|| LinkTarget::Other("GoToR".into())),
             "Launch" => self.launch_pdf(a).unwrap_or_else(|| LinkTarget::Other("Launch".into())),
             "GoToE" => self.embedded_go_to(a, text_budget).unwrap_or_else(|| LinkTarget::Other("GoToE".into())),

@@ -506,6 +506,9 @@ impl Emitter<'_> {
         if matches!(w.kind, WidgetKind::CheckBox { round: true, .. } | WidgetKind::Radio { round: true, .. }) {
             d.set(ROUND_KEY.to_vec(), Object::Bool(true));
         }
+        if let WidgetKind::CheckBox { mark, .. } | WidgetKind::Radio { mark, .. } = &w.kind {
+            mk.set(b"CA".to_vec(), Object::String(PdfString::text(&mark.to_string())));
+        }
         let (ff, top_level, under) = self.populate_widget_kind(w, &mut d, &mut mk)?;
         if !mk.is_empty() {
             d.set(b"MK".to_vec(), Object::Dict(mk));

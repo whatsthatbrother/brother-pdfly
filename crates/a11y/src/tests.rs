@@ -2200,3 +2200,17 @@ fn checker_reports_each_untagged_annotation_without_copying_shared_dictionaries(
 }
 
 mod untagged;
+
+/// PDF 2.0 files keep their title in the XMP metadata (#3672).
+#[test]
+fn a_title_in_the_metadata_is_a_title() {
+    let title = |xmp: &str| {
+        let mut bodies = good();
+        let last = bodies.len() + 1;
+        bodies[0] = bodies[0].replace("/Type /Catalog", &format!("/Type /Catalog /Metadata {last} 0 R"));
+        bodies.push(format!("<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{xmp}\nendstream", xmp.len()));
+        status(&check(&pdf(&bodies, ""), &Options { rules: [Rule::Title].into(), pages: None }), Rule::Title)
+    };
+    assert_eq!(title("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">A report</rdf:li></rdf:Alt></dc:title>"), Status::Passed);
+    assert_eq!(title("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\"> </rdf:li></rdf:Alt></dc:title>"), Status::Failed);
+}

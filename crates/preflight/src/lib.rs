@@ -278,6 +278,11 @@ fn metadata(doc: &Document) -> Option<String> {
     }
 }
 
+/// The title in the XMP metadata, where PDF 2.0 files keep it. `None` without one, or with only blanks.
+pub fn metadata_title(doc: &Document) -> Option<String> {
+    xmp::value(&metadata(doc)?, "dc:title").filter(|title| !title.trim().is_empty())
+}
+
 /// What the document declares about its standards.
 pub fn declared(doc: &Document) -> Declared {
     let mut d = Declared::default();

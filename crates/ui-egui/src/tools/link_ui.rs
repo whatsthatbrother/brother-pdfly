@@ -154,7 +154,9 @@ pub(crate) fn target_label(info: &DocInfo, target: &LinkTarget) -> String {
             .find(|a| a.source == *source)
             .map_or_else(|| crate::i18n::fmt(tl!("{s} action"), &[("s", "GoToE")]), |a| a.name.clone()),
         LinkTarget::JavaScript(_) => crate::i18n::fmt(tl!("{s} action"), &[("s", "JavaScript")]),
-        LinkTarget::Other(s) => crate::i18n::fmt(tl!("{s} action"), &[("s", s)]),
+        LinkTarget::Named(s) | LinkTarget::Other(s) => crate::i18n::fmt(tl!("{s} action"), &[("s", s)]),
+        LinkTarget::ShowHide { hide, .. } => (if *hide { tl!("Hide a field") } else { tl!("Show a field") }).to_string(),
+        LinkTarget::ResetForm { .. } => tl!("Reset form").to_string(),
     }
 }
 

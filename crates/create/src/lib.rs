@@ -280,7 +280,15 @@ fn jpeg(name: &str, bytes: &[u8]) -> Result<Embedded, CreateError> {
     d.set(b"ColorSpace".to_vec(), Object::name(probe.color_space));
     d.set(b"BitsPerComponent".to_vec(), Object::Int(8));
     d.set(b"Filter".to_vec(), Object::name("DCTDecode"));
-    Ok(Embedded { dict: d, data: bytes.to_vec(), filtered: true, smask: None, icc: probe.icc, px: (probe.width, probe.height), dpi: probe.dpi })
+    Ok(Embedded {
+        dict: d,
+        data: bytes.to_vec(),
+        filtered: true,
+        smask: None,
+        icc: probe.icc,
+        px: (probe.width, probe.height),
+        dpi: shaped_dpi(bytes).unwrap_or(probe.dpi),
+    })
 }
 
 /// The decoded size the PNG header at the start of `bytes` declares: width x height x channels x
@@ -318,7 +326,8 @@ fn png_image(name: &str, bytes: &[u8]) -> Result<Embedded, CreateError> {
         craft_image_codecs::CodecError::LimitExceeded(m) => bad(format!("image too large: {m}")),
         other => bad(other.to_string()),
     })?;
-    let dpi = img.meta.dpi.map(|(x, y)| (f64::from(x), f64::from(y))).filter(|&(x, y)| x > 0.0 && y > 0.0).unwrap_or((72.0, 72.0));
+    let stated = img.meta.dpi.map(|(x, y)| (f64::from(x), f64::from(y))).filter(|&(x, y)| x > 0.0 && y > 0.0);
+    let dpi = shaped_dpi(bytes).or(stated).unwrap_or((72.0, 72.0));
     let icc = img.icc.clone();
     let (w, h) = (img.width(), img.height());
     let (channels, cs) = match img.layout() {
@@ -506,21 +515,84 @@ const MAX_DECODED_BYTES: usize = 2 << 30;
 /// whole address space on 32-bit targets (wasm32), where 4 GiB doesn't fit in `usize`.
 const MAX_DECODED_TOTAL: usize = MAX_DECODED_BYTES.saturating_mul(2);
 
-/// Returns whether the TIFF directory at `ifd_offset` is a 1-bit bilevel grayscale image.
-fn tiff_page_is_bilevel(bytes: &[u8], ifd_offset: u64) -> bool {
+/// The numbers of `tag` in the TIFF directory at `ifd_offset`.
+fn tiff_numbers(bytes: &[u8], ifd_offset: u64, tag: u16) -> Option<Vec<u64>> {
     let order = match bytes.get(0..2) {
         Some(b"II") => craft_tiff::ByteOrder::Little,
         Some(b"MM") => craft_tiff::ByteOrder::Big,
-        _ => return false,
+        _ => return None,
     };
     let bigtiff = order.read_u16(bytes, 2) == Some(43);
-    let Ok((ifd, _)) = craft_tiff::parse_ifd_at(bytes, ifd_offset, order, 0, bigtiff, &craft_tiff::ParseOptions::default()) else {
-        return false;
-    };
-    let Some(bits) = ifd.u64s(craft_tiff::tags::BITS_PER_SAMPLE) else {
-        return false;
-    };
-    bits.len() == 1 && bits[0] == 1
+    let (ifd, _) = craft_tiff::parse_ifd_at(bytes, ifd_offset, order, 0, bigtiff, &craft_tiff::ParseOptions::default()).ok()?;
+    ifd.u64s(tag)
+}
+
+/// Returns whether the TIFF directory at `ifd_offset` is a 1-bit bilevel grayscale image.
+fn tiff_page_is_bilevel(bytes: &[u8], ifd_offset: u64) -> bool {
+    tiff_numbers(bytes, ifd_offset, craft_tiff::tags::BITS_PER_SAMPLE).is_some_and(|bits| bits == [1])
+}
+
+/// The pixels of a scan stored turned or mirrored (`orientation`, TIFF 6.0 tag 274, 2 to 8) as they are to be seen,
+/// with their width and height. `None` when they are stored that way, or `data` isn't a whole picture.
+fn tiff_upright(data: &[u8], (w, h): (u32, u32), orientation: u64) -> Option<(Vec<u8>, (u32, u32))> {
+    let (sw, sh) = (w as usize, h as usize);
+    let size = data.len().checked_div(sw.checked_mul(sh)?).filter(|size| *size > 0)?;
+    if !(2..=8).contains(&orientation) {
+        return None;
+    }
+    let (dw, dh) = if orientation >= 5 { (sh, sw) } else { (sw, sh) };
+    let mut out = Vec::with_capacity(data.len());
+    for y in 0..dh {
+        for x in 0..dw {
+            let (sx, sy) = match orientation {
+                2 => (sw - 1 - x, y),
+                3 => (sw - 1 - x, sh - 1 - y),
+                4 => (x, sh - 1 - y),
+                5 => (y, x),
+                6 => (y, sh - 1 - x),
+                7 => (sw - 1 - y, sh - 1 - x),
+                _ => (sw - 1 - y, x),
+            };
+            let at = (sy * sw + sx) * size;
+            out.extend_from_slice(data.get(at..at + size)?);
+        }
+    }
+    Some((out, if orientation >= 5 { (h, w) } else { (w, h) }))
+}
+
+/// The resolution of a picture that gives only the shape of its pixels (PNG `pHYs` and JFIF densities of unit 0): 72
+/// dots per inch along the side with more of them, fewer along the other. `None` for square ones.
+fn shaped_dpi(bytes: &[u8]) -> Option<(f64, f64)> {
+    let mut found = None;
+    if let Some(rest) = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n") {
+        let word = |at: usize| rest.get(at..at.checked_add(4)?).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+        let mut at = 0usize;
+        while let (Some(len), Some(kind)) = (word(at), rest.get(at.saturating_add(4)..at.saturating_add(8))) {
+            let data = at.saturating_add(8);
+            match kind {
+                b"pHYs" if rest.get(data.saturating_add(8)) == Some(&0) => {
+                    found = word(data).zip(word(data.saturating_add(4)));
+                    break;
+                }
+                b"pHYs" | b"IDAT" | b"IEND" => break,
+                _ => at = data.saturating_add(len as usize).saturating_add(4),
+            }
+        }
+    } else {
+        let _ = craft_image_codecs::jpeg_probe::walk_jpeg_segments(bytes, |marker, _, seg| {
+            if marker != 0xE0 || !seg.starts_with(b"JFIF\0") {
+                return Ok(craft_image_codecs::jpeg_probe::JpegVisit::Continue);
+            }
+            if let Some(&[0, a, b, c, d]) = seg.get(7..12) {
+                found = Some((u32::from(u16::from_be_bytes([a, b])), u32::from(u16::from_be_bytes([c, d]))));
+            }
+            Ok(craft_image_codecs::jpeg_probe::JpegVisit::Stop)
+        });
+    }
+    let (x, y) = found.filter(|(x, y)| *x > 0 && *y > 0 && x != y).map(|(x, y)| (f64::from(x), f64::from(y)))?;
+    // A ratio this far from square is damage, not a shape.
+    let most = x.max(y);
+    (x.min(y) * 20.0 >= most).then_some((72.0 * x / most, 72.0 * y / most))
 }
 
 /// The first `wanted` pages of a TIFF (multi-page scans become multi-page PDFs).
@@ -547,15 +619,23 @@ fn tiff_pages_within(name: &str, bytes: &[u8], wanted: usize, budget: usize) -> 
             continue;
         }
         let img = craft_image_codecs::decode_tiff_page(bytes, idx, &opts).map_err(|e| bad(e.to_string()))?;
-        let (w, h) = (img.width(), img.height());
-        let dpi = img.meta.dpi.map(|(x, y)| (f64::from(x), f64::from(y))).filter(|&(x, y)| x > 0.0 && y > 0.0).unwrap_or((72.0, 72.0));
-        let data_buf: std::borrow::Cow<'_, [u8]> = if let Some(u8s) = img.as_u8() {
+        let (mut w, mut h) = (img.width(), img.height());
+        let mut dpi = img.meta.dpi.map(|(x, y)| (f64::from(x), f64::from(y))).filter(|&(x, y)| x > 0.0 && y > 0.0).unwrap_or((72.0, 72.0));
+        let mut data_buf: std::borrow::Cow<'_, [u8]> = if let Some(u8s) = img.as_u8() {
             std::borrow::Cow::Borrowed(u8s)
         } else if let Some(u16s) = img.to_u16_samples() {
             std::borrow::Cow::Owned(u16s.into_iter().map(|v| (v >> 8) as u8).collect())
         } else {
             return Err(bad("this TIFF sample format isn't supported".into()));
         };
+        // Each page of a scan can be stored turned or mirrored in its own way.
+        let orientation = tiff_numbers(bytes, p.ifd_offset, craft_tiff::tags::ORIENTATION).and_then(|o| o.first().copied()).unwrap_or(1);
+        if let Some((upright, size)) = tiff_upright(&data_buf, (w, h), orientation) {
+            if orientation >= 5 {
+                dpi = (dpi.1, dpi.0);
+            }
+            (data_buf, (w, h)) = (std::borrow::Cow::Owned(upright), size);
+        }
         let data = data_buf.as_ref();
         let page = match img.layout() {
             L::Gray if tiff_page_is_bilevel(bytes, p.ifd_offset) => {

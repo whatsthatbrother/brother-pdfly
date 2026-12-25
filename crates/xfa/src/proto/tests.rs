@@ -471,3 +471,24 @@ fn cached_layers_still_subtract_work_and_stop_at_the_budget() {
     writer.element(&[node], &super::Scope::new(), 0);
     assert!(writer.failed.as_ref().is_some_and(|why| why.contains("children, attributes and namespaces")));
 }
+
+/// A ticked button shows the mark its template names; without one, a cross in a square and a circle in a round one
+/// (#6677).
+#[test]
+fn check_buttons_show_the_mark_they_name() {
+    let mark = |attributes: &str| {
+        let xml = format!(
+            "<xdp:xdp xmlns:xdp=\"http://ns.adobe.com/xdp/\"><template xmlns=\"http://www.xfa.org/schema/xfa-template/3.3/\"><subform name=\"f\"><pageSet><pageArea><contentArea w=\"7in\" h=\"9in\"/><medium short=\"8in\" long=\"10in\"/></pageArea></pageSet><field name=\"a\" w=\"1in\" h=\"0.3in\"><ui><checkButton {attributes}/></ui><items><integer>1</integer></items></field></subform></template></xdp:xdp>"
+        );
+        let laid = layout_xml(&xml).unwrap();
+        let mark = laid.pages[0].items.iter().find_map(|i| match i {
+            Item::Widget(w) => match w.kind {
+                WidgetKind::CheckBox { mark, .. } => Some(mark),
+                _ => None,
+            },
+            _ => None,
+        });
+        mark.unwrap()
+    };
+    assert_eq!([mark(""), mark("shape=\"round\""), mark("mark=\"check\""), mark("mark=\"star\" shape=\"round\"")], ['8', 'l', '4', 'H']);
+}

@@ -2953,3 +2953,19 @@ fn a_refused_draft_scrolled_out_of_view_is_not_retried_every_frame() {
     assert!(card_count(&h) <= 1, "no second notice: {:?}", notice(&h));
     assert_eq!(focused(&h), Some(("due".into(), 0)), "the draft is still open");
 }
+
+/// Ctrl+Enter starts a new line in a field of several lines, as Enter does (#7140).
+#[test]
+fn ctrl_enter_starts_a_new_line_in_a_field() {
+    let mut h = auto_size_harness();
+    click_field(&mut h, "notes", 0);
+    h.event(egui::Event::Text("one".into()));
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    h.run_steps(1);
+    h.event(egui::Event::Text("two".into()));
+    h.run_steps(1);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(3);
+    assert_eq!(value(&h, "notes"), ["one\ntwo"]);
+}

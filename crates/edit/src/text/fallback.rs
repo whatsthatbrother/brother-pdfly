@@ -211,7 +211,7 @@ pub fn strip_subset_tag(name: &str) -> &str {
     if is_tag { name.get(7..).unwrap_or(name) } else { name }
 }
 
-pub(crate) fn source_family(base_font: &str) -> crate::added::Family {
+pub fn source_family(base_font: &str) -> crate::added::Family {
     let name = base_font.to_ascii_lowercase();
     if ["courier", "mono", "consolas", "menlo", "monaco", "lucida console"].iter().any(|s| name.contains(s)) {
         crate::added::Family::Courier

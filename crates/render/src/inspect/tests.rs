@@ -1742,6 +1742,41 @@ fn lazy_structure_matches_the_compatibility_inspector() {
     }
 }
 
+/// Links read the actions push buttons run: pages by name, showing and hiding fields, and resets (#4524).
+#[test]
+fn links_read_named_hide_and_reset_actions() {
+    let link = |action: &str| format!("<< /Subtype /Link /Rect [0 0 1 1] /A << {action} >> >>");
+    let links = [
+        "/S /Named /N /NextPage",
+        "/S /Hide /T (secret)",
+        "/S /Hide /T [5 0 R (other)] /H false",
+        "/S /ResetForm",
+        "/S /ResetForm /Fields [(a)] /Flags 1",
+    ];
+    let pdf = format!(
+        "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+         3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [{}] >> endobj\n\
+         4 0 obj << /T (group) >> endobj\n5 0 obj << /T (field) /Parent 4 0 R >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF",
+        links.map(link).join(" ")
+    );
+    let doc = Document::load_mem(pdf.as_bytes()).expect("loads");
+    let page = PageInfo { width: 200.0, height: 200.0, crop: [0.0, 0.0, 200.0, 200.0], rotation: 0, label: String::new() };
+    let mut info = DocInfo { pages: vec![page], ..Default::default() };
+    Inspector::new(&doc).fill(&mut info);
+    let targets: Vec<_> = info.links.iter().map(|l| l.target.clone()).collect();
+    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        targets,
+        [
+            LinkTarget::Named("NextPage".into()),
+            LinkTarget::ShowHide { fields: names(&["secret"]), hide: true },
+            LinkTarget::ShowHide { fields: names(&["group.field", "other"]), hide: false },
+            LinkTarget::ResetForm { fields: Vec::new(), exclude: false },
+            LinkTarget::ResetForm { fields: names(&["a"]), exclude: true },
+        ]
+    );
+}
+
 #[test]
 fn links_read_set_layer_actions() {
     let info = inspect(Arc::new(LAYERS.to_vec()), None).expect("opens");
@@ -2449,7 +2484,7 @@ fn bookmark_actions_are_read_as_links_read_them() {
                     new_window: None
                 })
             ),
-            ("Menu item", None, Top, Some(LinkTarget::Other("Named".into()))),
+            ("Menu item", None, Top, Some(LinkTarget::Named("NextPage".into()))),
             ("Script", None, Top, Some(LinkTarget::Other("JavaScript".into()))),
             ("No type", Some(0), Fit, None),
             ("No type, other file", None, Top, remote(RemoteDestination::Page { page: 0, view: FitH { top: Some(500.0) } }, None)),

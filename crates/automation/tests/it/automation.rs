@@ -11293,6 +11293,10 @@ fn detecting_form_fields_through_tools() {
     ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "City": "Lisbon" } }));
     let f = ok(&mut a, "form_fields", json!({ "doc": doc }));
     assert_eq!(f["fields"][1]["value"], "Lisbon", "{f}");
+    // Both measure from the top of the page (#4712).
+    let near = |a: &Value, b: &Value| (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 0.1;
+    let (found, added) = (r["fields"][1]["rect"].as_array().unwrap(), f["fields"][1]["rect"].as_array().unwrap());
+    assert!(found.iter().zip(added).all(|(a, b)| near(a, b)), "{found:?} {added:?}");
 }
 
 #[test]
@@ -11316,7 +11320,7 @@ fn detecting_form_fields_preserves_content_piece_comments() {
         std::fs::write(dir.join("pieces.pdf"), pdfcraft_cos::write_full(&source, &Default::default()).unwrap()).unwrap();
         let mut a = auto(&dir);
         let doc = ok(&mut a, "doc_open", json!({"path": "pieces.pdf"}))["doc"].as_u64().unwrap();
-        let candidates = if visible { json!([{"page": 1, "kind": "text", "name": "Text1", "rect": [41.0, 121.0, 339.0, 149.0]}]) } else { json!([]) };
+        let candidates = if visible { json!([{"page": 1, "kind": "text", "name": "Text1", "rect": [41.0, 151.0, 339.0, 179.0]}]) } else { json!([]) };
         let inventory = if visible {
             json!([{"name": "Text1", "type": "text", "value": null, "page": 1, "rect": [41.0, 151.0, 339.0, 179.0], "rotation": 0, "read_only": false, "required": false, "multiline": false}])
         } else {
@@ -11392,7 +11396,7 @@ fn detecting_comb_boxes_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "comb.pdf" }))["doc"].as_u64().unwrap();
     let r = ok(&mut a, "form_detect_fields", json!({ "doc": doc }));
-    assert_eq!(r["fields"], json!([{ "page": 1, "kind": "text", "comb": 5, "name": "Postcode", "rect": [120.0, 100.0, 200.0, 120.0] }]), "{r}");
+    assert_eq!(r["fields"], json!([{ "page": 1, "kind": "text", "comb": 5, "name": "Postcode", "rect": [120.0, 180.0, 200.0, 200.0] }]), "{r}");
     ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "Postcode": "75001" } }));
     assert_eq!(ok(&mut a, "form_fields", json!({ "doc": doc }))["fields"][0]["value"], "75001");
 }
@@ -18060,4 +18064,21 @@ fn overlaying_two_revisions_through_tools() {
     assert!(red && teal, "the changed figure keeps each revision's colour");
     assert!(a.call("doc_compare_overlay", &json!({ "doc": v2, "other": v1, "page": 9 })).is_err());
     assert!(a.call("doc_compare_overlay", &json!({ "doc": v2, "other": v1, "old_colour": [300, 0, 0] })).is_err());
+}
+
+/// A range made bold without a font is drawn bold, in the kind of font its paragraph has (#7275).
+#[test]
+fn a_range_is_made_bold_without_naming_a_font() {
+    let dir = workdir("bold-range");
+    std::fs::write(dir.join("one.pdf"), fixture(1)).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "one.pdf" }))["doc"].as_u64().unwrap();
+    let args = json!({ "doc": doc, "page": 1, "paragraph": 1, "text": "Fern stays", "ranges": [{ "range": [0, 4], "bold": true }] });
+    ok(&mut a, "text_edit", args);
+    let lines = ok(&mut a, "text_lines", json!({ "doc": doc, "page": 1 }));
+    let bold = |word: &str| {
+        let line = lines["lines"].as_array().unwrap().iter().find(|l| l["text"].as_str().unwrap().contains(word)).unwrap();
+        line["font"].as_str().unwrap().contains("Bold")
+    };
+    assert!(bold("Fern") && !bold("stays"), "{lines}");
 }

@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 24 (2026-12-25), medium-priority reports, each with a test:** the 665 open ones were listed and about 45 read. Fixed: #8064, #8012,
+  #7865, #7679, #7275, #7140, #6677, #5216, #5008, #4997, #4712, #3672, and #4524 but for its `/Next` chains. #6327 is fixed by
+  sorting the picked files by name on Windows; the Windows dialog itself was not tried. #3214 was right already. Turned text that grows
+  over something says so (a limit of day 22).
+- **Limits of day 24:** `/Next` chains of actions are not run. The Edit command of a comment with locked text is not greyed out: the change
+  is refused when it is made. Two XFA fields that share one data node don't follow each other (#3885), and a radio group bound with
+  `match="global"` doesn't find its value (#5484).
 - **Day 23 (2026-12-25), the sweep on other pages:** the second, the middle and the last page of the same files, with a word added, twelve
   words added and a word taken out (822 pages); no crash. Fixed, each with a test: word gaps of 0.15 to 0.2 of the size in a row without
   space glyphs were read as no gap, so an edit wrote the words together (`word_gap_in` in `crates/edit/src/text/interp.rs`); a wrapped
@@ -227,8 +234,7 @@ update the numbers.
   entries, items and indented rows (`break_gap`); a one-row paragraph's column (`column_end`); rows set to the right
   (`is_right_aligned`); condensed text (`letter_spacing` in `styled.rs`); text covered on the same row (`Room::Beside`); accented Latin
   letters (`type3_faces`); fonts with codes of several lengths (`Metrics::bytes_of`).
-- **Limits of day 22:** a wrapped title in two fonts can read back as two paragraphs; turned text that grows can cover what is beside it
-  without a word; in Chinese and Japanese a space typed at a row's end can be lost; words with mathematical italic letters or old scripts
+- **Limits of day 22:** a wrapped title in two fonts can read back as two paragraphs; words with mathematical italic letters or old scripts
   no bundled font has are refused, with the letter named; a gap of a few points between overprinted copies of a text is not told apart.
 - **Day 21 (2026-12-25), export to Word, RTF, HTML and PowerPoint, each with a test:** a paragraph that goes on over its rows' ends in
   changed styles (bold words, a coloured name) is one paragraph with its words in order. Its reading blocks cover each other's rows, so

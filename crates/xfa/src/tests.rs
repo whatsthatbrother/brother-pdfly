@@ -515,7 +515,7 @@ fn layout_places_captions_fields_and_sizes_containers_to_their_content() {
     assert_eq!(family.face.family, crate::text::Family::Courier);
     assert_eq!(family.som, "form[0].head[0].familyName[0]");
     let agree = w.iter().find(|w| w.name == "agree").unwrap();
-    assert_eq!(agree.kind, WidgetKind::CheckBox { on: "1".into(), round: false });
+    assert_eq!(agree.kind, WidgetKind::CheckBox { on: "1".into(), round: false, mark: '8' });
     assert!((agree.rect.w - 10.0).abs() < 0.01, "a 10 pt square: {:?}", agree.rect);
     let born = w.iter().find(|w| w.name == "born").unwrap();
     assert_eq!(born.kind, WidgetKind::Date("yyyy-mm-dd".into()));

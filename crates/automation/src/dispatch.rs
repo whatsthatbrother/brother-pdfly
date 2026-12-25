@@ -639,7 +639,7 @@ impl Automation {
                     size: a.opt_num("size")?,
                     width: a.opt_num("width")?,
                     resource: a.opt_str("font_resource")?.map(str::to_owned),
-                    ranges: parse_style_ranges(a.get("ranges"))?,
+                    ranges: parse_style_ranges(a.get("ranges"), source)?,
                     ..Default::default()
                 };
                 let layout = doc.text_edit_layout(page, index, text, &style).map_err(failed)?;
@@ -662,6 +662,7 @@ impl Automation {
                 };
                 let index = self.paragraph_index(id, page, k, &blocks)?;
                 let block = blocks.get(index).cloned().ok_or_else(|| ToolError::InvalidArgs(format!("paragraph {k} is out of range")))?;
+                let ranges = parse_style_ranges(a.get("ranges"), &block)?;
                 let width = a.opt_num("width")?;
                 // Explicit row alignments keep the editor's row boundaries; a width-only
                 // reflow rejoins soft wraps while retaining typed newlines and spaces.
@@ -672,7 +673,7 @@ impl Automation {
                     None => block.text,
                 };
                 let mut style = pdfcraft_engine::BlockStyle {
-                    ranges: parse_style_ranges(a.get("ranges"))?,
+                    ranges,
                     resource: a.opt_str("font_resource")?.map(str::to_owned),
                     bold: a.opt_bool("bold")?,
                     size: a.opt_num("size")?,

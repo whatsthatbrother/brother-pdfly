@@ -276,6 +276,7 @@ impl Automation {
         let pages = if a.opt_ints("pages")?.is_some() { self.pages(a, "pages")? } else { Vec::new() };
         let id = self.doc(a)?.id;
         let found = self.session.detect_fields(id, &pages);
+        let infos = &self.doc(a)?.info.pages;
         let list: Vec<Value> = found
             .iter()
             .map(|(p, c)| {
@@ -284,7 +285,13 @@ impl Automation {
                     pdfcraft_engine::detect::Kind::CheckBox => ("checkbox", None),
                     pdfcraft_engine::detect::Kind::Comb { cells } => ("text", Some(cells)),
                 };
-                let mut v = json!({ "page": p + 1, "kind": kind, "name": c.name, "rect": c.rect.map(|v| (v * 100.0).round() / 100.0) });
+                // From the top left of the page as it is shown, as every other tool gives it.
+                let rect = infos.get(*p).map_or(c.rect, |info| {
+                    let [ax, ay] = info.user_to_view(c.rect[0] as f32, c.rect[1] as f32).map(f64::from);
+                    let [bx, by] = info.user_to_view(c.rect[2] as f32, c.rect[3] as f32).map(f64::from);
+                    [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)]
+                });
+                let mut v = json!({ "page": p + 1, "kind": kind, "name": c.name, "rect": rect.map(|v| (v * 100.0).round() / 100.0) });
                 if let Some(cells) = comb {
                     v["comb"] = json!(cells);
                 }

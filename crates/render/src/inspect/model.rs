@@ -253,6 +253,18 @@ pub enum LinkTarget {
         changes: Vec<(LayerOp, (u32, u16))>,
         preserve_rb: bool,
     },
+    /// A named action (ISO 32000-2 §12.6.4.12): `NextPage`, `PrevPage`, `FirstPage`, `LastPage`, or another name.
+    Named(String),
+    /// Hide, or show, these form fields (§12.6.4.11).
+    ShowHide {
+        fields: Vec<String>,
+        hide: bool,
+    },
+    /// Reset these form fields, or with `exclude` all the others; without any, all of them (§12.7.6.3).
+    ResetForm {
+        fields: Vec<String>,
+        exclude: bool,
+    },
     /// A local-file remote Go-To action. The caller resolves `file` relative to the source path.
     /// `launch` marks a Launch action that names a PDF file (see `launch_pdf`), opened the same
     /// way: as a document in Brother Pdfly, never by the operating system.

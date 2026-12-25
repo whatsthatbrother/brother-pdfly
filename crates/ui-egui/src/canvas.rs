@@ -25,6 +25,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::style::DataColor;
 use egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
+use pdfcraft_engine::form_scripts::ButtonAction;
 use pdfcraft_engine::text_links::TextLink;
 use pdfcraft_engine::{DocId, Edit};
 use pdfcraft_render::{DestView, DocInfo, LayerOp, LinkTarget, PageText, RenderRequest, RequestKind};
@@ -893,7 +894,7 @@ fn close_requested_tab(ctx: &egui::Context, app: &mut PdfCraftApp, index: usize)
 /// Follows the link, or the bookmark's action, that was clicked. A link to another file, or to a
 /// PDF attached to this one, comes back, to be opened once the document is no longer borrowed
 /// ([`open_link`]).
-pub(crate) fn follow_link(app: &mut PdfCraftApp, index: usize, target: Option<LinkTarget>) -> Option<LinkOpen> {
+pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, target: Option<LinkTarget>) -> Option<LinkOpen> {
     let view_id = app.views[index].id;
     match target? {
         LinkTarget::Page(p, dest) => {
@@ -908,7 +909,13 @@ pub(crate) fn follow_link(app: &mut PdfCraftApp, index: usize, target: Option<Li
         LinkTarget::EmbeddedGoTo { source, destination, .. } => return Some(LinkOpen::Embedded(view_id, source, destination)),
         // Run by `PdfCraftApp::run_link_script`, which needs the link's page and index.
         LinkTarget::JavaScript(_) => {}
-        LinkTarget::Other(s) => app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", &s)]),
+        // As a push button runs them.
+        LinkTarget::Named(name) if matches!(name.as_str(), "NextPage" | "PrevPage" | "FirstPage" | "LastPage" | "Print" | "SaveAs") => {
+            area::run_button(app, ctx, index, "", 0, ButtonAction::Named(name));
+        }
+        LinkTarget::ShowHide { fields, hide } => area::run_button(app, ctx, index, "", 0, ButtonAction::ShowHide { fields, hide }),
+        LinkTarget::ResetForm { fields, exclude } => area::run_button(app, ctx, index, "", 0, ButtonAction::Reset { fields, exclude }),
+        LinkTarget::Named(s) | LinkTarget::Other(s) => app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", &s)]),
     }
     None
 }
@@ -2254,7 +2261,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     if let Some((page, area)) = body_out.snapshot {
         app.finish_marquee(ui.ctx(), index, (page, area));
     }
-    let link_open = follow_link(app, index, clicked_link);
+    let link_open = follow_link(app, ui.ctx(), index, clicked_link);
     if let Some((page, link)) = javascript_link {
         app.run_link_script(ui.ctx(), doc_id, page, link);
     }

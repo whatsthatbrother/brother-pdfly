@@ -42,7 +42,7 @@ pub type Rgb = [f64; 3];
 
 pub mod backdrop;
 pub use backdrop::{Backdrop, backdrops_left_off, page_backdrop, page_backdrops, replace_backdrops};
-pub use text::strip_subset_tag;
+pub use text::{source_family, strip_subset_tag};
 mod background;
 mod layers;
 pub use background::page_background;

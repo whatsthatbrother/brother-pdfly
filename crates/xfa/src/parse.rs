@@ -830,6 +830,21 @@ fn parse_items(n: XmlNode, warnings: &mut Vec<String>) -> (Vec<String>, Vec<Stri
     (shown, saved)
 }
 
+/// The mark of a `<checkButton>` (XFA 3.3, "The checkButton element", the mark property): without one, a cross in a
+/// square button and a filled circle in a round one.
+fn check_mark(button: XmlNode) -> char {
+    match button.attribute("mark") {
+        Some("check") => '4',
+        Some("circle") => 'l',
+        Some("cross") => '8',
+        Some("diamond") => 'u',
+        Some("square") => 'n',
+        Some("star") => 'H',
+        _ if button.attribute("shape") == Some("round") => 'l',
+        _ => '8',
+    }
+}
+
 /// A `<field>` element as the model's [`Field`]: its widget kind, caption, value, items,
 /// pictures (edit and data), scripts and access.
 fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
@@ -888,6 +903,7 @@ fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
         ui_margin: parse_margin(ui_el.and_then(|e| child(e, "margin"))),
         check_size: ui_el.and_then(|e| attr_measure(e, "size")).filter(|s| *s > 0.0),
         check_round: ui_el.is_some_and(|e| e.attribute("shape") == Some("round")),
+        check_mark: ui_el.map_or('8', check_mark),
         multiline,
         no_scroll: ui_el.is_some_and(|e| e.attribute(if multiline { "vScrollPolicy" } else { "hScrollPolicy" }) == Some("off")),
         caption: parse_caption(child(n, "caption"), warnings),

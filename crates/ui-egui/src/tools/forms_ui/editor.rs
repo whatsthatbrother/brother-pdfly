@@ -507,6 +507,19 @@ pub(crate) fn show(
         let editor = if f.has(field_flags::PASSWORD) { editor.masked() } else { editor };
         let out = ui.push_id((&f.name, f.obj, widget), |ui| editor.show_at(ui, rect)).inner;
         ended = out.ended;
+        // The editor ends with Ctrl+Enter; in a field of several lines it starts a new one, as in other programs.
+        let new_line =
+            |event: &egui::Event| matches!(event, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. } if modifiers.command);
+        if multiline && ended == Some(EditorEnd::Commit) && ui.input(|input| input.events.iter().any(new_line)) {
+            ended = None;
+            let focus = session.forms.focus.as_mut()?;
+            let picked = focus.selection.range();
+            let at = |chars: usize| focus.text.char_indices().nth(chars).map_or(focus.text.len(), |(at, _)| at);
+            let bytes = at(picked.start)..at(picked.end);
+            focus.text.replace_range(bytes, "\n");
+            focus.selection = TextSelection::caret_at(picked.start.saturating_add(1));
+            session.forms.refocus = true;
+        }
         shown = Some(out.response.id);
     }
     match ended {

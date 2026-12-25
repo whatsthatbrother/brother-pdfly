@@ -12,6 +12,32 @@ use pdfcraft_engine::{DocId, Edit, SplitBy};
 
 use crate::PdfCraftApp;
 
+/// The picked files in the order their pages are to have. The Windows dialog gives the file clicked last first,
+/// whatever the order on screen, so there (`shuffled`) files that become pages go by their names (#6327).
+#[cfg(not(target_arch = "wasm32"))]
+fn in_page_order(purpose: FilePurpose, paths: &[std::path::PathBuf], shuffled: bool) -> std::borrow::Cow<'_, [std::path::PathBuf]> {
+    use FilePurpose::{Combine, CreateMultiple, CreateMultipleSeparate, InsertPages};
+    if !shuffled || !matches!(purpose, Combine | CreateMultiple | CreateMultipleSeparate | InsertPages) {
+        return paths.into();
+    }
+    let mut ordered = paths.to_vec();
+    ordered.sort_by(|a, b| craft::docpath::names::natural_cmp(&name_of(a), &name_of(b)));
+    ordered.into()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod page_order_tests {
+    use super::*;
+
+    #[test]
+    fn pictures_picked_on_windows_become_pages_by_name() {
+        let paths: Vec<std::path::PathBuf> = ["scan 10.png", "scan 1.png", "scan 2.png"].iter().map(Into::into).collect();
+        let names = |shuffled| in_page_order(FilePurpose::CreateMultiple, &paths, shuffled).iter().map(|p| name_of(p)).collect::<Vec<_>>();
+        assert_eq!(names(true), ["scan 1.png", "scan 2.png", "scan 10.png"]);
+        assert_eq!(names(false), ["scan 10.png", "scan 1.png", "scan 2.png"]);
+    }
+}
+
 /// Why files were picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilePurpose {
@@ -232,6 +258,7 @@ impl PdfCraftApp {
         if matches!(purpose, FilePurpose::DigitalId | FilePurpose::SignGraphic | FilePurpose::SignedCopy) {
             return;
         }
+        let paths = &in_page_order(purpose, paths, cfg!(windows))[..];
         if purpose == FilePurpose::CreateMultiple {
             // Each file is read when its turn comes, so the selection's bytes are not all held at once.
             if !paths.is_empty() {
@@ -869,7 +896,7 @@ impl PdfCraftApp {
         let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
         let ext = format.extension();
         let doc_path = doc.path.as_deref().map(std::path::PathBuf::from);
-        let bytes = doc.export_office(format);
+        let pdfcraft_engine::compare::OfficeExport { bytes, truncated_pages } = doc.export_office_checked(format);
         let fallback = self.host.files().last_folder("export.office");
         let mut request =
             PickRequest::save("export.office").title(tl!("Export")).filter(ext.to_uppercase(), &[ext]).file_name(format!("{stem}.{ext}"));
@@ -882,6 +909,13 @@ impl PdfCraftApp {
                 app.remember_export_folder_of(id, doc_path, dir.to_path_buf());
             }
             match app.host.files().write(&path, &bytes, WriteIntent::SaveAs) {
+                Ok(_) if !truncated_pages.is_empty() => {
+                    let pages = pdfcraft_engine::page_runs(&truncated_pages);
+                    app.notify_fmt(
+                        "Exported to {path}, without some of the content of page {pages}: it is nested too deep, or its pictures are too large.",
+                        &[("path", &path.display().to_string()), ("pages", &pages)],
+                    );
+                }
                 Ok(_) => app.notify_fmt("Exported to {path}", &[("path", &path.display().to_string())]),
                 Err(e) => app.notify_fmt("Couldn't write {name}: {e}", &[("name", &path.display().to_string()), ("e", &e.to_string())]),
             }

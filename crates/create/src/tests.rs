@@ -3593,3 +3593,43 @@ fn a_tiny_high_dpi_image_still_fills_its_fixed_page() {
     let text = String::from_utf8_lossy(&s.decoded().unwrap()).into_owned();
     assert!(text.contains("14400.000 0 0 7200.000 0.000 3600.000 cm"), "the image should span the full 14400 pt page: {text}");
 }
+
+/// Scans stored turned or mirrored come out upright, with their resolution turned along (#4997).
+#[test]
+fn a_tiff_page_is_turned_the_way_it_is_to_be_seen() {
+    let scan = |orientation: u16| {
+        let mut ifd = craft_tiff::IfdBuilder::new()
+            .with(craft_tiff::tags::IMAGE_WIDTH, craft_tiff::Value::Long(vec![3]))
+            .with(craft_tiff::tags::IMAGE_LENGTH, craft_tiff::Value::Long(vec![2]))
+            .with(craft_tiff::tags::BITS_PER_SAMPLE, craft_tiff::Value::Short(vec![8]))
+            .with(craft_tiff::tags::COMPRESSION, craft_tiff::Value::Short(vec![1]))
+            .with(craft_tiff::tags::PHOTOMETRIC, craft_tiff::Value::Short(vec![1]))
+            .with(craft_tiff::tags::SAMPLES_PER_PIXEL, craft_tiff::Value::Short(vec![1]))
+            .with(craft_tiff::tags::ORIENTATION, craft_tiff::Value::Short(vec![orientation]));
+        ifd.set_image(craft_tiff::ImageData::Strips { rows_per_strip: 2, strips: vec![vec![1, 2, 3, 4, 5, 6]] });
+        craft_tiff::TiffWriter::new(craft_tiff::ByteOrder::Little, false).write(&[ifd]).unwrap()
+    };
+    let seen = |orientation| {
+        let page = crate::tiff_pages("scan.tif", &scan(orientation), 1).unwrap().remove(0);
+        (page.px, page.data)
+    };
+    assert_eq!(seen(1), ((3, 2), vec![1, 2, 3, 4, 5, 6]));
+    assert_eq!(seen(2), ((3, 2), vec![3, 2, 1, 6, 5, 4]));
+    assert_eq!(seen(3), ((3, 2), vec![6, 5, 4, 3, 2, 1]));
+    assert_eq!(seen(6), ((2, 3), vec![4, 1, 5, 2, 6, 3]));
+    assert_eq!(seen(8), ((2, 3), vec![3, 6, 2, 5, 1, 4]));
+}
+
+/// A picture that says only what shape its pixels have is given a page of that shape (#5008).
+#[test]
+fn pixels_that_are_not_square_shape_the_page() {
+    let png = |x: u32, y: u32, unit: u8| {
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let data: Vec<u8> = x.to_be_bytes().into_iter().chain(y.to_be_bytes()).chain([unit]).collect();
+        out.extend(9u32.to_be_bytes().into_iter().chain(*b"pHYs").chain(data).chain([0; 4]));
+        out
+    };
+    assert_eq!(crate::shaped_dpi(&png(2, 1, 0)), Some((72.0, 36.0)));
+    assert_eq!(crate::shaped_dpi(&png(2000, 1000, 0)), Some((72.0, 36.0)));
+    assert_eq!((crate::shaped_dpi(&png(1, 1, 0)), crate::shaped_dpi(&png(2, 1, 1)), crate::shaped_dpi(&png(0, 1, 0))), (None, None, None));
+}

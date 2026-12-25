@@ -1233,7 +1233,14 @@ fn file_layer(on_top: bool, behind: bool, sheet: impl FnOnce() -> Option<egui::T
 /// The marks laid out on the preview's page: what the preview closure drew over the picture, and
 /// `over` over them, the picture of what OK keeps drawn over an updated header and footer.
 /// `file` is Source ▸ File's picture, once rendered, and where it goes.
-fn overlay(kind: MarkKind, d: &MarksDraft, size: (f64, f64), over: Option<egui::TextureId>, file: Option<(Picture, Layer)>) -> SharedOverlay {
+fn overlay(
+    kind: MarkKind,
+    d: &MarksDraft,
+    size: (f64, f64),
+    texts: [String; 6],
+    over: Option<egui::TextureId>,
+    file: Option<(Picture, Layer)>,
+) -> SharedOverlay {
     let hf = d.hf.clone();
     let (bg_scale, bg_opacity) = (d.bg.scale, d.bg.opacity);
     let (wm, fit, use_file) = (d.wm.clone(), d.fit, d.use_file);
@@ -1252,11 +1259,10 @@ fn overlay(kind: MarkKind, d: &MarksDraft, size: (f64, f64), over: Option<egui::
                     let content = Rect::from_center_size(band.center(), vec2(r.width() * k, band.height().max(0.0)));
                     p.rect_filled(content, CornerRadius::ZERO, Color32::from_gray(232));
                 }
-                for (k, text) in hf.text.iter().enumerate() {
+                for (k, text) in texts.iter().enumerate() {
                     if text.trim().is_empty() {
                         continue;
                     }
-                    let shown = text.replace("<<", "").replace(">>", "");
                     let y = if k < 3 { r.top() + hf.margins[0] as f32 * s } else { r.bottom() - hf.margins[1] as f32 * s };
                     let (x, align) = match k % 3 {
                         0 => (r.left() + hf.margins[2] as f32 * s, egui::Align2::LEFT_CENTER),
@@ -1266,7 +1272,7 @@ fn overlay(kind: MarkKind, d: &MarksDraft, size: (f64, f64), over: Option<egui::
                     // Courier previews in the monospaced UI face, the others proportional.
                     let size = (hf.font_size as f32 * s).max(5.0);
                     let font = if hf.font == FontFamily::Courier { egui::FontId::monospace(size) } else { egui::FontId::proportional(size) };
-                    p.text(pos2(x, y), align, shown, font, rgb32(hf.color));
+                    p.text(pos2(x, y), align, text, font, rgb32(hf.color));
                 }
                 if let Some(texture) = over {
                     cx.with_draw(|draw| draw.texture(r, texture, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
@@ -1483,6 +1489,7 @@ impl PdfCraftApp {
             }
         }
 
+        let today = self.session.today();
         let Some(doc) = self.session.get(doc_id) else {
             self.marks_preview = Some(preview);
             return;
@@ -1538,7 +1545,10 @@ impl PdfCraftApp {
             Some(p) => file_layer(on_top, behind, || preview.glass_page(ctx, doc, d.replace, replace_backdrops, target)).map(|layer| (p, layer)),
             None => None,
         };
-        let overlay = size.map(|size| overlay(kind, d, size, over, file));
+        // What the page will show: its number, today's date and its Bates number, not their placeholders.
+        let at = pages.iter().position(|p| *p == target).unwrap_or(0);
+        let texts = d.hf.shown_on(at, count, &pdfcraft_engine::MarkContext { date: today });
+        let overlay = size.map(|size| overlay(kind, d, size, texts, over, file));
         if let Some(dialog) = self.dialogs.get_mut_by_id::<HostedParamDialog>(id) {
             for (key, value) in refill.iter().flat_map(DialogFields::iter) {
                 dialog.set_field(key, value.clone());

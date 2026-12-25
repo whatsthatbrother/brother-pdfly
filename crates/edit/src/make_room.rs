@@ -91,8 +91,16 @@ fn last_baseline(lines: &[TextLine], of: impl Iterator<Item = usize>) -> f64 {
 /// Makes room for paragraph `source` of `page`, which was among the lines `before` and has been
 /// rewritten since.
 fn settle(doc: &mut Document, page: usize, before: &[TextLine], source: &TextBlock) -> Result<Settled, EditError> {
-    if source.rotation.abs() > 0.01 || source.invisible || source.rows.is_empty() {
+    if source.invisible || source.rows.is_empty() {
         return Ok(Settled::Room(Room::Enough));
+    }
+    if source.rotation.abs() > 0.01 {
+        // Nothing moves for turned text; what a longer one now covers is told. The boxes of slanting text say too
+        // little of where it is.
+        let across = (source.rotation / 90.0).round() * 90.0;
+        let after = if (source.rotation - across).abs() < 0.01 { text_lines(doc, page)? } else { Vec::new() };
+        let covers = covers_beside(before, source, &after, &edited_lines(before, source, &after), 0.0);
+        return Ok(Settled::Room(if covers { Room::Beside } else { Room::Enough }));
     }
     let after = text_lines(doc, page)?;
     let edited = edited_lines(before, source, &after);
@@ -102,7 +110,7 @@ fn settle(doc: &mut Document, page: usize, before: &[TextLine], source: &TextBlo
     let (old_bottom, bottom) = (source.rect[1], now[1]);
     let grown = old_bottom - bottom;
     if !grown.is_finite() || grown < source.size * 0.5 {
-        return Ok(Settled::Room(if covers_beside(before, source, &after, &edited) { Room::Beside } else { Room::Enough }));
+        return Ok(Settled::Room(if covers_beside(before, source, &after, &edited, 0.6) { Room::Beside } else { Room::Enough }));
     }
     let blocks = text_blocks(doc, page)?;
     let own: std::collections::BTreeSet<usize> =
@@ -181,11 +189,12 @@ fn push_down(doc: &mut Document, page: usize, edit: &open_up::Edited<'_>, source
 }
 
 /// Whether a row of the edited text, drawn as tall as it was, covers text beside it that the paragraph's rows
-/// stood clear of.
-fn covers_beside(before: &[TextLine], source: &TextBlock, after: &[TextLine], edited: &std::collections::HashSet<usize>) -> bool {
+/// stood clear of. The two are in one row when they share `level` of the height of the lower one.
+fn covers_beside(before: &[TextLine], source: &TextBlock, after: &[TextLine], edited: &std::collections::HashSet<usize>, level: f64) -> bool {
     let covers = |own: &TextLine, l: &TextLine, by: f64| {
         let (a, b) = (own.rect, l.rect);
-        a[2].min(b[2]) - a[0].max(b[0]) > source.size * by && a[3].min(b[3]) - a[1].max(b[1]) > (b[3] - b[1]).min(a[3] - a[1]) * 0.6
+        a[2].min(b[2]) - a[0].max(b[0]) > source.size * by
+            && a[3].min(b[3]) - a[1].max(b[1]) > ((b[3] - b[1]).min(a[3] - a[1]) * level).max(source.size * by)
     };
     let was: Vec<&TextLine> = source.lines.iter().filter_map(|i| before.get(*i)).collect();
     let now: Vec<&TextLine> = edited.iter().filter_map(|i| after.get(*i)).collect();

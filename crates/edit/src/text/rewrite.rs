@@ -48,8 +48,10 @@ fn refuse_clipping_text(lines: &[TextLine], dropped: &std::collections::HashSet<
 pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
     let lines = text_lines(doc, page)?;
     let source = lines.get(line).map(|l| l.text.clone()).unwrap_or_default();
-    // Its letters join: the line is laid out as a row of its paragraph.
-    if (joins_letters(text) || joins_letters(&source)) && !text.trim().is_empty() && lines.get(line).is_some_and(|l| l.upright() && !l.visual_order) {
+    // Its letters join, or it runs from the right edge, which it keeps: the line is laid out as a row of its
+    // paragraph.
+    let from_right = |text: &str| joins_letters(text) || crate::bidi::rtl_base(text);
+    if (from_right(text) || from_right(&source)) && !text.trim().is_empty() && lines.get(line).is_some_and(|l| l.upright() && !l.visual_order) {
         let blocks = group_blocks(&lines);
         let paragraph = blocks.iter().enumerate().find_map(|(i, b)| Some((i, b, b.spans.iter().find(|(_, own)| *own == line)?.0.clone())));
         if let Some((block, b, at)) = paragraph {

@@ -42,7 +42,8 @@ pub(crate) fn text_style_levels(a: &Args) -> Result<Vec<pdfcraft_engine::text_st
 /// The most range styles one `text_edit` call takes.
 pub(crate) const MAX_STYLE_RANGES: usize = 1024;
 
-pub(crate) fn parse_style_ranges(value: Option<&Value>) -> Result<Vec<pdfcraft_engine::RangeStyle>> {
+/// The `ranges` of a text edit. A range made bold or italic without a font keeps the kind of face `block` is set in.
+pub(crate) fn parse_style_ranges(value: Option<&Value>, block: &pdfcraft_engine::TextBlock) -> Result<Vec<pdfcraft_engine::RangeStyle>> {
     let Some(value) = value else { return Ok(Vec::new()) };
     let values =
         value.as_array().filter(|v| v.len() <= MAX_STYLE_RANGES).ok_or_else(|| Args::wrong("ranges", "an array of at most 1024 style objects"))?;
@@ -73,13 +74,19 @@ pub(crate) fn parse_style_ranges(value: Option<&Value>) -> Result<Vec<pdfcraft_e
                     "courier" => Ok(pdfcraft_engine::FontFamily::Courier),
                     _ => Err(Args::wrong("font", "helvetica, times or courier")),
                 })
-                .transpose()?
-                .map(|f| -> Result<_> { Ok((f, a.opt_bool("bold")?.unwrap_or(false), a.opt_bool("italic")?.unwrap_or(false))) })
                 .transpose()?;
+            let (bold, italic, resource) = (a.opt_bool("bold")?, a.opt_bool("italic")?, a.opt_str("font_resource")?);
+            let family = match family {
+                Some(family) => Some((family, bold.unwrap_or(false), italic.unwrap_or(false))),
+                None if resource.is_none() && (bold.is_some() || italic.is_some()) => {
+                    Some((pdfcraft_engine::source_family(&block.base_font), bold.unwrap_or(block.bold), italic.unwrap_or(block.italic)))
+                }
+                None => None,
+            };
             Ok(pdfcraft_engine::RangeStyle {
                 range: start..end,
                 family,
-                resource: a.opt_str("font_resource")?.map(str::to_owned),
+                resource: resource.map(str::to_owned),
                 size: a.opt_num("size")?,
                 color: a.opt_str("color")?.map(comments::parse_color).transpose()?,
                 underline: a.opt_bool("underline")?,
@@ -469,6 +476,10 @@ fn link_target(i: &pdfcraft_render::DocInfo, target: &pdfcraft_render::LinkTarge
             },
             "new_window": new_window,
         }),
+        pdfcraft_render::LinkTarget::Named(name) => json!({ "menu": name }),
+        pdfcraft_render::LinkTarget::ShowHide { fields, hide: true } => json!({ "hide": fields }),
+        pdfcraft_render::LinkTarget::ShowHide { fields, hide: false } => json!({ "show": fields }),
+        pdfcraft_render::LinkTarget::ResetForm { fields, exclude } => json!({ "reset": fields, "all_but_these": exclude }),
         pdfcraft_render::LinkTarget::Other(o) => json!({ "other": o }),
     }
 }

@@ -198,7 +198,7 @@ fn elsewhere_text(e: &pdfcraft_redact::Elsewhere, f: &mut std::fmt::Formatter<'_
 }
 
 /// 0-based pages as 1-based runs: `[0, 1, 2, 5]` is "1-3, 6".
-pub(crate) fn page_runs(pages: &[usize]) -> String {
+pub fn page_runs(pages: &[usize]) -> String {
     let mut runs: Vec<(usize, usize)> = Vec::new();
     for &p in pages {
         match runs.last_mut() {

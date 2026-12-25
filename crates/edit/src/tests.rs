@@ -9380,6 +9380,11 @@ fn hebrew_edits_are_drawn_right_to_left_and_keep_their_right_edge() {
     let content = String::from_utf8_lossy(&page_content_bytes(&doc, 0)).into_owned();
     assert!(content.contains("(EDCBA HDGF)"), "{content}");
     assert_eq!(text::text_lines(&reopen(&doc), 0).unwrap()[0].text, "שלום בדיוק");
+    // A shorter line stays at the right edge too (#8012).
+    let mut doc = hebrew_page("BT /F1 12 Tf 300 700 Td (EDCBA) Tj ET");
+    text::replace_line(&mut doc, 0, 0, "דוב").unwrap();
+    let line = text::text_lines(&reopen(&doc), 0).unwrap().swap_remove(0);
+    assert!((line.rect[2] - before[2]).abs() < 0.5 && line.rect[0] > before[0] + 1.0, "{:?} vs {before:?}", line.rect);
 
     // A paragraph: shorter text stays right-aligned at the old right edge.
     let mut doc = hebrew_page("BT /F1 12 Tf 300 700 Td (EDCBA) Tj ET");
