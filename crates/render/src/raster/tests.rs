@@ -4480,14 +4480,22 @@ fn jbig2_image_draws_in(stream: &[u8], space: &str) -> bool {
 
 /// [`jbig2_image_draws_in`], with entries for the image's dictionary and more objects, from 6 up.
 fn jbig2_image_draws_with(stream: &[u8], space: &str, entries: &str, objects: &[u8]) -> bool {
+    jbig2_image_draws_sized(stream, space, &format!("/Width 16 /Height 2 {entries}"), objects)
+}
+
+/// [`jbig2_image_draws_with`], the image's size among the `entries`.
+fn jbig2_image_draws_sized(stream: &[u8], space: &str, entries: &str, objects: &[u8]) -> bool {
     let content = b"q 20 0 0 20 5 5 cm /Im1 Do Q 1 0 0 rg 0 0 4 4 re f";
     let mut pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >> endobj\n".to_vec();
     pdf.extend_from_slice(format!("4 0 obj << /Length {} >> stream\n", content.len()).as_bytes());
     pdf.extend_from_slice(content);
     pdf.extend_from_slice(b"\nendstream endobj\n");
     pdf.extend_from_slice(
-        format!("5 0 obj << /Type /XObject /Subtype /Image /Width 16 /Height 2 /BitsPerComponent 1 /ColorSpace {space} {entries} /Filter /JBIG2Decode /Length {} >> stream\n", stream.len())
-            .as_bytes(),
+        format!(
+            "5 0 obj << /Type /XObject /Subtype /Image /BitsPerComponent 1 /ColorSpace {space} {entries} /Filter /JBIG2Decode /Length {} >> stream\n",
+            stream.len()
+        )
+        .as_bytes(),
     );
     pdf.extend_from_slice(stream);
     pdf.extend_from_slice(b"\nendstream endobj\n");
@@ -4506,6 +4514,18 @@ fn jbig2_image_draws_with(stream: &[u8], space: &str, entries: &str, objects: &[
         [255, 255, 255, 255] => false,
         other => panic!("neither the image nor the page: {other:?}"),
     }
+}
+
+/// #4071: a scan that says it has more than 2^28 pixels draws, up to 2^29; one whose data alone does stays out.
+#[test]
+fn a_jbig2_scan_as_large_as_it_says_draws() {
+    let large = black_jbig2_page_of(21_600, 14_400);
+    let said = |width: u32, height: u32| {
+        let entries = format!("/Width {width} /Height {height}");
+        jbig2_image_draws_sized(&large, "/DeviceGray", &entries, b"")
+    };
+    assert!(said(21_600, 14_400));
+    assert!(!said(16, 2));
 }
 
 /// A `JBIG2Decode` image whose data starts with a JBIG2 file header (ISO 14492 D.4) draws, in
@@ -9090,7 +9110,7 @@ endstream endobj
 16 0 obj << /Type /XObject /Subtype /Form /BBox [0 0 300 200] /Group << /S /Transparency >> /Resources << /Pattern << /P 15 0 R >> >> /Length 38 >> stream
 /Pattern cs /P scn 100 50 150 120 re f
 endstream endobj
-17 0 obj << /Type /XObject /Subtype /Image /Width 20000 /Height 20000 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 7 >> stream
+17 0 obj << /Type /XObject /Subtype /Image /Width 30000 /Height 30000 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 7 >> stream
 0000FF>
 endstream endobj
 trailer << /Root 1 0 R >>

@@ -3300,6 +3300,66 @@ fn efopen_filters_named_by_the_file_open_and_older_handlers_do_not() {
     assert!(matches!(check_pages(legacy, None, 1), Err(OpenError::NeedsPassword)));
 }
 
+/// A one-page file with a text field, an update that fills the field in and adds a comment as object
+/// 7 generation 2, and the update's end cut off, which leaves the older end the last one there.
+fn cut_off_update() -> Vec<u8> {
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (n, body) in [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (old) /Rect [10 10 90 30] /P 3 0 R >>",
+    ]
+    .iter()
+    .enumerate()
+    {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj {body} endobj\n", n + 1).as_bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for at in offsets {
+        pdf.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(format!("trailer << /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+    pdf.extend_from_slice(
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 7 2 R] >> endobj\n\
+          4 0 obj << /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (new) /Rect [10 10 90 30] /P 3 0 R >> endobj\n\
+          7 2 obj << /Type /Annot /Subtype /Text /Contents (a note) /Rect [100 100 120 120] /P 3 0 R >> endobj\n",
+    );
+    pdf
+}
+
+/// #7790: a damaged file's comments and fields are read by the reader an undamaged one's are, from its
+/// objects as they are found again, each by the generation its header has.
+#[test]
+fn a_damaged_file_is_read_by_the_reader_that_reads_whole_ones() {
+    let mut pdf = cut_off_update();
+    let at = pdf.windows(10).position(|w| w == b"startxref\n").unwrap();
+    pdf.insert(at + 10, b'9');
+    let doc = LazyStructure::new(Arc::new(pdf), None).unwrap();
+    assert!(doc.repaired());
+    let page = PageInfo { width: 200.0, height: 200.0, label: "1".into(), crop: [0.0, 0.0, 200.0, 200.0], rotation: 0 };
+    let mut info = DocInfo { pages: vec![page], ..Default::default() };
+    Inspector::new(&doc).fill(&mut info);
+    assert!(!doc.failed());
+    assert_eq!(info.annotations.iter().filter_map(|a| a.contents.as_deref()).collect::<Vec<_>>(), ["a note"]);
+    assert_eq!(info.fields[0].value.as_deref(), Some("new"));
+}
+
+/// A file cut off inside its cross-reference stream keeps the properties that stream names.
+#[test]
+fn a_file_cut_off_in_its_cross_reference_stream_keeps_its_title() {
+    let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+        2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+        3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\n\
+        4 0 obj << /Title (Kept) >> endobj\n\
+        5 0 obj << /Type /XRef /W [1 4 2] /Size 6 /Root 1 0 R /Info 4 0 R /Length 42 >> stream\n\0\0\0";
+    let info = inspect(Arc::new(pdf.to_vec()), None).unwrap();
+    assert_eq!(info.title.as_deref(), Some("Kept"));
+}
+
 /// A `/Perms` whose byte 8 disagrees with `/EncryptMetadata` (Algorithm 13, ISO 32000-2
 /// §7.6.4.4.12, a "should") is noted in the document model's repair log, but nothing it reads
 /// changes: the lazy structure reader still takes the file, as it takes any file read as it is.
@@ -3328,7 +3388,7 @@ fn a_perms_note_leaves_the_lazy_structure_reader_in_use() {
     for (bytes, notes) in [(saved, 0), (edited, 1)] {
         let model = pdfcraft_cos::Document::open(Arc::new(bytes.clone())).unwrap();
         assert_eq!(model.repair_log().len(), notes, "{:?}", model.repair_log());
-        assert!(LazyStructure::new(Arc::new(bytes), None).is_ok(), "{notes}");
+        assert!(LazyStructure::new(Arc::new(bytes), None).is_ok_and(|doc| !doc.repaired()), "{notes}");
     }
 }
 

@@ -197,7 +197,7 @@ update the numbers.
   subforms bound with `match="none"` (#5483; a field of the same name standing after such a subform, directly in the
   scope, still shares its node); `resolveNode('Table1._Row1')` returning the row manager (#7019).
 - **Read on day 3 and left:** private `/PieceInfo` data slowing the opening of large InDesign files (#5873) and very
-  large scans drawn blank (#4071), both in the shared libraries; no scrolling inside a long multi-line field (#4792);
+  large scans drawn blank (#4071, done on day 28), both in the shared libraries; no scrolling inside a long multi-line field (#4792);
   Arabic field values drawn as `?` (#4713); sections shown by a script not kept for other viewers (#4520); Canadian
   IMM forms' certification judged altered (#2759) and pages laid out on the first page area (#5117), which need the
   forms themselves.
@@ -214,6 +214,23 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 29 (2026-12-25), the rest of #7790 and #4071, each with a test:** a damaged file's structure (bookmarks, comments, fields,
+  links, layers, fonts, attachments, named destinations) is read by the light reader that reads whole ones. The two readers were compared
+  on the pdf.js files up to 3 MB, as they are and damaged in four ways (end cut off, cut at 80%, bytes put in after the header, wrong
+  `startxref`; the comparison is not in the tests): of the 3,229 cases that went to the second reader before, the light one read all,
+  966 the second could not open, and it found at least as much in every one it accepts. The second had shown old field values in a file
+  whose end was cut off. It stays for what the light one says it can't read: an object that is cut off, or pages other than the drawn
+  ones (two of these cases found more there). An object is found by the generation in its own header, and a file cut off
+  inside its cross-reference stream keeps its properties and encryption. A JBIG2 scan draws up to 2^29 pixels when its dictionary gives that size.
+- **Limits of day 29:** files over 3 MB were not compared. The second reader still loads the whole file in the cases it is kept for.
+- **Day 28 (2026-12-25), memory (#7790), each with a test but where said:** pictures count by their bytes, not their pixels, so a
+  311-megapixel scan of one bit draws (#4071; 377 MB at its peak where the old way took 1.6 GB and drew nothing); what a decoder gives is
+  counted again; a JPEG 2000 picture is refused by its header when its decoder would hold more than the allowance; the sections of a
+  file's index share one limit (unit test in the vendored reader, run by hand); the reader for damaged files reads an object once;
+  attachments are read with the light reader first (no test of its own: the existing ones give the same bytes).
+- **Limits of day 28:** the allowance is 3 GB for the whole program, whatever the
+  computer has. The allocations of the JPEG 2000 decoder itself, and of the drawing library, can't report a failure: the allowance is
+  what holds them back. Damaged files and JBIG2 scans over 268 megapixels: see day 29. Nothing runs in a process of its own yet, so a crash still closes the window.
 - **Day 27 (2026-12-25), what days 21 to 26 left, each with a test but for #5216:** #5516 (moving, colour, opacity, width, line endings and fill act on the
   whole group: `crates/annot/src/group.rs`), #8029 (`put_rtl_marks_on_letters` in `crates/render/src/text/order.rs`), #5641 (`LAID_OVER`
   in the same file), the rest of #5216 (Edit text greyed out) and of #7277 (text boxes and callouts drawn in the window), and new: #7045
@@ -383,8 +400,7 @@ update the numbers.
   Type 3 font (`crates/audit/src/cover/glyphs.rs`).
 - **Limits of day 11:** overprint is drawn only in files that say they are PDF/X, and not while a page is still a preview;
   a page takes ten to fifteen times as long to draw with it, and one with more than 24 spot inks is drawn without; its colours
-  come from the usual CMYK conversion, not the file's own output profile. #7790's other stages (one parser for
-  inspection, a limit on opening a file as a whole, the buffers made from a decoded picture) are not done.
+  come from the usual CMYK conversion, not the file's own output profile. #7790's other stages: see day 28.
 - **Round 2, day 10 (2026-12-24), left over from day 9, each with a test:** Hindi, Marathi, Nepali and Georgian drawn as `?`
   or refused; a PDF made from a plain text file, and a comment summary or compare report, refusing or escaping every
   script but Latin, Greek and Cyrillic (`crates/create/src/text_font.rs`: Arabic and Hebrew paragraphs start at the right

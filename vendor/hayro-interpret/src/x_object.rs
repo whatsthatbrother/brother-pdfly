@@ -1071,8 +1071,10 @@ fn decode_context<'a>(
 
     // Brother Pdfly patch: the memory for it comes out of one allowance for all images (#7790).
     let components = color_space.as_ref().map_or(1, |c| c.num_components());
-    let bytes = crate::memory::image_bytes(obj.width, obj.height, components, dict_bpc.unwrap_or(8));
-    let Some(held) = crate::memory::hold(bytes) else {
+    let bytes = crate::memory::image_bytes(obj.width, obj.height, components, dict_bpc.unwrap_or(8))
+        // A JPEG 2000 picture's decoder holds four bytes for each sample beside.
+        .saturating_add(hayro_syntax::jpx_working_bytes(&obj.stream.raw_data(), target_dimension));
+    let Some(mut held) = crate::memory::hold(bytes) else {
         crate::cache::note_stream_limited(true);
         (obj.warning_sink)(InterpreterWarning::ContentTruncated);
         return None;
@@ -1153,6 +1155,15 @@ fn decode_context<'a>(
         Some(plate) => color_space.plate(plate),
         None => color_space,
     };
+
+    // Brother Pdfly patch (#7790): counted again by the size and the colours it decoded to, before
+    // anything is made of it.
+    let given = decoded.image_data.as_ref().map_or(dict_bpc.unwrap_or(8), |i| i.bits_per_component);
+    if !held.grow_to(crate::memory::image_bytes(width, height, color_space.num_components(), given)) {
+        crate::cache::note_stream_limited(true);
+        (obj.warning_sink)(InterpreterWarning::ContentTruncated);
+        return None;
+    }
 
     let fallback_bpc = if obj.is_stencil_mask { 1 } else { 8 };
 
@@ -1239,7 +1250,7 @@ fn decode_raster(
 
     let one_bit = ctx.dict_bpc == Some(1) || ctx.bits_per_component == 1;
 
-    let mut rgb_moved = false;
+    let mut samples_moved = false;
     let image_data = if ctx.bits_per_component == 8
         && ctx.color_space.supports_u8()
         && obj.transfer_function.is_none()
@@ -1265,6 +1276,7 @@ fn decode_raster(
         }
 
         if ctx.color_space.is_device_gray() {
+            samples_moved = true;
             Some(ImageData::Luma(LumaData {
                 data: core::mem::take(&mut ctx.decoded.data).into_owned(),
                 width: ctx.width,
@@ -1276,7 +1288,7 @@ fn decode_raster(
         } else if ctx.color_space.is_device_rgb() {
             // Craft patch: `DeviceRGB` samples are taken as they are, without a second buffer
             // of the image's size (`fix_image_length` made them whole rows).
-            rgb_moved = true;
+            samples_moved = true;
             Some(ImageData::Rgb(RgbData {
                 data: core::mem::take(&mut ctx.decoded.data).into_owned(),
                 width: ctx.width,
@@ -1286,7 +1298,9 @@ fn decode_raster(
                 scale_factors: ctx.scale_factors,
             }))
         } else {
-            let mut output_buf = vec![0; ctx.width as usize * height as usize * 3];
+            let len = ctx.width as usize * height as usize * 3;
+            let mut output_buf = crate::memory::buffer(len)?;
+            output_buf.resize(len, 0);
             ctx.color_space
                 .convert_u8(&ctx.decoded.data, &mut output_buf)?;
 
@@ -1299,50 +1313,27 @@ fn decode_raster(
                 scale_factors: ctx.scale_factors,
             }))
         }
-    } else {
-        let components = get_components(
-            &ctx.decoded.data,
+    } else if ctx.color_space.is_device_gray() && obj.transfer_function.is_none() {
+        // Brother Pdfly patch (#7790): gray stays one byte a pixel; as RGB a large scan took three.
+        let data = decode_mask_bytes(
+            Cow::Borrowed(ctx.decoded.data.as_ref()),
             ctx.width,
-            height,
-            &ctx.color_space,
-            ctx.bits_per_component,
-        )?;
-
-        // PdfCraft patch (28): an image with few possible pixel values converts each of them once.
-        let mut rgb_data = if let Some(rgb) = rgb_via_lookup(
-            &components,
-            ctx.width,
-            height,
-            ctx.scale_factors,
+            &mut height,
             &ctx.color_space,
             ctx.bits_per_component,
             &ctx.decode_arr,
-            obj.interpolate,
+            false,
+        )?;
+        Some(ImageData::Luma(LumaData {
+            data,
+            width: ctx.width,
+            height,
+            interpolate: obj.interpolate,
             one_bit,
-        ) {
-            height = rgb.height;
-            Some(rgb)
-        } else {
-            let mut f32_data = apply_decode_array(
-                &components,
-                &ctx.color_space,
-                ctx.bits_per_component,
-                &ctx.decode_arr,
-            )?;
-
-            fix_image_length(&mut f32_data, ctx.width, &mut height, 0.0, &ctx.color_space)?;
-
-            get_rgb_data(
-                &f32_data,
-                ctx.width,
-                height,
-                ctx.scale_factors,
-                &ctx.color_space,
-                obj.interpolate,
-                // PdfCraft patch (#1700): 1 bit per component, so a minified draw averages it.
-                one_bit,
-            )
-        };
+            scale_factors: ctx.scale_factors,
+        }))
+    } else {
+        let mut rgb_data = rgb_of_samples(&ctx, &mut height, obj.interpolate, one_bit);
 
         if let Some(transfer_function) = &obj.transfer_function
             && let Some(rgb_data) = &mut rgb_data
@@ -1406,7 +1397,7 @@ fn decode_raster(
             obj,
             &mut ctx.decoded,
             Some(&image),
-            rgb_moved,
+            samples_moved,
             &ctx.color_space,
             ctx.bits_per_component,
             ctx.width,
@@ -1501,7 +1492,7 @@ pub(crate) fn decode_inks(
         let mut components = get_components(&ctx.decoded.data, ctx.width, height, &cs, bpc)?;
         fix_image_length(&mut components, ctx.width, &mut height, 0, &cs)?;
         let width = space.len();
-        let mut samples = Vec::with_capacity(components.len() / n * width);
+        let mut samples = crate::memory::buffer(components.len() / n * width)?;
         let mut colors = Vec::new();
         let mut values = Vec::new();
         const CHUNK: usize = 1 << 14;
@@ -1568,28 +1559,30 @@ fn decode_mask_bytes(
 
         decoded_data.into_owned()
     } else {
-        let components = get_components(
-            &decoded_data,
-            width,
-            *height,
-            color_space,
-            bits_per_component,
-        )?;
-
-        let f32_data =
-            apply_decode_array(&components, color_space, bits_per_component, decode_arr)?;
-
-        if invert {
-            f32_data
-                .iter()
-                .map(|alpha| ((1.0 - *alpha) * 255.0 + 0.5) as u8)
-                .collect()
-        } else {
-            f32_data
-                .iter()
-                .map(|alpha| (*alpha * 255.0 + 0.5) as u8)
-                .collect()
+        // Brother Pdfly patch (#7790): a part at a time, straight into the mask.
+        let mut samples = Samples::new(&decoded_data, width, *height, color_space, bits_per_component)?;
+        let mut out = crate::memory::buffer(samples.left)?;
+        let n = color_space.components().max(1);
+        let mut part = Vec::new();
+        let byte = |sample: u16, range: (f32, f32)| {
+            let value = decode_sample(sample, bits_per_component, range);
+            ((if invert { 1.0 - value } else { value }) * 255.0 + 0.5) as u8
+        };
+        // Every value a small sample has, decoded once.
+        let table: Option<Vec<u8>> = match decode_arr {
+            [range] if n == 1 && bits_per_component <= 8 => Some((0..1 << bits_per_component).map(|v| byte(v, *range)).collect()),
+            _ => None,
+        };
+        while samples.next_part(&mut part, n) {
+            if let Some(table) = &table {
+                out.extend(part.iter().map(|v| table.get(usize::from(*v)).copied().unwrap_or(0)));
+                continue;
+            }
+            for pixel in part.chunks(n) {
+                out.extend(pixel.iter().zip(decode_arr).map(|(sample, range)| byte(*sample, *range)));
+            }
         }
+        out
     };
 
     fix_image_length(&mut data, width, height, 0, color_space)?;
@@ -1597,14 +1590,14 @@ fn decode_mask_bytes(
     Some(data)
 }
 
-/// Craft patch: `rgb_moved` says that `image_data` holds the image's own 8-bit `DeviceRGB`
-/// samples, moved out of `decoded` (see `decode_raster`).
+/// Craft patch: `samples_moved` says that `image_data` holds the image's own 8-bit `DeviceRGB` or
+/// `DeviceGray` samples, moved out of `decoded` (see `decode_raster`).
 #[allow(clippy::too_many_arguments)]
 fn resolve_alpha(
     obj: &ImageXObject<'_>,
     decoded: &mut FilterResult<'_>,
     image_data: Option<&ImageData>,
-    rgb_moved: bool,
+    samples_moved: bool,
     color_space: &ColorSpace,
     bits_per_component: u8,
     width: u32,
@@ -1645,23 +1638,23 @@ fn resolve_alpha(
 
         // TODO: Make this less ugly.
         let raw_data = match image_data {
-            Some(ImageData::Luma(d)) => &d.data,
-            Some(ImageData::Rgb(d)) if rgb_moved => &d.data,
+            Some(ImageData::Luma(d)) if samples_moved => &d.data,
+            Some(ImageData::Rgb(d)) if samples_moved => &d.data,
             _ => decoded.data.as_ref(),
         };
 
-        let components = get_components(raw_data, width, *height, color_space, bits_per_component)?;
-
-        for pixel in components.chunks_exact(color_space.num_components() as usize) {
-            let mut mask_val = 0;
-
-            for (component, min_max) in pixel.iter().zip(color_key_mask.chunks_exact(2)) {
-                if *component > min_max[1] || *component < min_max[0] {
-                    mask_val = 255;
-                }
+        let n = color_space.components().max(1);
+        let mut samples = Samples::new(raw_data, width, *height, color_space, bits_per_component)?;
+        mask_data.try_reserve_exact(samples.left / n).ok()?;
+        let mut part = Vec::new();
+        while samples.next_part(&mut part, n) {
+            for pixel in part.chunks_exact(n) {
+                let outside = pixel
+                    .iter()
+                    .zip(color_key_mask.chunks_exact(2))
+                    .any(|(component, min_max)| *component > min_max[1] || *component < min_max[0]);
+                mask_data.push(if outside { 255 } else { 0 });
             }
-
-            mask_data.push(mask_val);
         }
 
         fix_image_length(&mut mask_data, width, height, 0, &ColorSpace::device_gray())?;
@@ -1730,33 +1723,6 @@ fn unpremultiply(image: &mut ImageData, alpha: &[u8], matte_rgb: &[u8]) {
             }
         }
     }
-}
-
-fn get_rgb_data(
-    decoded: &[f32],
-    width: u32,
-    height: u32,
-    scale_factors: (f32, f32),
-    cs: &ColorSpace,
-    interpolate: bool,
-    one_bit: bool,
-) -> Option<RgbData> {
-    // To prevent a panic when calling the `chunks` method.
-    if cs.num_components() == 0 {
-        return None;
-    }
-
-    let mut output = vec![0; width as usize * height as usize * 3];
-    cs.convert_f32(decoded, &mut output, false);
-
-    Some(RgbData {
-        data: output,
-        width,
-        height,
-        interpolate,
-        one_bit,
-        scale_factors,
-    })
 }
 
 impl CacheKey for ImageXObject<'_> {
@@ -1849,25 +1815,133 @@ fn get_components(
     Some(result)
 }
 
-fn apply_decode_array(
-    components: &[u16],
-    color_space: &ColorSpace,
-    bits_per_component: u8,
-    decode: &[(f32, f32)],
-) -> Option<Vec<f32>> {
-    let mut decoded_arr = vec![];
+/// Brother Pdfly patch (#7790): the samples of an image, read a part at a time: read whole they took two
+/// bytes each, and four more once decoded.
+struct Samples<'a> {
+    data: &'a [u8],
+    bits: u8,
+    /// The samples of a row, whose bits start on a byte of their own.
+    row: usize,
+    /// The samples read so far.
+    read: usize,
+    /// The samples still to read: those the data has, or, below 8 bits and between 8 and 16, those of the
+    /// whole image, the missing ones zero.
+    left: usize,
+}
 
-    for pixel in components.chunks(color_space.num_components() as usize) {
-        for (component, range) in pixel.iter().zip(decode) {
-            decoded_arr.push(decode_sample(*component, bits_per_component, *range));
-        }
+/// The samples of one part.
+const PART: usize = 1 << 16;
+
+impl<'a> Samples<'a> {
+    fn new(data: &'a [u8], width: u32, height: u32, cs: &ColorSpace, bits: u8) -> Option<Self> {
+        let row = (width as usize).checked_mul(cs.components())?;
+        let left = match bits {
+            8 => data.len(),
+            // A trailing odd byte is the high byte of a last sample whose low byte is missing.
+            16 => data.len().div_ceil(2),
+            1..=15 => row.checked_mul(height as usize)?,
+            _ => {
+                warn!("unsupported bits per component: {bits}");
+                return None;
+            }
+        };
+        Some(Self { data, bits, row, read: 0, left })
     }
 
-    Some(decoded_arr)
+    /// The next samples, whole pixels of `n`, into `part`. `false` after the last.
+    fn next_part(&mut self, part: &mut Vec<u16>, n: usize) -> bool {
+        part.clear();
+        let count = self.left.min((PART / n).max(1) * n);
+        let end = self.read + count;
+        match self.bits {
+            8 => part.extend(self.data[self.read..end].iter().map(|v| u16::from(*v))),
+            16 => part.extend((self.read..end).map(|i| {
+                u16::from_be_bytes([self.data[2 * i], self.data.get(2 * i + 1).copied().unwrap_or(0)])
+            })),
+            bits => {
+                let row_bits = (self.row * usize::from(bits)).next_multiple_of(8);
+                let mut at = self.read;
+                while at < end {
+                    let (y, x) = (at / self.row, at % self.row);
+                    let stop = end.min((y + 1) * self.row);
+                    let mut reader = BitReader::new_with(self.data, y * row_bits + x * usize::from(bits));
+                    // See `stream_ccit_not_enough_data`: some images don't have enough data.
+                    part.extend((at..stop).map(|_| reader.read(bits).unwrap_or(0) as u16));
+                    at = stop;
+                }
+            }
+        }
+        (self.read, self.left) = (end, self.left - count);
+        count > 0
+    }
+}
+
+/// Brother Pdfly patch (#7790): the RGB of an image that isn't 8 bits of plain colours, made a part at a time.
+/// `height` becomes that of the rows the data has begun; the rest of the last one is black in the sense of
+/// samples decoded to 0.
+fn rgb_of_samples(ctx: &DecodeContext<'_>, height: &mut u32, interpolate: bool, one_bit: bool) -> Option<RgbData> {
+    let (cs, bits) = (&ctx.color_space, ctx.bits_per_component);
+    let n = cs.components();
+    let row = (ctx.width as usize).checked_mul(n).filter(|row| *row > 0)?;
+    let mut samples = Samples::new(&ctx.decoded.data, ctx.width, *height, cs, bits)?;
+    samples.left = samples.left.min(row.checked_mul(*height as usize)?);
+    // A `/Decode` with too few ranges says nothing about the other samples: they take the usual ones.
+    let mut decode = ctx.decode_arr.clone();
+    if decode.len() < n {
+        decode.extend(cs.default_decode_arr(f32::from(bits)).into_iter().skip(decode.len()));
+    }
+    let decode = decode.get(..n)?;
+    *height = u32::try_from(samples.left.div_ceil(row)).ok().filter(|h| *h > 0)?;
+    let pixels = (ctx.width as usize).checked_mul(*height as usize)?;
+    let len = pixels.checked_mul(3)?;
+    let mut data = crate::memory::buffer(len)?;
+    let table = lookup_table(cs, bits, decode, pixels);
+
+    let (mut part, mut decoded, mut rgb) = (Vec::new(), Vec::new(), Vec::new());
+    while samples.next_part(&mut part, n) {
+        let whole = part.len() - part.len() % n;
+        if let Some(table) = &table {
+            let bits = usize::from(bits);
+            let mask = (1usize << bits) - 1;
+            for pixel in part[..whole].chunks_exact(n) {
+                let code = pixel.iter().fold(0usize, |code, s| (code << bits) | (usize::from(*s) & mask));
+                data.extend_from_slice(table.get(code * 3..code * 3 + 3)?);
+            }
+            if whole == part.len() {
+                continue;
+            }
+            part.drain(..whole);
+        }
+        decoded.clear();
+        for pixel in part.chunks(n) {
+            decoded.extend(pixel.iter().zip(decode).map(|(sample, range)| decode_sample(*sample, bits, *range)));
+        }
+        // The pixel the data ends in.
+        decoded.resize(decoded.len().next_multiple_of(n), 0.0);
+        rgb.clear();
+        rgb.resize(decoded.len() / n * 3, 0);
+        cs.convert_f32(&decoded, &mut rgb, false);
+        data.extend_from_slice(&rgb);
+    }
+    if data.len() < len {
+        let mut fill = vec![0; 3];
+        cs.convert_f32(&vec![0.0; n], &mut fill, false);
+        data.extend(fill.into_iter().cycle().take(len - data.len()));
+    }
+
+    Some(RgbData {
+        data,
+        width: ctx.width,
+        height: *height,
+        interpolate,
+        // PdfCraft patch (#1700): 1 bit per component, so a minified draw averages it as line art.
+        one_bit,
+        scale_factors: ctx.scale_factors,
+    })
 }
 
 /// One sample mapped through its `/Decode` range (ISO 32000-2 §8.9.5.2). PdfCraft patch (28):
-/// shared by [`apply_decode_array`] and [`rgb_via_lookup`], so both decode alike.
+/// shared by every reader of samples, so all decode alike.
 fn decode_sample(sample: u16, bits_per_component: u8, (d_min, d_max): (f32, f32)) -> f32 {
     interpolate(
         sample as f32,
@@ -1879,107 +1953,46 @@ fn decode_sample(sample: u16, bits_per_component: u8, (d_min, d_max): (f32, f32)
 }
 
 /// PdfCraft patch (28): the most bits a pixel's samples may hold together for
-/// [`rgb_via_lookup`] (a table of 65,536 colours).
+/// [`lookup_table`] (a table of 65,536 colours).
 const MAX_LOOKUP_BITS: usize = 16;
 
-/// PdfCraft patch (28): the RGB of an image whose pixels hold at most [`MAX_LOOKUP_BITS`] bits
-/// of samples, converted once per possible pixel value rather than once per pixel, at the
-/// height `fix_image_length` gives. `None` when the table would not pay off (the image has no
-/// more pixels than it has entries) or does not apply; the caller then converts every pixel.
+/// PdfCraft patch (28): the RGB of every possible pixel value, for an image whose pixels hold at most
+/// [`MAX_LOOKUP_BITS`] bits of samples: each is then converted once rather than once per pixel. `None` when
+/// the table would not pay off (the image has no more `pixels` than it has entries) or does not apply.
 ///
-/// The colour of a pixel depends only on its own samples, so the result is the per-pixel one,
-/// except where a tint transform gives the wrong number of components. The per-pixel batch then
-/// shifts the colours after that pixel. The table converts each entry on its own
-/// ([`convert_each`]), so a wrong-sized entry changes only itself, and a value the image never
-/// uses cannot change the colour of one it does.
+/// The table converts each entry on its own ([`convert_each`]), so a tint transform giving the wrong number
+/// of components for one changes only itself, and a value the image never uses cannot change the colour of
+/// one it does.
 /// A Separation or DeviceN tint transform is a PDF function, often a PostScript calculator
 /// program: run once per pixel, an 8-bit spot-colour background of 3304 × 4105 took four
 /// seconds and 430 MB to draw; looked up from 256 entries it takes milliseconds.
-#[allow(clippy::too_many_arguments)]
-fn rgb_via_lookup(
-    components: &[u16],
-    width: u32,
-    height: u32,
-    scale_factors: (f32, f32),
-    cs: &ColorSpace,
-    bits_per_component: u8,
-    decode: &[(f32, f32)],
-    interpolate: bool,
-    one_bit: bool,
-) -> Option<RgbData> {
-    let n = cs.num_components() as usize;
+fn lookup_table(cs: &ColorSpace, bits_per_component: u8, decode: &[(f32, f32)], pixels: usize) -> Option<Vec<u8>> {
+    let n = decode.len();
     let bpc = usize::from(bits_per_component);
     let bits = bpc.checked_mul(n)?;
-    // `apply_decode_array` decodes only the samples `/Decode` has a range for: leave a short
-    // array to it, and every sample size it doesn't read.
-    if n == 0 || bits == 0 || bits > MAX_LOOKUP_BITS || bpc > 16 || decode.len() < n {
+    if n == 0 || bits == 0 || bits > MAX_LOOKUP_BITS || pixels <= 1usize << bits {
         return None;
     }
-    // The length rules of `fix_image_length`: extra samples are dropped; missing ones shorten
-    // the image to the rows begun, the last row padded with decoded zeros.
-    let row_len = usize::try_from(width).ok()?.checked_mul(n)?;
-    let wanted = row_len.checked_mul(usize::try_from(height).ok()?)?;
-    let (height, used) = if wanted <= components.len() {
-        (height, wanted)
-    } else {
-        (u32::try_from(components.len().div_ceil(row_len)).ok()?, components.len())
-    };
-    let pixels = usize::try_from(width).ok()?.checked_mul(usize::try_from(height).ok()?)?;
-    let total = pixels.checked_mul(n)?;
     let entries = 1usize << bits;
-    if pixels <= entries {
-        return None;
-    }
-
-    // Every possible pixel value, its samples in order, decoded as `apply_decode_array` would.
+    // Every possible pixel value, its samples in order.
     let mask = (1usize << bpc) - 1;
     let mut table_input = Vec::with_capacity(entries * n);
     for code in 0..entries {
-        for (k, range) in decode.iter().take(n).enumerate() {
+        for (k, range) in decode.iter().enumerate() {
             let sample = ((code >> (bpc * (n - 1 - k))) & mask) as u16;
             table_input.push(decode_sample(sample, bits_per_component, *range));
         }
     }
     let mut table = vec![0; entries * 3];
     convert_each(cs, &table_input, n, &mut table);
-
-    let mut data = vec![0; pixels.checked_mul(3)?];
-    let whole = used / n;
-    let samples = components.get(..whole * n)?;
-    for (pixel, rgb) in samples.chunks_exact(n).zip(data.chunks_exact_mut(3)) {
-        let code = pixel.iter().fold(0usize, |code, s| (code << bpc) | (usize::from(*s) & mask));
-        if let Some(colour) = table.get(code * 3..code * 3 + 3) {
-            rgb.copy_from_slice(colour);
-        }
-    }
-    // The pixels past the samples present (at most a row): converted as before, padding and all.
-    if whole < pixels {
-        let tail: Vec<f32> = (whole * n..total)
-            .map(|i| match (components.get(i), decode.get(i % n)) {
-                (Some(s), Some(range)) if i < used => decode_sample(*s, bits_per_component, *range),
-                _ => 0.0,
-            })
-            .collect();
-        let _ = cs.convert_f32(&tail, data.get_mut(whole * 3..)?, false);
-    }
-
-    Some(RgbData {
-        data,
-        width,
-        height,
-        interpolate,
-        // PdfCraft patch (#1700): the lookup yields RGB, but a 1-bit source stays 1 bit, so a
-        // minified draw averages it as line art rather than picking samples.
-        one_bit,
-        scale_factors,
-    })
+    Some(table)
 }
 
 /// PdfCraft patch (28): `input`, `n` decoded samples a pixel, converted into `output` (RGB) one
 /// pixel at a time. A Separation or DeviceN tint transform may give more or fewer components
 /// than its alternate space takes (a Type 4 program's count is only warned about): converted as
 /// one batch, such a result shifts every pixel after it; converted alone, it affects only its
-/// own. A failed conversion leaves black, as in `get_rgb_data`.
+/// own. A failed conversion leaves black, as in `rgb_of_samples`.
 fn convert_each(cs: &ColorSpace, input: &[f32], n: usize, output: &mut [u8]) {
     if n == 0 {
         return;
@@ -1990,9 +2003,9 @@ fn convert_each(cs: &ColorSpace, input: &[f32], n: usize, output: &mut [u8]) {
 }
 
 /// PdfCraft patch: whether an image or mask of `width` × `height` may be decoded (at most
-/// 2^28 pixels, the renderer's `MAX_IMAGE_PIXELS`).
+/// 2^29 pixels, the renderer's `MAX_IMAGE_PIXELS`). Its bytes are what `memory` counts.
 pub fn image_size_ok(width: u32, height: u32) -> bool {
-    image_size_within(width, height, 1 << 28)
+    image_size_within(width, height, 1 << 29)
 }
 
 /// Whether an image or mask of `width` × `height` has at most `max_pixels` pixels and is not

@@ -23,8 +23,8 @@ use vello_cpu::{
     Image, ImageSource, Mask, PaintType, Pixmap, RenderContext, RenderSettings, peniko,
 };
 
-/// PdfCraft patch: largest image drawn, in pixels (2^28 ≈ 268 MP, well above real page images).
-const MAX_IMAGE_PIXELS: u64 = 1 << 28;
+/// PdfCraft patch: largest image drawn, in pixels (2^29 ≈ 537 MP; #4071 has a page of 311). The memory of one is counted where it is decoded.
+const MAX_IMAGE_PIXELS: u64 = 1 << 29;
 
 /// PdfCraft patch: source axes allowed into CatmullRom planning. Unlike the final pixmap,
 /// sources need not fit u16: a 65536-pixel strip can safely shrink to a 16-pixel image.

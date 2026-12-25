@@ -199,6 +199,35 @@ fn image_area_offset(data: &[u8]) -> Option<(u32, u32)> {
     let read = |at: usize| Some(u32::from_be_bytes(codestream.get(at..at + 4)?.try_into().ok()?));
     Some((read(16)?, read(20)?))
 }
+
+/// Brother Pdfly patch (#7790): the bytes decoding JPEG 2000 `data` takes beside its output, from its SIZ marker
+/// segment (ISO 15444-1 A.5.1): four for each sample of its largest tile, as many again for the component being
+/// transformed, and four for each sample of the image as it is drawn (at most `target` twice over on a side,
+/// where the decoder may leave out a resolution). 0 for other data.
+pub fn jpx_working_bytes(data: &[u8], target: Option<(u32, u32)>) -> u64 {
+    const SOC_SIZ: [u8; 4] = [0xff, 0x4f, 0xff, 0x51];
+    let codestream = if data.starts_with(&SOC_SIZ) {
+        Some(data)
+    } else if data.get(4..8) == Some(b"jP  ") {
+        boxes(data).find(|&(kind, _, _)| kind == *b"jp2c").and_then(|(_, start, end)| data.get(start..end)).filter(|c| c.starts_with(&SOC_SIZ))
+    } else {
+        None
+    };
+    let read = |at: usize| Some(u64::from(u32::from_be_bytes(codestream?.get(at..at + 4)?.try_into().ok()?)));
+    let bytes = || {
+        let components = u64::from(u16::from_be_bytes(codestream?.get(40..42)?.try_into().ok()?));
+        let (width, height) = (read(8)?.saturating_sub(read(16)?), read(12)?.saturating_sub(read(20)?));
+        let tile = read(24)?.min(width).saturating_mul(read(28)?.min(height));
+        let drawn = match target {
+            Some((w, h)) => width.min(2 * u64::from(w)).saturating_mul(height.min(2 * u64::from(h))),
+            None => width.saturating_mul(height),
+        };
+        let samples = tile.saturating_mul(components + 1).saturating_add(drawn.saturating_mul(components));
+        Some(samples.saturating_mul(4))
+    };
+    bytes().unwrap_or(0)
+}
+
 /// The enumerated colour spaces (`EnumCS`, ISO 15444-1 I.5.3.3 and 15444-2 M.11.7.2) the decoder
 /// handles: CMYK, CIELab, sRGB, greyscale, sYCC, e-sRGB and ROMM-RGB.
 const DECODED_ENUMERATED: [u32; 7] = [12, 14, 16, 17, 18, 20, 21];

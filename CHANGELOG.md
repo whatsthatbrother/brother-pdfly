@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Very large scans** in black and white, such as plans of 300 megapixels, are drawn. They stayed blank.
+- **Memory:** pictures take less of it while a page is drawn, a gray or black-and-white scan about a quarter. A file made to use up all the
+  memory, by a huge JPEG 2000 picture, a long chain of indexes or one object listed thousands of times, is held to a limit, and the page says
+  what was left out.
+- **Attachments** are opened without reading the whole file.
+- **Damaged files** show the bookmarks, comments and form values of their latest version, open with less memory, and keep their title when
+  their end is missing. Some showed older values, or none.
+
 ## Brother Pdfly 0.24.1 (2026-12-25)
 
 ### Fixed

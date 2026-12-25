@@ -213,6 +213,96 @@ fn an_image_larger_than_the_memory_allowance_is_left_out() {
     assert_eq!(ink(&drawn.rgba).1, 50, "the square beside it is drawn");
 }
 
+/// #7790, #4071: pictures count by their bytes, not their pixels. A plan of 311 million pixels of one bit is
+/// 39 MB, and draws.
+#[test]
+fn a_very_large_scan_of_one_bit_is_drawn() {
+    let (width, height) = (21_600, 14_400);
+    // Black on the left half.
+    let row = [vec![0u8; width / 16], vec![0xFF; width / 16]].concat();
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    for _ in 0..height {
+        std::io::Write::write_all(&mut packed, &row).unwrap();
+    }
+    let image =
+        format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /FlateDecode");
+    let mut objects = page("q 300 0 0 100 0 0 cm /Im Do Q", "<< >>", vec![stream(&image, &packed.finish().unwrap())]);
+    objects[2] = b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /Im 6 0 R >> >> >>".to_vec();
+    assert_eq!(ink(&drawn(pdf(&objects, false))), (150, 150));
+}
+
+/// #7790: a JPEG 2000 picture whose decoder would hold more than the allowance is refused by its header, before
+/// any of it is decoded.
+#[test]
+fn a_jpeg_2000_picture_too_large_to_work_on_is_left_out() {
+    let mut codestream = vec![0xff, 0x4f, 0xff, 0x51, 0, 50, 0, 0];
+    for value in [15_000_u32, 15_000, 0, 0, 15_000, 15_000, 0, 0] {
+        codestream.extend_from_slice(&value.to_be_bytes());
+    }
+    codestream.extend_from_slice(&[0, 4]);
+    codestream.extend_from_slice(&[7, 1, 1].repeat(4));
+    codestream.extend_from_slice(&[0xff, 0x52, 0, 12, 0, 0, 0, 1, 0, 0, 4, 4, 0, 1, 0xff, 0x5c, 0, 4, 0x40, 0x40]);
+    codestream.extend_from_slice(&[0xff, 0x90, 0, 10, 0, 0, 0, 0, 0, 18, 0, 1, 0xff, 0x93, 0, 0, 0, 0, 0xff, 0xd9]);
+    let image = "/Type /XObject /Subtype /Image /Width 15000 /Height 15000 /ColorSpace /DeviceCMYK /Filter /JPXDecode";
+    let mut objects = page("0 0 50 50 re f q 100 0 0 100 100 0 cm /Im Do Q", "<< >>", vec![stream(image, &codestream)]);
+    objects[2] = b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /Im 6 0 R >> >> >>".to_vec();
+    let mut renderer = PageRenderer::new(Arc::new(pdf(&objects, false)), RenderConfig::default());
+    let start = Instant::now();
+    let drawn = renderer.render(RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+    assert!(drawn.warnings.contains(&pdfcraft_render::RenderWarning::ContentTruncated), "{:?}", drawn.warnings);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(ink(&drawn.rgba).1, 50, "the square beside it is drawn");
+}
+
+/// #7790: the reader for damaged files reads an object once, however many numbers the table gives it.
+#[test]
+fn an_object_listed_under_many_numbers_is_read_once() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ARRAYS: AtomicUsize = AtomicUsize::new(0);
+    let mut bytes = pdf(&page("0 0 50 50 re f", "<< >>", vec![format!("[{}]", "7 ".repeat(1000)).into_bytes()]), false);
+    let at = bytes.windows(7).position(|w| w == b"6 0 obj").unwrap();
+    // Numbers 7 to 206 all lead to object 6.
+    let text = String::from_utf8(bytes).unwrap();
+    let listed = format!("{at:010} 00000 n \n").repeat(200);
+    bytes = text.replace("xref\n0 7\n", "xref\n0 207\n").replace("trailer << /Size 7", &format!("{listed}trailer << /Size 207")).into_bytes();
+    let count = |_: (u32, u16), object: &mut lopdf::Object| {
+        ARRAYS.fetch_add(usize::from(object.as_array().is_ok_and(|a| a.len() == 1000)), Ordering::Relaxed);
+        Some(((0, 0), object.clone()))
+    };
+    let doc = lopdf::Document::load_mem_with_options(&bytes, lopdf::LoadOptions::with_filter(count)).unwrap();
+    assert_eq!(ARRAYS.load(Ordering::Relaxed), 1);
+    assert!(doc.objects.contains_key(&(6, 0)));
+}
+
+/// #7790: a picture's samples are converted a part at a time, and come out as whole: rows of 4 and 12 bits, of two
+/// inks, longer than a part, and data that ends inside a row.
+#[test]
+fn samples_are_the_same_wherever_a_part_ends() {
+    let shades = |bits: usize, space: &str, inks: usize, cut: usize| {
+        let (width, height) = (30_001usize, 5);
+        let mut data = Vec::new();
+        for _ in 0..height {
+            let row: Vec<bool> = (0..width * inks).flat_map(|i| (0..bits).map(move |_| i / inks >= width / 2)).collect();
+            data.extend(row.chunks(8).map(|bits| bits.iter().enumerate().fold(0u8, |byte, (i, on)| byte | u8::from(*on) << (7 - i))));
+        }
+        data.truncate(data.len() - cut);
+        let image = format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent {bits} /ColorSpace {space}");
+        let mut objects = page("q 300 0 0 100 0 0 cm /Im Do Q", "<< >>", vec![stream(&image, &data)]);
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /Im 6 0 R >> >> >>".to_vec();
+        objects.push(stream("/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", b"{ pop }"));
+        let rgba = drawn(pdf(&objects, false));
+        (0..100).map(|y| (rgba[(y * 300 + 20) * 4], rgba[(y * 300 + 280) * 4])).collect::<Vec<_>>()
+    };
+    let two = "[/DeviceN [/A /B] /DeviceGray 7 0 R]";
+    for (bits, space, inks) in [(4, "/DeviceGray", 1), (12, "/DeviceGray", 1), (4, "/DeviceRGB", 3), (12, two, 2), (8, two, 2), (16, "/DeviceRGB", 3)]
+    {
+        assert_eq!(shades(bits, space, inks, 0), vec![(0, 255); 100], "{bits} bits of {space}");
+        // The last row is cut short: its left half is there.
+        let cut = shades(bits, space, inks, 100);
+        assert!(cut.iter().all(|(left, _)| *left == 0) && cut[..70].iter().all(|(_, right)| *right == 255), "{bits} bits of {space}: {cut:?}");
+    }
+}
+
 /// Chinese and Korean fonts the file leaves out are drawn with the bundled faces where no installed face may
 /// stand in, as in an export: the text left the page blank (#5329, #5113).
 #[test]
