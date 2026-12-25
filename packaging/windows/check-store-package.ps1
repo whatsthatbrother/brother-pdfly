@@ -71,6 +71,7 @@ if ($app) {
   $names = foreach ($e in $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) { try { $e.Current.Name } catch { } }
   Check 'it offers no update of its own' (-not ($names -match '^Update and Restart$'))
 }
+Check 'it is still open' ($null -ne (App))
 # As Explorer opens a PDF with it: Windows starts the package for that file, with the path as the manifest says.
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -91,6 +92,12 @@ public static class Opens {
 }
 '@
 $how = [Opens]::File("$($got.PackageFamilyName)!Pdfly", $pdf, 'open')
+if ($how -ne 'started') {
+  # A computer with User Account Control off, as this one may be, starts no package for a file. The same program
+  # with the same path then, started inside the package.
+  Note "the file by Windows' own way: $how (User Account Control: $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA))"
+  Invoke-CommandInDesktopPackage -PackageFamilyName $got.PackageFamilyName -AppId 'Pdfly' -Command (Join-Path $got.InstallLocation 'brother-pdfly.exe') -Args "`"$pdf`""
+}
 $title = Wait-For 60 { $a = App; if ($a -and $a.MainWindowTitle -like '*store check*') { $a.MainWindowTitle } }
 Start-Sleep 3; Shot 'store-2-document'
 $windows = @(Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)
@@ -101,6 +108,10 @@ $ids = (Get-Item 'HKCU:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction Sile
 Check "Windows offers it for PDF files ($($ids -join ', '))" ([bool]($ids -match '^AppX'))
 
 # ---- closing: settings stay in the package, and go with it
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+  Where-Object Message -like '*pdfly*' | Select-Object -First 4 | ForEach-Object { Note "event: $(($_.Message -split "`n" | Select-Object -First 8) -join ' ')" }
+Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($got.PackageFamilyName)") -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "KEPT $($_.FullName) $($_.Length)" }
+Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($got.PackageFamilyName)") -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 25 | ForEach-Object { Write-Output "LOG $_" } }
 foreach ($shot in 'store-1-home', 'store-2-document') {
   if (-not (Test-Path (Join-Path $Out "$shot.png"))) { continue }
   $full = [System.Drawing.Image]::FromFile((Join-Path $Out "$shot.png")); $small = [System.Drawing.Bitmap]::new($full, 1000, [int](1000 * $full.Height / $full.Width))
