@@ -31,7 +31,7 @@ $reader = [System.IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open()
 $identity = $manifest.Package.Identity
 $cert = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
   -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
-$cer = Join-Path $env:TEMP 'pdfly-check.cer'; Export-Certificate $cert -FilePath $cer | Out-Null
+$cer = Join-Path $env:TEMP 'pdfly-check.cer'; Export-Certificate -Cert $cert -FilePath $cer | Out-Null
 Import-Certificate $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $signed = Join-Path $env:TEMP 'pdfly-check.msix'; Copy-Item $Package $signed -Force
 $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
