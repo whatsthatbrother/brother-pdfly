@@ -6,10 +6,16 @@ use craft_pdf::syntax::{DecryptionError, LoadPdfError, Pdf};
 
 use crate::OpenError;
 
+/// The most pixels a picture may have, the renderer's own bound.
+const MAX_IMAGE_PIXELS: u64 = 1 << 29;
+
 fn open_options() -> craft_pdf::OpenOptions {
     // The existing viewer accepts an already-loaded input without a fixed byte cap.
     // File/link entry points keep their own policies; stream decoding remains bounded.
-    craft_pdf::OpenOptions { max_input_bytes: usize::MAX, ..Default::default() }
+    // A scan of one bit a pixel may have more pixels than the reader's own bound (#4071): what a picture takes in
+    // memory is counted where it is decoded.
+    let decode_limits = craft_pdf::syntax::DecodeLimits::default().with_max_image_pixels(MAX_IMAGE_PIXELS);
+    craft_pdf::OpenOptions { max_input_bytes: usize::MAX, decode_limits }
 }
 
 pub(crate) fn open(bytes: Arc<Vec<u8>>, password: Option<&str>) -> Result<Pdf, OpenError> {

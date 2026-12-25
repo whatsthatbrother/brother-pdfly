@@ -1104,6 +1104,23 @@ impl Reader<'_> {
             .collect();
         let normal_offsets = &self.normal_offsets;
 
+        // Brother Pdfly patch (#7790): an object is parsed once however many entries point at it: its number is
+        // the one written at its header, and a table listing a large object under thousands of numbers held
+        // them all at once. The last entry stays, as the last one parsed won.
+        let entries = {
+            let mut seen = HashSet::new();
+            let mut entries: Vec<_> = self
+                .document
+                .reference_table
+                .entries
+                .iter()
+                .rev()
+                .filter(|(_, entry)| matches!(entry, XrefEntry::Normal { offset, .. } if seen.insert(*offset)))
+                .collect();
+            entries.reverse();
+            entries
+        };
+
         let entries_filter_map = |(_, entry): (&_, &_)| -> Result<Option<(ObjectId, Object)>> {
             if let XrefEntry::Normal { offset, .. } = *entry {
                 // read_object now handles decryption internally
@@ -1156,20 +1173,14 @@ impl Reader<'_> {
         };
 
         #[cfg(feature = "rayon")]
-        let objects = self
-            .document
-            .reference_table
-            .entries
-            .par_iter()
+        let objects = entries
+            .into_par_iter()
             .map(entries_filter_map)
             .filter_map(Result::transpose)
             .collect::<Result<BTreeMap<_, _>>>();
         #[cfg(not(feature = "rayon"))]
-        let objects = self
-            .document
-            .reference_table
-            .entries
-            .iter()
+        let objects = entries
+            .into_iter()
             .map(entries_filter_map)
             .filter_map(Result::transpose)
             .collect::<Result<BTreeMap<_, _>>>();

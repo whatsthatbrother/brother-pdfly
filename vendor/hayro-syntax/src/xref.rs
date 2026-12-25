@@ -1184,8 +1184,7 @@ fn populate_xref_impl<'a>(data: &'a [u8], pos: usize, xref_map: &mut XrefMap, li
 }
 
 fn populate_xref_controlled<'a>(data: &'a [u8], pos: usize, xref_map: &mut XrefMap, limits: DecodeLimits, control: Option<crate::cancel::Control>) -> Option<&'a [u8]> {
-    let mut visited = BTreeSet::new();
-    populate_xref_impl_inner(data, pos, xref_map, &mut visited, limits, control)
+    populate_xref_impl_inner(data, pos, xref_map, &mut XrefChain::default(), limits, control)
 }
 
 /// The offset of the previous xref section (`Prev`).
@@ -1219,22 +1218,51 @@ fn prev_offset(data: &[u8], trailer: &Dict<'_>, own: &XrefMap) -> Option<usize> 
 /// Maximum number of allowed xref `Prev` pointers before we abort.
 const MAX_XREF_CHAIN_DEPTH: usize = 256;
 
+/// Brother Pdfly patch (#7790): the most bytes the xref streams of one chain may decode to together.
+const MAX_XREF_CHAIN_BYTES: usize = 1 << 30;
+
+/// Brother Pdfly patch (#7790): the sections followed from the last one, and what they may still take together:
+/// each waits, its entries read, for the older ones. [`MAX_XREF_ENTRIES`] counts them all.
+struct XrefChain {
+    visited: BTreeSet<usize>,
+    entries_left: usize,
+    bytes_left: usize,
+}
+
+impl Default for XrefChain {
+    fn default() -> Self {
+        Self { visited: BTreeSet::new(), entries_left: MAX_XREF_ENTRIES, bytes_left: MAX_XREF_CHAIN_BYTES }
+    }
+}
+
+impl XrefChain {
+    /// Counts a section's entries. `None` when the chain holds too many.
+    fn hold(&mut self, entries: usize) -> Option<()> {
+        let Some(left) = self.entries_left.checked_sub(entries) else {
+            warn!("the xref sections hold more than {MAX_XREF_ENTRIES} entries together");
+            return None;
+        };
+        self.entries_left = left;
+        Some(())
+    }
+}
+
 fn populate_xref_impl_inner<'a>(
     data: &'a [u8],
     pos: usize,
     xref_map: &mut XrefMap,
-    visited: &mut BTreeSet<usize>,
+    chain: &mut XrefChain,
     limits: DecodeLimits,
     control: Option<crate::cancel::Control>,
 ) -> Option<&'a [u8]> {
     crate::cancel::check(control.as_ref())?;
-    if !visited.insert(pos) {
+    if !chain.visited.insert(pos) {
         warn!("circular xref PREV chain detected at offset {}", pos);
 
         return None;
     }
 
-    if visited.len() > MAX_XREF_CHAIN_DEPTH {
+    if chain.visited.len() > MAX_XREF_CHAIN_DEPTH {
         warn!(
             "xref PREV chain exceeds maximum depth of {}",
             MAX_XREF_CHAIN_DEPTH
@@ -1251,9 +1279,9 @@ fn populate_xref_impl_inner<'a>(
 
     let mut r2 = reader.clone();
     if reader.clone().read_without_context::<ObjectIdentifier>().is_some() {
-        populate_from_xref_stream(data, &mut r2, xref_map, visited, limits)
+        populate_from_xref_stream(data, &mut r2, xref_map, chain, limits)
     } else {
-        populate_from_xref_table(data, &mut r2, xref_map, visited, limits)
+        populate_from_xref_table(data, &mut r2, xref_map, chain, limits)
     }
 }
 
@@ -1279,7 +1307,7 @@ fn populate_from_xref_table<'a>(
     data: &'a [u8],
     reader: &mut Reader<'a>,
     insert_map: &mut XrefMap,
-    visited: &mut BTreeSet<usize>,
+    chain: &mut XrefChain,
     limits: DecodeLimits,
 ) -> Option<&'a [u8]> {
     let trailer = {
@@ -1319,15 +1347,16 @@ fn populate_from_xref_table<'a>(
         }
     }
 
+    chain.hold(own.len())?;
     if let Some(prev) = prev_offset(data, &trailer, &own) {
         // First insert the entries from any previous xref tables.
-        populate_xref_impl_inner(data, prev, insert_map, visited, limits, reader.control().cloned())?;
+        populate_xref_impl_inner(data, prev, insert_map, chain, limits, reader.control().cloned())?;
     }
 
     // In hybrid files, entries in `XRefStm` should have higher priority, therefore we insert them
     // after looking at `PREV`.
     if let Some(xref_stm) = trailer.get::<i64>(XREF_STM).and_then(|at| usize::try_from(at).ok()) {
-        populate_xref_impl_inner(data, xref_stm, insert_map, visited, limits, reader.control().cloned())?;
+        populate_xref_impl_inner(data, xref_stm, insert_map, chain, limits, reader.control().cloned())?;
     }
 
     merge_entries_controlled(insert_map, own, reader.control())?;
@@ -1339,7 +1368,7 @@ fn populate_from_xref_stream<'a>(
     data: &'a [u8],
     reader: &mut Reader<'a>,
     insert_map: &mut XrefMap,
-    visited: &mut BTreeSet<usize>,
+    chain: &mut XrefChain,
     limits: DecodeLimits,
 ) -> Option<&'a [u8]> {
     let ctx = ReaderContext::dummy_with_control(limits, reader.control().cloned());
@@ -1357,6 +1386,7 @@ fn populate_from_xref_stream<'a>(
     }
 
     let xref_data = stream.decoded().ok()?;
+    chain.bytes_left = chain.bytes_left.checked_sub(xref_data.len())?;
     // PdfCraft patch: (PdfCraft #2400) this section's entries are read first, for `prev_offset`.
     let mut own = XrefMap::default();
     let mut xref_reader = Reader::new(xref_data.as_ref());
@@ -1380,9 +1410,13 @@ fn populate_from_xref_stream<'a>(
         xref_stream_subsection(&mut xref_reader, 0, size, f1_len, f2_len, f3_len, &mut own)?;
     }
 
+    // Its bytes are not kept while the older sections are read.
+    drop(xref_reader);
+    drop(xref_data);
+    chain.hold(own.len())?;
     if let Some(prev) = prev_offset(data, stream.dict(), &own) {
         // First insert the entries from any previous xref tables.
-        let _ = populate_xref_impl_inner(data, prev, insert_map, visited, limits, reader.control().cloned())?;
+        let _ = populate_xref_impl_inner(data, prev, insert_map, chain, limits, reader.control().cloned())?;
     }
 
     merge_entries_controlled(insert_map, own, reader.control())?;
@@ -1931,6 +1965,14 @@ mod tests {
         assert_eq!(map.get(&ObjectIdentifier::new(0, 0)), Some(&EntryType::Normal(42)));
     }
 
+    /// Brother Pdfly patch (#7790): the sections of a chain share one allowance.
+    #[test]
+    fn the_sections_of_a_chain_count_together() {
+        let mut chain = XrefChain::default();
+        assert!(chain.hold(MAX_XREF_ENTRIES / 2).is_some() && chain.hold(MAX_XREF_ENTRIES / 2).is_some());
+        assert!(chain.hold(2).is_none());
+    }
+
     #[test]
     fn object_stream_offsets_are_parsed_once() {
         let data = Data::new(PdfData::from(Vec::new()));
@@ -2054,7 +2096,7 @@ mod tests {
                 &data,
                 &mut Reader::new(&data),
                 &mut map,
-                &mut BTreeSet::new(),
+                &mut XrefChain::default(),
                 DecodeLimits::default(),
             );
             got.is_some()

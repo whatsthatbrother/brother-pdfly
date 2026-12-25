@@ -17,6 +17,8 @@ pub use jbig2::{
 pub use jbig2::set_page_jbig2_work;
 #[cfg(feature = "images")]
 mod jpx;
+#[cfg(feature = "images")]
+pub use jpx::jpx_working_bytes;
 mod lzw_flate;
 mod run_length;
 
@@ -134,7 +136,9 @@ impl Filter {
             #[cfg(feature = "images")]
             Self::CcittFaxDecode => ccitt::decode(data, params, image_params, limit, max_pixels).ok_or(DecodeFailure::ImageDecode),
             #[cfg(feature = "images")]
-            Self::Jbig2Decode => jbig2::decode(data, params, image_params, limit, max_pixels).ok_or(DecodeFailure::ImageDecode),
+            // Brother Pdfly patch (#7790): its bounds on symbols and patterns, and on a page's work, follow
+            // the pixels allowed, so a higher bound on pictures doesn't raise them.
+            Self::Jbig2Decode => jbig2::decode(data, params, image_params, limit, max_pixels.min(MAX_IMAGE_PIXELS)).ok_or(DecodeFailure::ImageDecode),
             #[cfg(feature = "images")]
             Self::JpxDecode => jpx::decode(data, image_params, limit, max_pixels).ok_or(DecodeFailure::ImageDecode),
             #[cfg(not(feature = "images"))]

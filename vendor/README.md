@@ -32,7 +32,13 @@ workspace dependencies are written out. Changes of ours, marked `Brother Pdfly p
 - a word such as `1e400`, `+inf` or `-nan` in a dictionary or array is read as null, and a box with a number past any
   value is no box (#6477);
 - a form or pattern left out at the nesting limits is reported as content left out (#3119);
-- images decode out of one memory allowance for the whole program (`src/memory.rs`, #7790; its test runs by hand).
+- images decode out of one memory allowance for the whole program (`src/memory.rs`, #7790; its tests run by hand). It
+  counts bytes, before decoding and again by what the decoder gave; samples are converted a part at a time (`Samples`,
+  `rgb_of_samples`), gray stays one byte a pixel, and a JPEG 2000 picture's working memory is read from its header
+  (`jpx_working_bytes`). The pixel bound is 2^29 (#4071); JBIG2 keeps 2^28, which its other bounds follow;
+- the sections of a cross-reference chain share one allowance of entries and decoded bytes (`XrefChain`, hayro-syntax);
+  lopdf takes no more entries from a stream than a document may have objects, and parses an object once however many
+  numbers lead to it (#7790).
 
 Their own unit tests run by hand, as hayro's do; craft-pdf's with
 `--features cos,crypt,filters,test-support`. When craft-libs moves to a new `rev`, copy the crates here and put the

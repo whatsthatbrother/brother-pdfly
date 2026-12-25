@@ -602,6 +602,13 @@ pub fn decode_xref_stream_with_limit(
             return Err(ParseError::InvalidXref.into());
         }
 
+        // Brother Pdfly patch (#7790): no more than a document may have objects (ISO 32000-1 Annex C), as in the
+        // other readers: a stream at the decoding limit gave ten times as many.
+        const MAX_XREF_ENTRIES: usize = 8_388_607;
+        if index_entries > MAX_XREF_ENTRIES {
+            return Err(ParseError::InvalidXref.into());
+        }
+
         let mut bytes1 = vec![0_u8; field_widths[0] as usize];
         let mut bytes2 = vec![0_u8; field_widths[1] as usize];
         let mut bytes3 = vec![0_u8; field_widths[2] as usize];

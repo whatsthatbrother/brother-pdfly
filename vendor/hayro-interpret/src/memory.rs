@@ -32,12 +32,38 @@ impl Drop for Held {
     }
 }
 
-/// The bytes decoding an image of this size takes: its samples and the RGB and alpha made of them.
+impl Held {
+    /// Make the share at least `bytes`, for an image that turned out larger than it said. Never waits: the
+    /// image is in memory already. `false` for more than the whole allowance.
+    #[must_use]
+    pub(crate) fn grow_to(&mut self, bytes: u64) -> bool {
+        if bytes > ALLOWANCE {
+            return false;
+        }
+        let more = bytes.saturating_sub(self.0);
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        *held = held.saturating_add(more);
+        OWN.with(|own| own.set(own.get().saturating_add(more)));
+        self.0 = self.0.saturating_add(more);
+        true
+    }
+}
+
+/// The bytes decoding an image of this size takes: its samples as they are stored, and the RGB and alpha
+/// made of them. A wide row's samples are converted a part at a time and take no room of their own.
 pub(crate) fn image_bytes(width: u32, height: u32, components: u8, bits: u8) -> u64 {
-    let samples = u64::from(components.max(1)) * if bits > 8 { 2 } else { 1 };
-    u64::from(width)
-        .saturating_mul(u64::from(height))
-        .saturating_mul(samples + 4)
+    let row = u64::from(width)
+        .saturating_mul(u64::from(components.max(1)))
+        .saturating_mul(u64::from(bits.max(1)))
+        .div_ceil(8);
+    row.saturating_add(u64::from(width).saturating_mul(4)).saturating_mul(u64::from(height))
+}
+
+/// An empty buffer with room for `len` values, `None` when the system has no memory for it.
+pub(crate) fn buffer<T>(len: usize) -> Option<Vec<T>> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).ok()?;
+    Some(out)
 }
 
 /// Hold `bytes` while an image decodes. Waits while the images of other threads take the room. `None` for
@@ -61,10 +87,21 @@ pub(crate) fn hold(bytes: u64) -> Option<Held> {
 mod tests {
     use super::*;
 
+    /// Counted in bytes, so a scan of one bit a pixel is far smaller than its pixels, and a pixel of many
+    /// inks larger.
+    #[test]
+    fn a_picture_counts_by_its_bytes() {
+        assert!(image_bytes(21_600, 14_400, 1, 1) < ALLOWANCE);
+        assert!(image_bytes(1 << 14, 1 << 14, 32, 8) > ALLOWANCE);
+    }
+
     #[test]
     fn images_wait_for_room_and_masks_do_not() {
         assert!(hold(ALLOWANCE + 1).is_none());
-        let image = hold(ALLOWANCE - 10).unwrap();
+        let mut image = hold(10).unwrap();
+        // Grown to what it turned out to take.
+        assert!(!image.grow_to(ALLOWANCE + 1) && image.grow_to(ALLOWANCE - 10));
+        assert_eq!(OWN.with(Cell::get), ALLOWANCE - 10);
         let mask = hold(100).unwrap();
         let other = std::thread::spawn(|| drop(hold(100).unwrap()));
         std::thread::sleep(std::time::Duration::from_millis(50));
