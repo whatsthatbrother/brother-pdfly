@@ -71,15 +71,42 @@ if ($app) {
   $names = foreach ($e in $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) { try { $e.Current.Name } catch { } }
   Check 'it offers no update of its own' (-not ($names -match '^Update and Restart$'))
 }
-# As Explorer opens a PDF with it: the same program, in the package, with the file's path.
-Invoke-CommandInDesktopPackage -PackageFamilyName $got.PackageFamilyName -AppId 'Pdfly' -Command (Join-Path $got.InstallLocation 'brother-pdfly.exe') -Args "`"$pdf`""
+# As Explorer opens a PDF with it: Windows starts the package for that file, with the path as the manifest says.
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IActivation {
+  int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid);
+  [PreserveSig] int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint pid);
+}
+[ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] class Activation { }
+public static class Opens {
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHCreateItemFromParsingName(string path, IntPtr bind, ref Guid id, out IntPtr item);
+  [DllImport("shell32.dll", PreserveSig = false)] static extern void SHCreateShellItemArrayFromShellItem(IntPtr item, ref Guid id, out IntPtr items);
+  public static string File(string app, string path, string verb) {
+    var one = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"); var many = new Guid("b63ea76d-1f85-456f-a19c-48159efa858b");
+    IntPtr item, items; SHCreateItemFromParsingName(path, IntPtr.Zero, ref one, out item); SHCreateShellItemArrayFromShellItem(item, ref many, out items);
+    uint pid; int code = ((IActivation)new Activation()).ActivateForFile(app, items, verb, out pid); return code == 0 ? "started" : "0x" + code.ToString("X8");
+  }
+}
+'@
+$how = [Opens]::File("$($got.PackageFamilyName)!Pdfly", $pdf, 'open')
 $title = Wait-For 60 { $a = App; if ($a -and $a.MainWindowTitle -like '*store check*') { $a.MainWindowTitle } }
 Start-Sleep 3; Shot 'store-2-document'
-Check "a PDF opens in the window that is open ($title)" ([bool]$title -and @(Get-Process brother-pdfly | Where-Object MainWindowHandle -ne 0).Count -eq 1)
+$windows = @(Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)
+Note "the file: $how; $(@(Get-Process brother-pdfly -ErrorAction SilentlyContinue).Count) processes, windows: $(($windows | ForEach-Object MainWindowTitle) -join ' / ')"
+Get-CimInstance Win32_Process -Filter "Name = 'brother-pdfly.exe'" | ForEach-Object { Note "  $($_.ProcessId) $($_.CommandLine)" }
+Check "a PDF opens in the window that is open ($title)" ([bool]$title -and $windows.Count -eq 1)
 $ids = (Get-Item 'HKCU:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction SilentlyContinue).Property
 Check "Windows offers it for PDF files ($($ids -join ', '))" ([bool]($ids -match '^AppX'))
 
 # ---- closing: settings stay in the package, and go with it
+foreach ($shot in 'store-1-home', 'store-2-document') {
+  if (-not (Test-Path (Join-Path $Out "$shot.png"))) { continue }
+  $full = [System.Drawing.Image]::FromFile((Join-Path $Out "$shot.png")); $small = [System.Drawing.Bitmap]::new($full, 1000, [int](1000 * $full.Height / $full.Width))
+  $bytes = [System.IO.MemoryStream]::new(); $small.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg); $full.Dispose()
+  Write-Output "PICTURE $shot"; [Convert]::ToBase64String($bytes.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Output "B64 $_" }
+}
 $private = Join-Path $env:LOCALAPPDATA "Packages\$($got.PackageFamilyName)"
 $app = App; if ($app) { [void]$app.CloseMainWindow(); [void](Wait-For 20 { -not (App) }) }
 Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue; Start-Sleep 2
