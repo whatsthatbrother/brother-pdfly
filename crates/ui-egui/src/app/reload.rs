@@ -97,7 +97,13 @@ impl PdfCraftApp {
             return;
         }
         match change.bytes {
-            Some(bytes) => self.reload_view(ctx, i, bytes),
+            Some(bytes) => {
+                if self.reload_view(ctx, i, bytes) {
+                    // Said, as the reader may be checking or signing what stood there (#7759).
+                    let name = self.session.get(change.key).map(|d| d.name.clone()).unwrap_or_default();
+                    self.notify_fmt("{name} changed on disk and was reloaded", &[("name", &name)]);
+                }
+            }
             // The watch reads every change whole (`document_watch`); one reported by its stamp
             // alone is read here.
             None => self.reload_from_disk(ctx, change.key),
@@ -127,8 +133,8 @@ impl PdfCraftApp {
     /// Open `bytes` in place of tab `i`'s document, keeping the tab and the reader's place. A
     /// version that can't be opened leaves the document as it was, and says so. The one place a
     /// reload resets what the view holds about the old version.
-    fn reload_view(&mut self, ctx: &egui::Context, i: usize, bytes: Arc<Vec<u8>>) {
-        let Some(id) = self.views.get(i).map(|v| v.id) else { return };
+    fn reload_view(&mut self, ctx: &egui::Context, i: usize, bytes: Arc<Vec<u8>>) -> bool {
+        let Some(id) = self.views.get(i).map(|v| v.id) else { return false };
         match self.session.reload(id, bytes) {
             Ok(()) => {
                 // Whatever was unsaved is gone, so there is nothing left to recover, and no
@@ -146,10 +152,12 @@ impl PdfCraftApp {
                     let out = self.session.take_js_output(id);
                     self.handle_js(ctx, id, out);
                 }
+                true
             }
             Err(e) => {
                 let name = self.session.get(id).map(|d| d.name.clone()).unwrap_or_default();
                 self.notify_fmt("Couldn't reload {name}: {e}", &[("name", &name), ("e", &e.to_string())]);
+                false
             }
         }
     }
@@ -303,6 +311,7 @@ mod tests {
         rebuild(&path, &fixture(2), 2);
         r.steps(4);
         assert_eq!(r.doc().info.pages.len(), 2, "the new version was reloaded");
+        assert!(r.h.query_by_label_contains("changed on disk and was reloaded").is_some(), "and the reader is told");
         assert!(!r.app().placed_signatures.contains(&id), "the reloaded document has no placed signature");
     }
 

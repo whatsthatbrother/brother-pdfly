@@ -21,6 +21,7 @@ pub(crate) fn comment_list(doc: &pdfcraft_cos::Document) -> Vec<pdfcraft_render:
             state: s.state,
             quads: s.quads,
             locked: s.locked,
+            text_locked: s.text_locked,
             intent: s.intent,
             fill_sign: s.fill_sign,
             no_rotate: s.no_rotate,

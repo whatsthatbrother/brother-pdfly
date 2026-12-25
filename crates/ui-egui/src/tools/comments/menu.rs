@@ -148,7 +148,7 @@ pub(crate) fn context_rows(ui: &mut egui::Ui, cx: CommentMenuCx<'_>) -> Option<C
         Some(a) => {
             let (page, index) = (a.page, a.index);
             attachment_items(ui, view, info, a);
-            if row(ui, tl!("Edit text…"), allowed) {
+            if row(ui, tl!("Edit text…"), allowed && !a.text_locked) {
                 view.session.comments.composer = Some(Composer {
                     page,
                     at: super::bridge::edit_anchor(info, a),

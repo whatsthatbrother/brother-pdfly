@@ -552,6 +552,7 @@ mod tests {
             state: None,
             quads: Vec::new(),
             locked: false,
+            text_locked: false,
             intent: intent.map(str::to_owned),
             fill_sign: false,
             no_rotate: false,

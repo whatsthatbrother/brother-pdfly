@@ -214,15 +214,24 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 27 (2026-12-25), what days 21 to 26 left, each with a test:** #5516 (moving, colour, opacity, width, line endings and fill act on the
+  whole group: `crates/annot/src/group.rs`), #8029 (`put_rtl_marks_on_letters` in `crates/render/src/text/order.rs`), #5641 (`LAID_OVER`
+  in the same file), the rest of #5216 (Edit text greyed out) and of #7277 (text boxes and callouts drawn in the window), and new: #7045
+  and #7759. Two limits did not come back when tried again: Hindi with bold words from LibreOffice comes out in order in Word (two fonts,
+  rows that wrap), and a title in two fonts that wraps reads back as one paragraph. About 15 more reports read.
+- **Limits of day 27:** a group is found from a subordinate on the page of the comment picked, so a primary whose subordinates are all on
+  other pages moves alone; its members' tooltips are not shown, and a member that can't be redrawn keeps its look. Hebrew points that
+  start exactly at a letter's edge say nothing about their letter and are left where they are drawn. The width of borders is still in the
+  page's own unit. Read and left: #7729 (the accessibility check passes rules it found nothing to test for), #5934 (hyphens at line ends
+  in Word), #5763, #6916, #7841.
 - **Day 26 (2026-12-25), more medium-priority reports, each with a test:** about 20 more read. Fixed: #2664, #6159, #7683, #7250, #3732,
   #4228, #7406, #6847, #6221, #6121, #6839, and #7277 for Fill & Sign. Right already: #3169 (has tests), #7249 (read, not run), #4950.
   None of the reporters' own files were tried.
-- **Limits of day 26:** text boxes and callouts drawn in the window, and Fill & Sign marks and picture signatures, are still sized in the
+- **Limits of day 26:** Fill & Sign marks and picture signatures are still sized in the
   page's own unit (#7277). A JPEG 2000 picture with a mask, a `/Decode` or a colour space other than gray and RGB can't be copied or
   exported, and Word, PowerPoint and HTML exports still leave JPEG 2000 pictures out. A saved US date format from an earlier version counts
   as not picked, since those versions saved it unasked. Shift is known to a script only for clicks in the window. Read and left:
-  #5516 (a group of comments moves and changes one at a time), #8029 (Hebrew points drawn before their letter), #5641 (text of another
-  size drawn over a line).
+  #5516, #8029 and #5641 (done on day 27).
 - **Day 25 (2026-12-25), more medium-priority reports, each with a test:** about 35 more read. Fixed: #3885, #5484, the `/Next` chains of
   #4524, #7731, #7741, #3659, #6902, #7277, #7408, #7412, #7457, #5016, #5503, #8014. Right already: #7301 and #7565 (now with a test: a
   font name typed in Format text filters the list), #5531, #3118, #3148, #3503, #7452. None of the reporters' own files were tried.
@@ -234,7 +243,6 @@ update the numbers.
   #7865, #7679, #7275, #7140, #6677, #5216, #5008, #4997, #4712, #3672, and #4524 but for its `/Next` chains. #6327 is fixed by
   sorting the picked files by name on Windows; the Windows dialog itself was not tried. #3214 was right already. Turned text that grows
   over something says so (a limit of day 22).
-- **Limits of day 24:** The Edit command of a comment with locked text is not greyed out: the change is refused when it is made.
 - **Day 23 (2026-12-25), the sweep on other pages:** the second, the middle and the last page of the same files, with a word added, twelve
   words added and a word taken out (822 pages); no crash. Fixed, each with a test: word gaps of 0.15 to 0.2 of the size in a row without
   space glyphs were read as no gap, so an edit wrote the words together (`word_gap_in` in `crates/edit/src/text/interp.rs`); a wrapped
@@ -248,7 +256,7 @@ update the numbers.
   entries, items and indented rows (`break_gap`); a one-row paragraph's column (`column_end`); rows set to the right
   (`is_right_aligned`); condensed text (`letter_spacing` in `styled.rs`); text covered on the same row (`Room::Beside`); accented Latin
   letters (`type3_faces`); fonts with codes of several lengths (`Metrics::bytes_of`).
-- **Limits of day 22:** a wrapped title in two fonts can read back as two paragraphs; words with mathematical italic letters or old scripts
+- **Limits of day 22:** words with mathematical italic letters or old scripts
   no bundled font has are refused, with the letter named; a gap of a few points between overprinted copies of a text is not told apart.
 - **Day 21 (2026-12-25), export to Word, RTF, HTML and PowerPoint, each with a test:** a paragraph that goes on over its rows' ends in
   changed styles (bold words, a coloured name) is one paragraph with its words in order. Its reading blocks cover each other's rows, so
@@ -259,7 +267,7 @@ update the numbers.
 - **Limits of day 21:** Whether a row that ends in another style than the next begins goes on is told by whether the next word had room,
   and only in rows of some width, so a narrow paragraph can still be split there. The text of a cell is in one style, the first one's.
   Without rules, cells closer than a word and a half are still one, and a line right over or under a table can be taken in as a row.
-  Hindi with bold words written by LibreOffice still comes out of order. Tried on files made by Chrome and LibreOffice, not by Word.
+  Tried on files made by Chrome and LibreOffice, not by Word.
 - **Round 3, day 20 (2026-12-25), each with a test:** a table's cell that grows makes its row taller. The page is opened up at the foot
   of the row (`crates/edit/src/make_room/open_up.rs`): text, rules, shading, pictures, links, fields and comments below go down together
   as far as the free space takes it, and what passes the foot (upright rules, frames, shading) gets longer. The same moves a rule, a

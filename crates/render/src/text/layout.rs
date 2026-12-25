@@ -1,7 +1,7 @@
 use super::device::{DIRECTION_TOLERANCE, Drawn, WORD_GAP};
 use super::order::{
     NONE, REDRAW_CANDIDATES, Run, SAME_LINE_GAP, Scratch, Seg, fingerprint, ink_of, is_script_on, mark_barcode_rows, measure_cluster_gaps,
-    place_glyphs, redraws, restarts_run, reverse_rtl, same_line,
+    place_glyphs, put_rtl_marks_on_letters, redraws, restarts_run, reverse_rtl, same_line,
 };
 use super::{HashMap, PageText, TextGlyph};
 
@@ -690,6 +690,7 @@ fn arrange(glyphs: &[TextGlyph]) -> (Vec<usize>, Vec<u32>, Vec<bool>) {
                 sc.logical.clear();
                 sc.logical.extend_from_slice(&sc.placed);
                 reverse_rtl(&glyphs, &sc.anchor, &mut sc.logical, &mut spaces);
+                put_rtl_marks_on_letters(&glyphs, &mut sc.logical, &mut spaces);
             }
             let idx: &[usize] = if has_rtl { &sc.logical } else { &sc.placed };
             let joined = joins_line(&segs, last, si, k == 0, blocks[b].0.len() > 1, has_rtl);

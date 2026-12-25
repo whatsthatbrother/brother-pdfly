@@ -316,6 +316,8 @@ impl<'a> Inspector<'a> {
                 })
             });
             let modified_pdf = self.text(d, b"M");
+            let flags = d.get(b"F").ok().and_then(|f| self.resolve(f).as_i64().ok()).unwrap_or(0);
+            let flag = |bit: i64| flags & bit != 0;
             let annotation = Annotation {
                 page,
                 subtype,
@@ -334,7 +336,8 @@ impl<'a> Inspector<'a> {
                 index,
                 state: state_or_default(self.text(d, b"State"), self.text(d, b"StateModel").as_deref()),
                 quads,
-                locked: d.get(b"F").ok().and_then(|f| self.resolve(f).as_i64().ok()).unwrap_or(0) & 128 != 0,
+                locked: flag(128),
+                text_locked: flag(512),
                 intent: self.name(d, b"IT"),
                 fill_sign,
                 no_rotate: d.get(b"F").is_ok_and(|f| draw_flags(self.resolve(f)) & 16 != 0),

@@ -4420,6 +4420,62 @@ fn a_hebrew_mark_after_a_latin_letter_stays_with_the_hebrew_word() {
     assert_eq!(text, "שלום\u{5B8}ab");
 }
 
+/// #8029: points drawn right before their letter, last one first, or right after it, read after it, a holam that
+/// starts left of its lamed included; words stay apart.
+#[test]
+fn hebrew_points_read_after_their_letter_whichever_is_drawn_first() {
+    // "לֹה בָּם", drawn left to right: each letter with its points as (offset, point) in logical order.
+    type Letter<'a> = (&'a str, &'a [(f32, &'a str)]);
+    let words: [&[Letter<'_>]; 2] = [&[("ם", &[]), ("ב", &[(2.0, "\u{5BC}"), (1.0, "\u{5B8}")])], &[("ה", &[]), ("ל", &[(-1.5, "\u{5B9}")])]];
+    for points_first in [true, false] {
+        let mut v = Vec::new();
+        let mut x = 0.0;
+        for word in words {
+            for (letter, points) in word {
+                let points = points.iter().map(|(dx, p)| em_box(p, x + dx, 0.0, x + dx + 5.0, 11.0));
+                let letter = em_box(letter, x, 0.0, x + 6.5, 11.0);
+                if points_first {
+                    v.extend(points.rev());
+                    v.push(letter);
+                } else {
+                    v.push(letter);
+                    v.extend(points);
+                }
+                x += 6.5;
+            }
+            x += 5.0;
+        }
+        assert_eq!(layout(v).plain_text(), "ל\u{5B9}ה ב\u{5BC}\u{5B8}ם", "points first: {points_first}");
+    }
+}
+
+/// #5641: a value of another size drawn over a dot leader keeps its words whole, however far up or down it sits.
+#[test]
+fn a_value_of_another_size_over_a_leader_keeps_its_words() {
+    for shift in [-3.0f32, -2.0, -1.5, -1.0, 0.0, 1.0, 1.5, 2.0, 3.0] {
+        let mut v: Vec<TextGlyph> = (0u8..60).map(|k| em_box(".", 60.0 + 2.8 * f32::from(k), 100.0, 62.8 + 2.8 * f32::from(k), 110.0)).collect();
+        let mut x = 62.0;
+        for c in "Walter Example".chars() {
+            v.push(em_box(&c.to_string(), x, 101.6 + shift, x + 4.2, 109.6 + shift));
+            x += 4.2;
+        }
+        let text = layout(v).plain_text();
+        assert!(text.contains("Walter Example"), "{shift}: {text}");
+    }
+    // A run of larger spaces over a smaller line.
+    for shift in [-3.0f32, -1.5, 0.0, 1.0, 1.5, 3.0] {
+        let mut v = Vec::new();
+        let mut x = 60.0;
+        for c in "quick brown fox jumps".chars() {
+            v.push(em_box(&c.to_string(), x, 101.6, x + 4.2, 109.6));
+            x += 4.2;
+        }
+        v.extend((0u8..28).map(|k| em_box(" ", 60.0 + 3.06 * f32::from(k), 99.2 + shift, 63.06 + 3.06 * f32::from(k), 110.2 + shift)));
+        let text = layout(v).plain_text();
+        assert!(text.contains("quick brown fox jumps"), "{shift}: {text}");
+    }
+}
+
 /// Nonspacing marks count toward neither direction of a line: a line of four Latin letters and a
 /// three-letter Hebrew word whose letters each carry two points reads in the same order as without
 /// the points.

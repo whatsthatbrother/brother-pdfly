@@ -507,10 +507,10 @@ impl PdfCraftApp {
         if !self.commit_form_typing(ctx) {
             return;
         }
-        self.session.set_click_shift(ctx.input(|i| i.modifiers.shift));
         // On a worker, so its questions can be asked: an XFA button's click too (#4291).
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.session.set_click_shift(ctx.input(|i| i.modifiers.shift));
             self.start_ui_script(id, script, Some(field), identity);
             self.session.set_click_shift(false);
         }

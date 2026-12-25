@@ -667,6 +667,9 @@ fn drop_covered_blanks(glyphs: &[&TextGlyph], sc: &mut Scratch) {
     sc.merged.clear();
 }
 
+/// How many glyphs of another run a raised or lowered run may overprint and still be a script on it ([`collide`]).
+const LAID_OVER: usize = 3;
+
 /// `place_glyphs` for a segment of two or more text runs. `h` is the segment's line height. Returns whether the segment
 /// was too dense to sweep ([`COLLIDE_PAIRS_PER_GLYPH`]), in which case all its text runs form one component.
 ///
@@ -686,6 +689,8 @@ pub(super) fn collide(glyphs: &[&TextGlyph], height: &dyn Fn(usize) -> f32, h: f
     let mut budget = COLLIDE_PAIRS_PER_GLYPH.saturating_mul(sc.owner.len());
     let mut collided = false;
     let mut dense = false;
+    // For each run, the glyph it last lay over as a script would, and how many it lay over.
+    let mut laid_over: Vec<(usize, usize)> = vec![(NONE, 0); runs];
     // A mark riding on a glyph goes with it, so only cluster starts are swept. They are in x order in `owner`.
     let rides = |i: usize| anchor_of(&sc.anchor, i) != i;
     'sweep: for a in 0..sc.owner.len() {
@@ -718,9 +723,23 @@ pub(super) fn collide(glyphs: &[&TextGlyph], height: &dyn Fn(usize) -> f32, h: f
             // Keep a multi-glyph run crossing a host word whole. A raised reference can sit
             // over a space or kern over punctuation even when it has more than one digit.
             let may_kern = |host: usize, run: usize| sc.text[run].len() == 1 || !glyphs[host].text.starts_with(char::is_alphanumeric);
-            let script = (is_script_on(&glyphs[i].rect, hi, &glyphs[j].rect, hj) && may_kern(i, rj))
-                || (is_script_on(&glyphs[j].rect, hj, &glyphs[i].rect, hi) && may_kern(j, ri));
             let overlap = x1.min(glyphs[j].rect[2]) - x0(j);
+            // Which of the two is a script on the other, and whether it only sits there: a run laid over one glyph after
+            // another of a leader or of a run of spaces is text of its own (#5641).
+            let on = if is_script_on(&glyphs[i].rect, hi, &glyphs[j].rect, hj) && may_kern(i, rj) {
+                Some((i, rj))
+            } else if is_script_on(&glyphs[j].rect, hj, &glyphs[i].rect, hi) && may_kern(j, ri) {
+                Some((j, ri))
+            } else {
+                None
+            };
+            let script = on.is_some_and(|(host, run)| {
+                let Some((last, hosts)) = laid_over.get_mut(run) else { return true };
+                if overlap > RUN_COLLISION * hi.min(hj) && *last != host {
+                    (*last, *hosts) = (host, *hosts + 1);
+                }
+                *hosts < LAID_OVER
+            });
             if ra != rb && !script && overlap > RUN_COLLISION * hi.min(hj) {
                 sc.parent[ra] = rb;
                 collided = true;
@@ -991,6 +1010,69 @@ pub(super) fn reverse_rtl(glyphs: &[&TextGlyph], anchor: &[usize], idx: &mut [us
                 j += 1;
             }
         }
+    }
+}
+
+/// How far inside a letter's box, as a fraction of the letter's height, a mark has to start to say which letter it is on.
+const MARK_INSIDE: f32 = 0.02;
+
+/// Puts the right-to-left marks of a line in logical order right after their letters, as Unicode stores them (UAX #9
+/// L3). Placement puts each by its own x, which is before its letter once the line is reversed, or on the letter beside
+/// it when it is drawn past an edge, as a holam is (#8029).
+///
+/// The content stream draws each letter's marks right before it or right after it, one way along the whole line. The
+/// marks that start inside one of the letters drawn beside them say which; where they don't, nothing moves. Marks
+/// drawn before their letter are drawn last one first.
+pub(super) fn put_rtl_marks_on_letters(glyphs: &[&TextGlyph], idx: &mut [usize], spaces: &mut [bool]) {
+    let rtl = |i: usize| glyphs.get(i).is_some_and(|g| g.text.chars().any(is_rtl));
+    let mark = |i: usize| rtl(i) && glyphs.get(i).is_some_and(|g| is_nonspacing_mark(&g.text));
+    if !idx.iter().any(|&i| mark(i)) {
+        return;
+    }
+    let mut on_line: Vec<usize> = idx.to_vec();
+    on_line.sort_unstable();
+    let letter = |i: usize| on_line.binary_search(&i).is_ok() && rtl(i) && !mark(i);
+    let inside = |m: usize, l: usize| {
+        let (Some(m), Some(l)) = (glyphs.get(m), glyphs.get(l)) else { return false };
+        let margin = MARK_INSIDE * (l.rect[3] - l.rect[1]);
+        m.rect[0] > l.rect[0] + margin && m.rect[0] < l.rect[2] - margin
+    };
+    // Each mark with the letters drawn before and after the marks it is among.
+    let mut marks: Vec<(usize, Option<usize>, Option<usize>)> = Vec::new();
+    let (mut before, mut after) = (0usize, 0usize);
+    for drawn in on_line.chunk_by(|&a, &b| b == a + 1 && mark(a) == mark(b)).filter(|run| run.first().is_some_and(|&i| mark(i))) {
+        let previous = drawn.first().and_then(|i| i.checked_sub(1)).filter(|&i| letter(i));
+        let next = drawn.last().map(|i| i + 1).filter(|&i| letter(i));
+        for &m in drawn {
+            after += usize::from(previous.is_some_and(|l| inside(m, l)));
+            before += usize::from(next.is_some_and(|l| inside(m, l)));
+            marks.push((m, previous, next));
+        }
+    }
+    if before == after {
+        return;
+    }
+    let drawn_first = before > after;
+    let mut placed: Vec<(usize, usize)> =
+        marks.into_iter().filter_map(|(m, previous, next)| Some((if drawn_first { next } else { previous }?, m))).collect();
+    placed.sort_unstable_by_key(|&(l, m)| (l, if drawn_first { usize::MAX - m } else { m }));
+    let mut moved: Vec<usize> = placed.iter().map(|&(_, m)| m).collect();
+    moved.sort_unstable();
+    let mut line: Vec<(usize, bool)> = Vec::with_capacity(idx.len());
+    let mut gap = false;
+    for (&i, &space) in idx.iter().zip(spaces.iter()) {
+        if moved.binary_search(&i).is_ok() {
+            // A word gap found at the mark is the one before the letter that follows it.
+            gap |= space;
+            continue;
+        }
+        line.push((i, !line.is_empty() && (space || gap)));
+        gap = false;
+        let own = placed.partition_point(|&(l, _)| l < i);
+        line.extend(placed.iter().skip(own).take_while(|&&(l, _)| l == i).map(|&(_, m)| (m, false)));
+    }
+    for ((slot, space), (i, gap)) in idx.iter_mut().zip(spaces.iter_mut()).zip(line) {
+        (*slot, *space) = (i, gap);
     }
 }
 

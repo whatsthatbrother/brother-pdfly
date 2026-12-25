@@ -1537,6 +1537,18 @@ fn shaped_border(
     Some(rect)
 }
 
+/// Turns what is drawn next in a callout's text box `rect` upright for a page shown turned (#7045): the box in the turned
+/// frame, or `rect` when nothing turns.
+fn turn_callout_text(d: &Dict, rect: [f64; 4], c: &mut String) -> [f64; 4] {
+    let turn = text_turn(d);
+    if turn == 0 || !d.contains(b"CL") {
+        return rect;
+    }
+    let [w, h] = [rect[2] - rect[0], rect[3] - rect[1]];
+    c.push_str(&format!("{} cm\n", pdfcraft_model::view_matrix_for(turn, rect).map(n).join(" ")));
+    if matches!(turn, 90 | 270) { [0.0, 0.0, h, w] } else { [0.0, 0.0, w, h] }
+}
+
 fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawing, dr_face: Option<pdfcraft_fonts::Std14>) -> Option<Stream> {
     let d = context.dict;
     let parts = context.parts;
@@ -1557,7 +1569,8 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
     // A callout: the leader line (arrowhead at its first point), and the text box inside
     // `/Rect` by `/RD`.
     // Text added to a turned page is drawn upright in its displayed box, which the form
-    // `/Matrix` then maps into `/Rect` (as for stamps). Callouts keep user-space axes.
+    // `/Matrix` then maps into `/Rect` (as for stamps). A callout's box and leader line keep user-space axes, and its
+    // text alone is turned (#7045).
     let turn = if d.contains(b"CL") { 0 } else { text_turn(d) };
     let (rect, matrix) = if turn == 0 {
         (rect, None)
@@ -1639,6 +1652,7 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
             ));
         }
     }
+    rect = turn_callout_text(d, rect, &mut c);
     let text = d.get(b"Contents").and_then(|o| o.as_string()).map(PdfString::to_text).unwrap_or_default();
     let pad = 2.0 + bw;
     let width = (rect[2] - rect[0] - 2.0 * pad).max(1.0);
@@ -1687,7 +1701,7 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
     }
     out.extend_from_slice(b"ET\n");
     res.set(b"Font".to_vec(), Object::Dict(fonts));
-    // A turned text box is drawn in its displayed frame; a callout is never turned.
+    // A turned text box is drawn in its displayed frame; a callout's form is never turned.
     let mut stream = form(if matrix.is_some() { full } else { bbox }, &out, res);
     if let Some(m) = matrix {
         stream.dict.set(b"Matrix".to_vec(), Object::Array(m.iter().copied().map(Object::Real).collect()));

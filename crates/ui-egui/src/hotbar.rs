@@ -401,10 +401,10 @@ fn fill_text_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
     app.fill_text_size = size;
     if committed
         && let Some((page, index)) = picked
-        && app
-            .active_ids()
-            .and_then(|(_, id)| app.session.get(id)?.comment_props(page, index)?.font_size)
-            .is_none_or(|stored| format!("{stored:.3}") != format!("{size:.3}"))
+        && let Some(doc) = app.active_ids().and_then(|(_, id)| app.session.get(id))
+        // The page keeps the size in its own units (#7277).
+        && let size = size / doc.page_user_unit(page)
+        && doc.comment_props(page, index).and_then(|p| p.font_size).is_none_or(|stored| format!("{stored:.3}") != format!("{size:.3}"))
     {
         app.apply_edit(ui.ctx(), Edit::FontSizeAnnotation { page, index, size });
     }

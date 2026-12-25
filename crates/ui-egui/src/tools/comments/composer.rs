@@ -70,6 +70,8 @@ pub(crate) fn composer(ui: &mut egui::Ui, view: &mut DocView, info: &DocInfo, pr
 pub(crate) fn posted(view: &mut DocView, info: &DocInfo, prefs: &CommentPrefs, text: String) -> Option<Edit> {
     let c = view.session.comments.composer.take()?;
     let page = c.page;
+    // Font sizes are chosen in points as displayed, and kept in the page's units (#7277).
+    let unit = info.pages.get(page).map_or(1.0, pdfcraft_render::PageInfo::user_unit);
     match c.kind {
         ComposerKind::Edit(index) => {
             info.annotations.iter().any(|a| a.page == page && a.index == index).then_some(Edit::SetAnnotationContents { page, index, text })
@@ -86,7 +88,7 @@ pub(crate) fn posted(view: &mut DocView, info: &DocInfo, prefs: &CommentPrefs, t
             view.session.comments.tool_done = true;
             let rotation = page_rotation(info, page);
             let border = prefs.style(CommentTool::TextBox).width;
-            let font_size = prefs.font_size(CommentTool::TextBox).unwrap_or(12.0);
+            let font_size = prefs.font_size(CommentTool::TextBox).unwrap_or(12.0) / unit;
             let rect = match (size, info.pages.get(page)) {
                 (Some(size), Some(p)) => drawn_text_box_rect(p, c.at, size, &text, font_size, border),
                 _ => text_box_rect(c.at, &text, font_size, rotation),
@@ -95,9 +97,8 @@ pub(crate) fn posted(view: &mut DocView, info: &DocInfo, prefs: &CommentPrefs, t
         }
         ComposerKind::Callout { point } => {
             view.session.comments.tool_done = true;
-            // A callout's leader and box stay in user-space axes (its appearance isn't turned).
-            let font_size = prefs.font_size(CommentTool::Callout).unwrap_or(10.0);
-            let rect = text_box_rect(c.at, &text, font_size, 0);
+            let font_size = prefs.font_size(CommentTool::Callout).unwrap_or(10.0) / unit;
+            let rect = text_box_rect(c.at, &text, font_size, page_rotation(info, page));
             let knee = pdfcraft_engine::callout_knee(rect, point);
             Some(new_comment(page, prefs, CommentTool::Callout, Shape::Callout { rect, knee, point, font_size, ending: LineEnding::OpenArrow }, text))
         }

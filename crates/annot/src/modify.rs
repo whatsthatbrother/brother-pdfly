@@ -10,7 +10,7 @@ use super::types::{
     BorderShape, FLAG_HIDDEN, FLAG_LOCKED, FLAG_LOCKED_CONTENTS, FLAG_NO_ROTATE, FLAG_NO_ZOOM, FLAG_PRINT, LineEnding, Markup, Meta, NewAnnotation,
     ReviewState, Rgb, Shape, Style, StyleChange, TextReplacement,
 };
-use super::{AnnotError, Dict, Document, HashMap, HashSet, ObjRef, Object, PdfString, appearance};
+use super::{AnnotError, Dict, Document, HashMap, HashSet, ObjRef, Object, PdfString, appearance, group};
 use std::sync::Arc;
 
 use pdfcraft_fonts::Std14;
@@ -381,9 +381,9 @@ fn fitted_box(doc: &Document, r: ObjRef, text: &str, grow_only: bool) -> Option<
     } else {
         existing.unwrap_or(rect)
     };
-    // Match draw_free_text: a callout uses user-space axes, and other boxes keep the turn
-    // saved in the annotation when they were placed, even if the page was turned later.
-    let turn = if callout { 0 } else { appearance::text_turn(&d) };
+    // Match draw_free_text: boxes keep the turn saved in the annotation when they were placed, even if the page
+    // was turned later.
+    let turn = appearance::text_turn(&d);
     let w = if matches!(turn, 90 | 270) { tb[3] - tb[1] } else { tb[2] - tb[0] };
     let w = if w.is_finite() && w >= 1.0 {
         w
@@ -476,7 +476,7 @@ fn reply(
     Ok(i)
 }
 
-fn flags(doc: &Document, r: ObjRef) -> i64 {
+pub(crate) fn flags(doc: &Document, r: ObjRef) -> i64 {
     doc.get(r).as_dict().map(|d| annotation_flags(doc, d)).unwrap_or(0)
 }
 
@@ -675,13 +675,21 @@ fn resolve_present(doc: &Document, o: &Object, what: &str) -> Result<Option<Arc<
     }
 }
 
-/// Move a comment (and its pop-up) by `(dx, dy)` points. The appearance moves with `/Rect`.
+/// Move a comment (and its pop-up) by `(dx, dy)` points, and with it the group it belongs to, each member on its own
+/// page (#5516).
 pub fn move_annotation(doc: &mut Document, page: usize, index: usize, dx: f64, dy: f64, meta: &Meta) -> Result<(), AnnotError> {
     if !finite(&[dx, dy]) {
         return Err(AnnotError::Invalid("invalid offset".into()));
     }
     let (_, r) = annot_ref(doc, page, index)?;
     unlocked(doc, r)?;
+    let mut members = group::others(doc, page, r)?;
+    members.insert(0, r);
+    group::all_or_nothing(doc, &members, |doc, member| move_one(doc, member, dx, dy, meta))
+}
+
+/// [`move_annotation`] for one annotation. The appearance moves with `/Rect`.
+fn move_one(doc: &mut Document, r: ObjRef, dx: f64, dy: f64, meta: &Meta) -> Result<(), AnnotError> {
     // Geometry may be indirect (`/Rect 5 0 R` is valid): resolve it first and write back a direct
     // array, so a source object shared with other annotations is left as it was. `every` moves
     // every number; otherwise only the four rectangle numbers move and anything after them stays.
@@ -1312,6 +1320,9 @@ fn ink_rect_for_width(d: &Dict, old_w: f64, w: f64) -> Option<[f64; 4]> {
 /// and redraws the other too, in the same edit. The strikeout takes no line width (a text markup
 /// annotation has no border) and neither part has line endings. All or nothing: if one member
 /// can't be restyled, none is.
+///
+/// Any other group takes the change too (#5516), each member what it has: only shapes and lines a width, only lines
+/// line endings. A member Brother Pdfly can't redraw keeps its look; a locked one refuses the change.
 pub fn set_style(doc: &mut Document, page: usize, index: usize, change: StyleChange, meta: &Meta) -> Result<(), AnnotError> {
     // Check the target and every partner before annot_ref can promote an inline target: a
     // refused restyle must not add an object or rewrite /Annots.
@@ -1325,6 +1336,14 @@ pub fn set_style(doc: &mut Document, page: usize, index: usize, change: StyleCha
         let part = partner_change(doc, o, &change);
         if !part_unchanged(&part) {
             check_style(doc, &annot_dict(doc, o), &part)?;
+        }
+    }
+    let mut others = others;
+    if let Some(own) = entry.as_ref() {
+        for member in group::others(doc, page, own)? {
+            if !others.contains(&member) && check_style(doc, &annot_dict(doc, member), &partner_change(doc, member, &change)).is_ok() {
+                others.push(member);
+            }
         }
     }
     let (_, r) = annot_ref(doc, page, index)?;
@@ -1366,15 +1385,23 @@ fn replace_text_partners(doc: &Document, page: usize, entry: &Object) -> Result<
     Ok(std::iter::once(caret).chain(strikes).filter(|&o| seen.insert(o)).collect())
 }
 
-/// What a Replace Text partner `o` takes of `change`: colour and opacity, and line width for
-/// its caret only.
+/// What another member `o` of the group takes of `change`: colour and opacity, a width where it has a line, and line
+/// endings where it is a line with two ends.
 fn partner_change(doc: &Document, o: ObjRef, change: &StyleChange) -> StyleChange {
-    let caret = annot_dict(doc, o).name(b"Subtype") == Some(b"Caret");
-    StyleChange { color: change.color, opacity: change.opacity, width: change.width.filter(|_| caret), endings: None }
+    let d = annot_dict(doc, o);
+    let subtype = d.name(b"Subtype").unwrap_or_default();
+    let line = matches!(subtype, b"Caret" | b"Square" | b"Circle" | b"Line" | b"PolyLine" | b"Polygon" | b"Ink" | b"FreeText");
+    let ends = matches!(subtype, b"Line" | b"PolyLine");
+    StyleChange {
+        color: change.color,
+        opacity: change.opacity,
+        width: change.width.filter(|_| line),
+        endings: change.endings.clone().filter(|given| ends && given.len() == 2),
+    }
 }
 
 fn part_unchanged(part: &StyleChange) -> bool {
-    part.color.is_none() && part.opacity.is_none() && part.width.is_none()
+    part.color.is_none() && part.opacity.is_none() && part.width.is_none() && part.endings.is_none()
 }
 
 /// Whether [`style_one`] would refuse `change` on the annotation `d`, without changing anything.
@@ -1545,6 +1572,20 @@ pub fn fillable(subtype: &str) -> bool {
 pub fn set_fill(doc: &mut Document, page: usize, index: usize, fill: Option<Rgb>, meta: &Meta) -> Result<(), AnnotError> {
     let (_, r) = annot_ref(doc, page, index)?;
     unlocked(doc, r)?;
+    let mut members = group::others(doc, page, r)?;
+    // The members of its group that have a fill take it too (#5516).
+    members.retain(|&member| {
+        let d = annot_dict(doc, member);
+        d.name(b"Subtype").is_some_and(|s| fillable(&String::from_utf8_lossy(s)))
+            && crate::draw::can_draw(doc, &d)
+            && refuse_foreign_text(doc, &d).is_ok()
+    });
+    members.insert(0, r);
+    group::all_or_nothing(doc, &members, |doc, member| fill_one(doc, member, fill, meta))
+}
+
+/// [`set_fill`] for one annotation.
+fn fill_one(doc: &mut Document, r: ObjRef, fill: Option<Rgb>, meta: &Meta) -> Result<(), AnnotError> {
     let d = annot_dict(doc, r);
     let subtype = String::from_utf8_lossy(d.name(b"Subtype").unwrap_or_default()).into_owned();
     if !fillable(&subtype) {

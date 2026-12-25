@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Brother Pdfly 0.24.1 (2026-12-25)
 
 ### Fixed
 
@@ -41,6 +41,14 @@
 - **Images** in JPEG 2000 with premultiplied transparency are drawn in their full colour. They were too dark.
 - **Document properties** with line breaks keep them when saved.
 - **XFA forms:** a button's script is told whether Shift was held.
+- **Comments in a group** move and change colour, width and fill together. Only the one picked did, and the group came apart.
+- **Hebrew points** are copied and exported after their letters, whichever the file draws first.
+- **Text over a dot leader or a row of spaces** in another size keeps its words, as filled forms have it. The letters came out between the
+  dots.
+- **Callouts** on pages shown turned have their text upright, and text boxes and callouts keep their size in points on pages with a larger
+  unit.
+- **Reload:** when a file changes on disk and is read again, the app says so.
+- **Edit text** is greyed out for comments whose text the file locks.
 
 ## Brother Pdfly 0.24.0 (2026-12-25)
 

@@ -40,6 +40,14 @@ pub struct CommentPropsDialog {
     pub draft: PropsDraft,
 }
 
+/// The properties of the comment at `(page, index)` with its font size in points as displayed, on a page of any
+/// `/UserUnit` (#7277).
+fn props_in_points(doc: &pdfcraft_engine::Document, page: usize, index: usize) -> Option<CommentProps> {
+    let mut props = doc.comment_props(page, index)?;
+    props.font_size = props.font_size.map(|size| size * doc.page_user_unit(page));
+    Some(props)
+}
+
 /// The comment a Comment Properties dialog edits, as it was when the dialog opened.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropsDraft {
@@ -375,7 +383,7 @@ impl PdfCraftApp {
     /// Make Current Properties Default: new comments of this kind take this one's colour,
     /// opacity and line width.
     pub fn make_comment_default(&mut self, page: usize, index: usize) {
-        let Some(p) = self.active_ids().and_then(|(_, id)| self.session.get(id)).and_then(|doc| doc.comment_props(page, index)) else { return };
+        let Some(p) = self.active_ids().and_then(|(_, id)| self.session.get(id)).and_then(|doc| props_in_points(doc, page, index)) else { return };
         self.make_props_default(page, index, &p);
     }
 
@@ -505,11 +513,11 @@ impl PdfCraftApp {
     pub fn open_comment_props(&mut self, ctx: &egui::Context, page: usize, index: usize) {
         let Some((i, id)) = self.active_ids() else { return };
         let Some(doc) = self.session.get(id) else { return };
-        let Some(p) = doc.comment_props(page, index) else { return };
+        let Some(p) = props_in_points(doc, page, index) else { return };
         let selection =
             self.views.get(i).map(|v| &v.session.comments).filter(|c| c.is_selected((page, index))).map(|c| c.selection()).unwrap_or_default();
         let others: Vec<(usize, usize, CommentProps)> =
-            selection.into_iter().filter(|k| *k != (page, index)).filter_map(|(pg, ix)| doc.comment_props(pg, ix).map(|c| (pg, ix, c))).collect();
+            selection.into_iter().filter(|k| *k != (page, index)).filter_map(|(pg, ix)| props_in_points(doc, pg, ix).map(|c| (pg, ix, c))).collect();
         let me = doc.info.annotations.iter().find(|a| a.page == page && a.index == index && !a.is_reply());
         // Every state change set on it, including a reviewer's later ones, which reply to their
         // earlier (ISO 32000-2 §12.5.6.3).
@@ -556,6 +564,12 @@ impl PdfCraftApp {
                 let draft = open.draft;
                 let e = edited(&draft.original, &result.fields);
                 let mut edits = edits(&draft, &e);
+                let doc = self.active_ids().and_then(|(_, id)| self.session.get(id));
+                for edit in &mut edits {
+                    if let (Edit::FontSizeAnnotation { page, size, .. }, Some(doc)) = (edit, doc) {
+                        *size /= doc.page_user_unit(*page);
+                    }
+                }
                 match edits.len() {
                     0 => {}
                     1 => {
@@ -685,5 +699,40 @@ fn changes(o: &CommentProps, e: &CommentProps, page: usize, index: usize, t: &Co
     let icon = (e.icon != o.icon).then_some(e.icon).flatten().filter(|_| t.icon.is_some());
     if author.is_some() || subject.is_some() || icon.is_some() {
         out.push(Edit::SetAnnotationInfo { page, index, author, subject, icon });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #7277: on a page whose units are two points, a new text box takes the size chosen in points, and Comment
+    /// Properties shows and changes it in points.
+    #[test]
+    fn a_text_boxs_size_is_in_points_on_a_page_with_a_larger_unit() {
+        use pdfcraft_cos::{Document, Object, SaveOptions, write_full};
+        let mut app = PdfCraftApp::for_unit_tests();
+        let ctx = egui::Context::default();
+        let blank = app.session.create_blank(300.0, 300.0, 1).unwrap();
+        let mut cos = Document::open(blank).unwrap();
+        let page = pdfcraft_model::page_at(&cos, 0).unwrap().obj;
+        cos.update_dict(page, |d| d.set(b"UserUnit".to_vec(), Object::Int(2))).unwrap();
+        app.open_bytes(&ctx, "doubled.pdf", None, write_full(&cos, &SaveOptions::default()).unwrap()).unwrap();
+        let (i, id) = app.active_ids().unwrap();
+        let info = app.session.get(id).unwrap().info.clone();
+        app.views[i].session.comments.composer = Some(crate::comments::Composer {
+            page: 0,
+            at: [50.0, 200.0],
+            kind: crate::comments::ComposerKind::TextBox { size: None },
+            text: String::new(),
+            focus: false,
+        });
+        let edit = crate::comments::post_composer(&mut app.views[i], &info, &app.comment_prefs, "Hello".into()).unwrap();
+        assert!(app.apply_edit(&ctx, edit));
+        let doc = app.session.get(id).unwrap();
+        let index = doc.info.annotations[0].index;
+        let chosen = app.comment_prefs.font_size(crate::comments::CommentTool::TextBox).unwrap();
+        assert_eq!(doc.comment_props(0, index).unwrap().font_size.map(|s| s * 2.0), Some(chosen));
+        assert_eq!(props_in_points(doc, 0, index).unwrap().font_size, Some(chosen));
     }
 }

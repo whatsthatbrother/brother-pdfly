@@ -2160,6 +2160,57 @@ fn group_of_two(text: &str) -> (Document, (usize, ObjRef), (usize, ObjRef)) {
     (reopen(&doc), (primary, pr), (member, mr))
 }
 
+/// #7045: a callout's text stands upright on a page shown turned, and its box grows along the text.
+#[test]
+fn a_callouts_text_is_upright_on_a_turned_page() {
+    for turn in [90, 180, 270] {
+        let mut doc = fixture();
+        let (_, page) = (0, pdfcraft_model::pages(&doc)[0].obj);
+        doc.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Int(turn))).unwrap();
+        let shape = Shape::Callout {
+            rect: [100.0, 100.0, 200.0, 160.0],
+            knee: [220.0, 130.0],
+            point: [260.0, 130.0],
+            font_size: 10.0,
+            ending: LineEnding::OpenArrow,
+        };
+        let i = add_annotation(&mut doc, &new(0, shape), &meta("c")).unwrap();
+        let d = list(&doc, 0)[i].clone();
+        let m = pdfcraft_model::view_matrix_for(turn, [0.0; 4]);
+        let turned = format!("{} {} {} {} ", n(m[0]), n(m[1]), n(m[2]), n(m[3]));
+        assert!(ap_content(&doc, &d).lines().any(|l| l.starts_with(&turned) && l.ends_with(" cm")), "{turn}: {}", ap_content(&doc, &d));
+        let sides = |d: &Dict| [rect(d)[2] - rect(d)[0], rect(d)[3] - rect(d)[1]];
+        set_contents(&mut doc, 0, i, &"many words that wrap ".repeat(12), &meta("")).unwrap();
+        let (before, after) = (sides(&d), sides(&list(&doc, 0)[i]));
+        let down = usize::from(turn == 180);
+        assert!(after[down] > before[down] + 20.0, "{turn}: {before:?} {after:?}");
+    }
+}
+
+/// #5516: moving a member of a group, or changing its look, acts on all of it, and one locked member refuses both.
+#[test]
+fn a_group_moves_and_changes_as_one() {
+    let (mut doc, (primary, pr), (member, mr)) = group_of_two("");
+    let rects = |doc: &Document| [pr, mr].map(|r| rect(doc.get(r).as_dict().unwrap()));
+    let start = rects(&doc);
+    // By the subordinate, then by the primary.
+    move_annotation(&mut doc, 0, member, 10.0, 5.0, &meta("")).unwrap();
+    move_annotation(&mut doc, 0, primary, 10.0, 5.0, &meta("")).unwrap();
+    for (before, after) in start.iter().zip(rects(&doc)) {
+        assert_eq!([after[0] - before[0], after[1] - before[1]], [20.0, 10.0]);
+    }
+    set_style(&mut doc, 0, primary, StyleChange::new(Some([0.0, 0.0, 1.0]), None, Some(3.0), None), &meta("")).unwrap();
+    set_fill(&mut doc, 0, member, Some([1.0, 1.0, 0.0]), &meta("")).unwrap();
+    let look = |doc: &Document, r: ObjRef| [b"C".as_slice(), b"IC", b"BS"].map(|k| format!("{:?}", doc.get(r).as_dict().unwrap().get(k)));
+    assert_eq!(look(&doc, pr), look(&doc, mr));
+    assert!(look(&doc, mr).iter().all(|v| v != "None"));
+    set_locked(&mut doc, 0, member, true).unwrap();
+    let (placed, looked) = (rects(&doc), look(&doc, pr));
+    assert!(move_annotation(&mut doc, 0, primary, 1.0, 1.0, &meta("")).is_err());
+    assert!(set_fill(&mut doc, 0, primary, None, &meta("")).is_err());
+    assert!((rects(&doc), look(&doc, pr)) == (placed, looked), "nothing changes");
+}
+
 /// Deleting a group's primary leaves its subordinate a comment of its own, as Acrobat does: the
 /// subordinate loses its `/IRT` and keeps `/RT /Group`, so nothing refers to the deleted primary
 /// and a full save leaves its text out.
