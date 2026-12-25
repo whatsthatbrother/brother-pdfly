@@ -219,8 +219,9 @@ pub(crate) fn has_struct_tree(doc: &Document) -> bool {
 fn walk<V: Visitor>(doc: &Document, pages: &[Page], v: &mut V) {
     let Some(root) = struct_root(doc) else { return };
     let role_map = root.as_dict().and_then(|d| d.get(b"RoleMap")).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned()).unwrap_or_default();
+    let class_map = root.as_dict().and_then(|d| d.get(b"ClassMap")).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned()).unwrap_or_default();
     let page_index: HashMap<ObjRef, usize> = pages.iter().enumerate().map(|(i, p)| (p.obj, i)).collect();
-    let mut w = Walker { doc, role_map, page_index, seen: HashSet::new(), frames: Vec::new(), tasks: Vec::new(), opened: 0 };
+    let mut w = Walker { doc, role_map, class_map, page_index, seen: HashSet::new(), frames: Vec::new(), tasks: Vec::new(), opened: 0 };
     if root.as_dict().is_some_and(|d| d.contains(b"K")) {
         w.tasks.push(Task::Node { loc: Loc { owner: root, path: vec![Step::K] }, depth: 0, page: None });
     }
@@ -277,6 +278,7 @@ enum Task {
 struct Walker<'a> {
     doc: &'a Document,
     role_map: Dict,
+    class_map: Dict,
     page_index: HashMap<ObjRef, usize>,
     /// Indirect kids already read. A kid reached again (a shared kid, or a cycle) is skipped, so a
     /// kid counts once, where it first appears.
@@ -425,13 +427,23 @@ impl Walker<'_> {
         t
     }
 
-    /// The attribute dictionaries of an element: the dictionaries its /A entry holds, one or an array.
+    /// The attribute dictionaries of an element: those its `/A` holds, one or an array, then those of
+    /// each class `/C` names, in its order (§14.7.6; #7457). The first with a key counts.
     fn attr_dicts(&self, d: &Dict) -> Vec<Arc<Object>> {
-        let Some(a) = d.get(b"A").map(|o| self.doc.resolve(o)) else { return Vec::new() };
-        let held: Vec<Arc<Object>> = match &*a {
-            Object::Array(items) => items.iter().map(|x| self.doc.resolve(x)).collect(),
-            other => vec![self.doc.resolve(other)],
+        let mut held: Vec<Arc<Object>> = Vec::new();
+        let mut add = |value: &Object| match &*self.doc.resolve(value) {
+            Object::Array(items) => held.extend(items.iter().map(|x| self.doc.resolve(x))),
+            _ => held.push(self.doc.resolve(value)),
         };
+        if let Some(a) = d.get(b"A") {
+            add(a);
+        }
+        if let Some(classes) = d.get(b"C").map(|c| self.doc.resolve(c)) {
+            let names = classes.as_array().map_or(std::slice::from_ref(&*classes), |a| a.as_slice());
+            // A revision number after a name is no class.
+            let named = names.iter().filter_map(|n| self.class_map.get(self.doc.resolve(n).as_name()?));
+            named.for_each(add);
+        }
         held.into_iter().filter(|x| x.as_dict().is_some()).collect()
     }
 }

@@ -152,8 +152,9 @@ pub fn is_dynamic(doc: &Document) -> bool {
 
 /// Lay a template packet (or whole XDP, whose datasets then fill the fields) out.
 pub fn layout_xml(xml: &str) -> Result<Form, XfaError> {
-    let (tpl, warnings) = parse(xml)?;
+    let (mut tpl, warnings) = parse(xml)?;
     let data = parse_datasets(xml);
+    data::resolve_globals(&mut tpl, data.as_ref());
     let mut form = layout(&tpl, data.as_ref())?;
     form.warnings.splice(0..0, warnings);
     Ok(form)
@@ -174,6 +175,7 @@ pub fn render_into(doc: &mut Document) -> Result<Report, XfaError> {
     let (mut tpl, mut parse_warnings) = parse(&packets.xdp)?;
     parse_warnings.extend(linked_images::resolve(&mut tpl, doc));
     let data = parse_datasets(&packets.xdp);
+    data::resolve_globals(&mut tpl, data.as_ref());
     let ov = overrides(doc);
     let laid = apply_overrides(&tpl, &ov);
     let mut form = layout::layout_with_overrides(&laid, data.as_ref(), &ov)?;

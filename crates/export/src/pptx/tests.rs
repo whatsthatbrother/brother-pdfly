@@ -27,6 +27,7 @@ fn sample_page() -> Page {
         height: 540.0,
         blocks: vec![
             Block {
+                heading: None,
                 text: "Q3 Business Update".into(),
                 rect: [72.0, 460.0, 500.0, 500.0],
                 size: 28.0,
@@ -38,6 +39,7 @@ fn sample_page() -> Page {
                 paragraph: None,
             },
             Block {
+                heading: None,
                 text: "Revenue grew 25% year over year across all regions.".into(),
                 rect: [72.0, 380.0, 500.0, 410.0],
                 size: 14.0,
@@ -49,6 +51,7 @@ fn sample_page() -> Page {
                 paragraph: None,
             },
             Block {
+                heading: None,
                 text: "Operational expenses remained flat.".into(),
                 rect: [72.0, 340.0, 500.0, 370.0],
                 size: 14.0,
@@ -178,6 +181,7 @@ fn assert_tags_balance(name: &str, xml: &str) {
 #[test]
 fn pptx_package_parts_are_complete_and_consistent() {
     let cell = |t: &str, x: f64, y: f64| Block {
+        heading: None,
         text: t.into(),
         rect: [x, y, x + 100.0, y + 14.0],
         size: 12.0,
@@ -282,6 +286,7 @@ fn pptx_package_parts_are_complete_and_consistent() {
 #[test]
 fn hostile_sizes_do_not_overflow_the_slide_position() {
     let huge = |text: &str, size: f64, y: f64| Block {
+        heading: None,
         text: text.into(),
         rect: [72.0, y, 500.0, y + 10.0],
         size,
@@ -354,6 +359,7 @@ fn pptx_slide_dimensions_and_clamping() {
 #[test]
 fn pptx_table_cell_with_largest_font_stays_in_table_and_not_in_title() {
     let cell = |t: &str, x: f64, y: f64, w: f64, sz: f64| Block {
+        heading: None,
         text: t.into(),
         rect: [x, y, x + w, y + 14.0],
         size: sz,
@@ -370,6 +376,7 @@ fn pptx_table_cell_with_largest_font_stays_in_table_and_not_in_title() {
         blocks: vec![
             // Heading outside the table (short width, does not span table columns)
             Block {
+                heading: None,
                 text: "Monthly Summary".into(),
                 rect: [50.0, 480.0, 150.0, 500.0],
                 size: 20.0,

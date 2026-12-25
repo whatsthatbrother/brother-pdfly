@@ -125,6 +125,8 @@ pub struct TextLine {
     origin: Origin,
     /// Explicit marked-content scope (when present); distinct scopes must not be guessed into one paragraph.
     scope: Option<usize>,
+    /// The heading level (1 to 6) its tag gives it, where an export asked for the tags.
+    heading: Option<u8>,
     /// The layers and graphics state parameters it is drawn in; see [`Paint`].
     paint: Paint,
     containers: Vec<usize>,

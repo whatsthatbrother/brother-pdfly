@@ -539,6 +539,8 @@ pub(super) struct Shown {
     pub(super) visual_order: bool,
     pub(super) decodable: bool,
     pub(super) scope: Option<usize>,
+    /// The heading level its tag gives it, where an export asked for the tags.
+    pub(super) heading: Option<u8>,
     pub(super) paint: Paint,
     pub(super) containers: Vec<usize>,
     pub(super) logical_order: bool,
@@ -720,6 +722,8 @@ pub(super) struct Carry {
     pub(super) at: Vec<usize>,
     /// The replacement text the tags of these operators' marked content give, by its number.
     pub(super) tagged: HashMap<i64, String>,
+    /// The heading level the tags give marked content, by its number.
+    pub(super) headings: HashMap<i64, u8>,
     /// Whether the last run ended in a space read from a gap, with the next operator a `Tj` or
     /// `TJ` that may start with the space glyph that gap widened.
     pub(super) gap_space: bool,
@@ -764,6 +768,7 @@ impl Carry {
             containers: Rc::default(),
             at: Vec::new(),
             tagged: HashMap::new(),
+            headings: HashMap::new(),
             gap_space: false,
         }
     }
@@ -794,6 +799,10 @@ struct MarkedContent {
     tagged: HashMap<i64, String>,
     /// The open sequences whose replacement is their tag's.
     from_tag: Vec<usize>,
+    /// See [`Carry::headings`].
+    headings: HashMap<i64, u8>,
+    /// The heading level of each open sequence, its own or the one it is in.
+    heading: Vec<Option<u8>>,
 }
 
 impl MarkedContent {
@@ -812,6 +821,8 @@ impl MarkedContent {
             Some(Object::Name(name)) => properties.get(name).and_then(|object| doc.dict(object)),
             other => other.and_then(Object::as_dict).cloned(),
         });
+        let number = list.as_ref().filter(|_| !self.headings.is_empty()).and_then(|list| list.int(b"MCID"));
+        self.heading.push(number.and_then(|n| self.headings.get(&n).copied()).or(self.heading.last().copied().flatten()));
         let logical = list.as_ref().and_then(|dict| dict.get(b"ActualText")).and_then(|value| match value {
             Object::String(value) if value.bytes.len() <= 4_000_000 => Some(value.to_text()),
             _ => None,
@@ -830,6 +841,7 @@ impl MarkedContent {
         self.regions.pop();
         self.layers.pop();
         self.edited.pop();
+        self.heading.pop();
         if let Some(Some((start, open, logical))) = self.actual_text.pop() {
             // A tag's replacement for several lines doesn't say where they break: the glyphs stay.
             let one_line = |s: &[Shown]| s.windows(2).all(|w| matches!(w, [a, b] if (a.span().3 - b.span().3).abs() < a.size.max(b.size) * 0.6));
@@ -1126,6 +1138,7 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
         visual_order: m.visual_order,
         decodable,
         scope: marked.regions.last().copied().flatten(),
+        heading: marked.heading.last().copied().flatten(),
         paint: Paint { layers: marked.layers.iter().flatten().cloned().collect(), gs: ts.gs.clone(), shape: ts.shape.clone() },
         containers: Vec::new(),
         logical_order: false,
@@ -1167,6 +1180,7 @@ pub(super) fn interpret(
         regions: std::mem::take(&mut carry.marked),
         layers: std::mem::take(&mut carry.layers),
         tagged: std::mem::take(&mut carry.tagged),
+        headings: std::mem::take(&mut carry.headings),
         ..MarkedContent::default()
     };
     // A rewrite names a wrap (`/PCSoft`) or a break it kept (`/PCHard`) in an empty marker
@@ -1429,6 +1443,7 @@ pub(super) fn interpret(
     carry.marked = marked.regions;
     carry.layers = marked.layers;
     carry.tagged = marked.tagged;
+    carry.headings = marked.headings;
     out.retain(|s| s.glyph_count > 0 || s.actual_text);
     positioned_tracking(&mut out);
     assign_containers(&mut out, carry);

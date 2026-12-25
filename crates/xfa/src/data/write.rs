@@ -1,7 +1,7 @@
 use super::build::{MAX_INDEX, build_children, fresh_datasets};
 use super::merge::{Op, Within, merge_all, readable};
 use super::path::path_som;
-use super::values::{FieldDatum, Want, wanted, with_template};
+use super::values::{FieldDatum, Want, settle_shared, wanted, with_template};
 use super::{DataOp, DataPath, Dict, Document, Encoding, HashMap, ObjRef, Object, PdfString, Stream, Template, XfaError, encode};
 
 /// What [`write_datasets`] did.
@@ -15,6 +15,9 @@ pub struct DatasetsWrite {
     pub warnings: Vec<String>,
     /// The datasets stream written, when one was.
     pub stream: Option<ObjRef>,
+    /// Fields bound to the same data node as a field that changed, by name: each still holds its
+    /// own value, and is to take the node's.
+    pub follow: Vec<String>,
 }
 
 /// A packet stream's text and encoding; `None` (with a warning) when it can't be read exactly.
@@ -48,19 +51,22 @@ pub fn write_datasets(doc: &mut Document, fields: &[FieldDatum]) -> Result<Datas
 /// [`write_datasets`], replacing the stream `reuse` in place when the packet is that stream
 /// (written earlier in the same edit) rather than adding another.
 pub fn write_datasets_reusing(doc: &mut Document, fields: &[FieldDatum], reuse: Option<ObjRef>) -> Result<DatasetsWrite, XfaError> {
-    write_datasets_with(doc, None, fields, reuse)
+    write_datasets_with(doc, None, fields, &[], reuse)
 }
 
 /// [`write_datasets_reusing`] with the form's parsed template when the caller has it (it says
 /// which SOM segments are areas, see [`data_path`]); `None` parses the document's.
+/// `changed`: the fields an edit just set, by name, whose value counts where others bind to the
+/// same data node.
 pub fn write_datasets_with(
     doc: &mut Document,
     tpl: Option<&Template>,
     fields: &[FieldDatum],
+    changed: &[String],
     reuse: Option<ObjRef>,
 ) -> Result<DatasetsWrite, XfaError> {
-    let wants = with_template(doc, tpl, |t| wanted(doc, fields, t));
-    rewrite(doc, &[Op::Values(&wants)], reuse)
+    let (wants, follow) = with_template(doc, tpl, |t| settle_shared(doc, t, fields, changed, wanted(doc, fields, t)));
+    Ok(DatasetsWrite { follow, ..rewrite(doc, &[Op::Values(&wants)], reuse)? })
 }
 
 /// Make sure the data has at least `count` instances of `name` under `parent` (a script added

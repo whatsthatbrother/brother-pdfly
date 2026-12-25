@@ -2557,6 +2557,9 @@ fn rtl_line_with_number_and_punctuation_reads_in_logical_order() {
     assert_eq!(line(&["باتك", "12.5", "ددع"]), "عدد 12.5 كتاب");
     assert_eq!(line(&["םלוע", "םולש"]), "שלום עולם");
     assert_eq!(line(&["Total", "םולש", "price"]), "Total שלום price");
+    // #8014: Hebrew at both ends, with more Latin letters than Hebrew ones between.
+    assert_eq!(line(&["םויה", "WordCraft", "WebCraft", "ואר"]), "ראו WordCraft WebCraft היום");
+    assert_eq!(line(&["Look", "at", "םולש", "today"]), "Look at שלום today");
 }
 
 /// Two lines, "ab cd" and "e fg": words stop at blank glyphs, word gaps and line ends.

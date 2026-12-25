@@ -588,6 +588,9 @@ pub struct ExclGroup {
     pub scripts: Vec<Script>,
     /// The data node an explicit data reference binds it to, in place of the one of its name.
     pub data_ref: Option<DataRef>,
+    /// `<bind match="global"/>`: with no data node of its own, it takes the one of its name
+    /// wherever the data holds it.
+    pub data_global: bool,
     /// One of the buttons must be chosen (`<validate nullTest="error">` on the group).
     pub required: bool,
 }
@@ -694,6 +697,8 @@ pub struct Field {
     /// explicit data reference (`ref`). On a page area, such a field shows the same value on each
     /// page made from it (XFA 3.3, "Page Background").
     pub data_shared: bool,
+    /// `<bind match="global"/>`, as on [`ExclGroup::data_global`].
+    pub data_global: bool,
     /// `<bind match="none">`: the field takes no part in data binding, so no data node fills it
     /// (XFA 3.3 p. 194).
     pub data_unbound: bool,

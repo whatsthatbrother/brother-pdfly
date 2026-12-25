@@ -1281,28 +1281,54 @@ fn replacement_kids(doc: &Document, parent: ObjRef, obj: ObjRef) -> Result<Objec
 }
 
 /// Replace `obj` by null in the parent-tree array of `key` (a page's or a form's `/StructParents`),
-/// in a flat /Nums tree.
+/// in whichever node of the number tree holds it.
 fn clear_parent_tree(doc: &mut Document, key: i64, obj: ObjRef) -> Result<(), AltError> {
-    let Some(pt) = tree_root(doc).and_then(|r| r.get(b"ParentTree").and_then(Object::as_ref)) else { return Ok(()) };
-    let Some(nums) = doc.get(pt).as_dict().and_then(|d| d.get(b"Nums").and_then(|n| n.as_array().cloned())) else { return Ok(()) };
-    let mut nums = nums;
+    let mut nodes: Vec<ObjRef> = tree_root(doc).and_then(|r| r.get(b"ParentTree").and_then(Object::as_ref)).into_iter().collect();
+    let mut seen = HashSet::new();
+    while let Some(node) = nodes.pop() {
+        if !seen.insert(node) {
+            continue;
+        }
+        let Some(dict) = doc.get(node).as_dict().cloned() else { continue };
+        if let Some(kids) = dict.get(b"Kids").map(|k| doc.resolve(k)) {
+            nodes.extend(kids.as_array().into_iter().flatten().filter_map(Object::as_ref));
+        }
+        clear_in_node(doc, node, &dict, key, obj)?;
+    }
+    Ok(())
+}
+
+/// [`clear_parent_tree`] in the numbers of one node, `dict` at `node`.
+fn clear_in_node(doc: &mut Document, node: ObjRef, dict: &Dict, key: i64, obj: ObjRef) -> Result<(), AltError> {
+    // The numbers may be an object of their own.
+    let held = dict.get(b"Nums").and_then(Object::as_ref);
+    let Some(mut nums) = dict.get(b"Nums").and_then(|n| doc.resolve(n).as_array().cloned()) else { return Ok(()) };
+    let cleared = |a: &[Object]| Object::Array(a.iter().map(|x| if x.as_ref() == Some(obj) { Object::Null } else { x.clone() }).collect());
+    let mut changed = false;
     // Whole pairs only: a trailing key without a value maps nothing, so it is left as it is.
     for [k, v] in nums.as_chunks_mut::<2>().0 {
-        if k.as_int() == Some(key) {
-            match &*v {
-                // The entry is the element itself rather than an array of them.
-                Object::Ref(r) if *r == obj => *v = Object::Null,
-                Object::Array(a) => *v = Object::Array(a.iter().map(|x| if x.as_ref() == Some(obj) { Object::Null } else { x.clone() }).collect()),
-                Object::Ref(r) => {
-                    if let Some(a) = doc.get(*r).as_array().cloned() {
-                        let a: Vec<Object> = a.iter().map(|x| if x.as_ref() == Some(obj) { Object::Null } else { x.clone() }).collect();
-                        doc.set_existing(*r, Object::Array(a))?;
-                    }
-                }
-                _ => {}
-            }
+        if k.as_int() != Some(key) {
+            continue;
         }
+        let new = match &*v {
+            // The entry is the element itself rather than an array of them.
+            Object::Ref(r) if *r == obj => Object::Null,
+            Object::Array(a) => cleared(a),
+            Object::Ref(r) => {
+                if let Some(a) = doc.get(*r).as_array().map(|a| cleared(a)) {
+                    doc.set_existing(*r, a)?;
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        *v = new;
+        changed = true;
     }
-    doc.update_dict(pt, |d| d.set(b"Nums".to_vec(), Object::Array(nums)))?;
+    match held {
+        _ if !changed => {}
+        Some(held) => doc.set_existing(held, Object::Array(nums))?,
+        None => doc.update_dict(node, |d| d.set(b"Nums".to_vec(), Object::Array(nums)))?,
+    }
     Ok(())
 }

@@ -385,3 +385,29 @@ fn touch_tap_on_format_text_keeps_the_paragraph_open() {
     touch_tap(&mut h, double);
     assert_eq!(line_spacing(&h), Some(2.0), "to take the spacing picked");
 }
+
+/// #7301, #7565: a font name typed in Format text's font field filters its list and is picked, and the
+/// paragraph being edited stays open and keeps its text.
+#[test]
+fn typing_a_font_name_filters_the_font_list() {
+    let mut h = open(text_pdf());
+    edit_paragraph(&mut h);
+    crate::support::wait_until(&mut h, "the installed fonts", |app| !app.installed_fonts_pending());
+    let field = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Font family").rect();
+    mouse_click(&mut h, field.right_center() - egui::vec2(8.0, 0.0));
+    h.run_steps(4);
+    assert!(h.query_all_by_label("Times").count() + h.query_all_by_label("Courier").count() > 1, "the list is open");
+    mouse_click(&mut h, field.left_center() + egui::vec2(20.0, 0.0));
+    for c in ["C", "o", "u"] {
+        h.event(egui::Event::Text(c.into()));
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Courier").next().is_some(), "the list stays open while typing");
+    }
+    assert!(h.query_all_by_label("Times").next().is_none(), "and shows only what matches");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(6);
+    let ed = h.state().views[0].session.line_editor.as_ref().expect("the paragraph stays open");
+    // Courier is wider, so the words may wrap.
+    assert_eq!(ed.text.split_whitespace().collect::<Vec<_>>().join(" "), "Signed and approved by the committee.");
+    assert_eq!(ed.look.family, pdfcraft_engine::FontFamily::Courier);
+}

@@ -21,6 +21,8 @@ pub struct Block {
     /// The paragraph of the page this is a run of, when that goes on over a line's end in a changed style. Its
     /// runs stand together, in reading order.
     pub paragraph: Option<usize>,
+    /// The heading level (1 to 6) the document's tags give it, which then counts in place of its look.
+    pub heading: Option<u8>,
 }
 
 /// The blocks of `blocks` that are runs of one paragraph ([`Block::paragraph`]), as ranges of their indices.
@@ -138,8 +140,11 @@ pub(crate) fn body_size(pages: &[Page]) -> f64 {
     by.into_iter().max_by_key(|e| e.1).map_or(11.0, |e| e.0 as f64 / 2.0)
 }
 
-/// Heading level for a block: 1 for ≥ 1.6× the body size, 2 for ≥ 1.25×, 0 for body text.
+/// Heading level for a block: its tag's, else 1 for ≥ 1.6× the body size, 2 for ≥ 1.25×, 0 for body text.
 fn level(b: &Block, body: f64) -> u8 {
+    if let Some(tagged) = b.heading {
+        return tagged;
+    }
     let short = b.text.len() < 200;
     if short && b.size >= body * 1.6 {
         1

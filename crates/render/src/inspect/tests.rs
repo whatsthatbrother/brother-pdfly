@@ -911,6 +911,16 @@ fn custom_document_properties_are_listed_apart_from_the_standard_ones() {
     );
 }
 
+/// #5503: a layer named in little-endian UTF-16, as GIS tools write it, shows its name.
+#[test]
+fn a_layer_named_in_little_endian_utf16_is_read() {
+    let red = LAYERS.windows(5).position(|w| w == b"(Red)").expect("the first layer's name");
+    let mut bytes = LAYERS.to_vec();
+    bytes.splice(red..red + 5, *b"<FFFEC100720065006100>");
+    let info = inspect(Arc::new(bytes), None).expect("opens");
+    assert_eq!(info.layers[0].name, "Área");
+}
+
 #[test]
 fn radio_button_layer_groups_are_read() {
     let info = inspect(Arc::new(LAYERS.to_vec()), None).expect("opens");
@@ -1359,6 +1369,7 @@ fn link_hit_test_rejects_points_outside_the_rect_before_scanning_quads() {
     // A quadrilateral reaching past `/Rect` (hand-built: `link_quads` keeps none beyond the
     // slack) shows whether the bounds gate runs before the quadrilateral scan.
     let link = Link {
+        then: Vec::new(),
         page: 0,
         index: 0,
         rect: [0.0, 0.0, 10.0, 10.0],
@@ -1375,6 +1386,7 @@ fn link_hit_test_rejects_points_outside_the_rect_before_scanning_quads() {
 fn a_link_whose_quads_have_no_area_is_active_over_its_rect() {
     let rect = [10.0, 10.0, 200.0, 30.0];
     let link = |values: &[f32]| Link {
+        then: Vec::new(),
         page: 0,
         index: 0,
         rect,
@@ -1752,11 +1764,13 @@ fn links_read_named_hide_and_reset_actions() {
         "/S /Hide /T [5 0 R (other)] /H false",
         "/S /ResetForm",
         "/S /ResetForm /Fields [(a)] /Flags 1",
+        "/S /Hide /T (a) /Next [6 0 R << /S /JavaScript /JS (1) >>]",
     ];
     let pdf = format!(
         "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
          3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [{}] >> endobj\n\
-         4 0 obj << /T (group) >> endobj\n5 0 obj << /T (field) /Parent 4 0 R >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF",
+         4 0 obj << /T (group) >> endobj\n5 0 obj << /T (field) /Parent 4 0 R >> endobj\n\
+         6 0 obj << /S /Hide /T (b) /H false /Next << /S /Named /N /LastPage /Next 6 0 R >> >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF",
         links.map(link).join(" ")
     );
     let doc = Document::load_mem(pdf.as_bytes()).expect("loads");
@@ -1773,7 +1787,14 @@ fn links_read_named_hide_and_reset_actions() {
             LinkTarget::ShowHide { fields: names(&["group.field", "other"]), hide: false },
             LinkTarget::ResetForm { fields: Vec::new(), exclude: false },
             LinkTarget::ResetForm { fields: names(&["a"]), exclude: true },
+            LinkTarget::ShowHide { fields: names(&["a"]), hide: true },
         ]
+    );
+    // A chain runs each action before its own `/Next`, once, and says which it can't run.
+    assert!(info.links[..5].iter().all(|l| l.then.is_empty()));
+    assert_eq!(
+        info.links[5].then,
+        [LinkTarget::ShowHide { fields: names(&["b"]), hide: false }, LinkTarget::Named("LastPage".into()), LinkTarget::Other("JavaScript".into()),]
     );
 }
 

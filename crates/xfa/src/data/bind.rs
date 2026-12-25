@@ -6,8 +6,10 @@
 //! (`a[2]`), and `[*]` on the last one. Anything else (a predicate, `..`, `#` classes, a data
 //! connection) is not followed, and the object binds by its own name.
 
+use std::collections::HashMap;
+
 use super::{DataNode, DataPath, MAX_DEPTH, MAX_INDEX, Template, data_path};
-use crate::model::{DataRef, DataRefBase, Node, Subform};
+use crate::model::{DataRef, DataRefBase, Node, SomIndices, Subform};
 
 /// Reads a `ref`; `None` when it is not one that is followed.
 pub(crate) fn parse_data_ref(text: &str) -> Option<DataRef> {
@@ -98,6 +100,108 @@ pub(crate) fn any_data_ref(nodes: &[Node], depth: usize) -> bool {
         })
 }
 
+/// Most data nodes looked through for the names of global fields.
+const MAX_GLOBAL_NODES: usize = 200_000;
+
+/// Binds what `match="global"` names (XFA 3.3, "The bind Element"; upstream report #5484). Such an
+/// object takes the data node of its name in its own scope when the data has one there. Without it,
+/// it takes the first value of that name anywhere in the data, or the node of the first global
+/// object of the name, so all of them share one. `data`: the data the form is bound to.
+pub(crate) fn resolve_globals(tpl: &mut Template, data: Option<&DataNode>) {
+    fn is_global(n: &Node) -> bool {
+        match n {
+            Node::Field(f) => f.data_global && f.data_ref.is_none(),
+            Node::ExclGroup(g) => g.data_global && g.data_ref.is_none(),
+            _ => false,
+        }
+    }
+    /// The global objects under `nodes`, in document order, each with its SOM path.
+    fn collect(nodes: &[Node], som: &str, out: &mut Vec<(String, String)>, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let sibs = SomIndices::of(nodes);
+        for (i, n) in nodes.iter().enumerate() {
+            let name = n.common().name.as_deref();
+            let here = name.map_or_else(|| som.to_string(), |name| format!("{som}.{name}[{}]", sibs.at(i)));
+            match n {
+                Node::Subform(sf) => collect(&sf.children, &here, out, depth + 1),
+                Node::Area(a) => collect(&a.children, &here, out, depth + 1),
+                // One without a name binds to nothing, and is only counted.
+                _ if is_global(n) => out.push((name.unwrap_or_default().to_string(), here)),
+                _ => {}
+            }
+        }
+    }
+    /// Gives them `refs`, in the same order.
+    fn bind(nodes: &mut [Node], refs: &mut impl Iterator<Item = Option<DataRef>>, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for n in nodes {
+            let global = is_global(n);
+            match n {
+                Node::Subform(sf) => bind(&mut sf.children, refs, depth + 1),
+                Node::Area(a) => bind(&mut a.children, refs, depth + 1),
+                Node::Field(f) if global => f.data_ref = refs.next().flatten(),
+                Node::ExclGroup(g) if global => g.data_ref = refs.next().flatten(),
+                _ => {}
+            }
+        }
+    }
+    /// The first value of each of `names` in the data.
+    fn find(n: &DataNode, names: &mut HashMap<String, Option<DataPath>>, path: &mut DataPath, budget: &mut usize) {
+        if path.len() > MAX_DEPTH {
+            return;
+        }
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        for c in &n.children {
+            let Some(left) = budget.checked_sub(1) else { return };
+            *budget = left;
+            let count = seen.entry(c.name.as_str()).or_default();
+            path.push((c.name.clone(), *count));
+            *count += 1;
+            if let Some(slot @ None) = names.get_mut(&c.name)
+                && !c.group
+                && (c.children.is_empty() || c.holds_picks())
+            {
+                *slot = Some(path.clone());
+            }
+            find(c, names, path, budget);
+            path.pop();
+        }
+    }
+
+    let mut globals = Vec::new();
+    let root = tpl.root.common.name.as_ref().map(|n| format!("{n}[0]")).unwrap_or_default();
+    collect(&tpl.root.children, &root, &mut globals, 0);
+    if globals.is_empty() {
+        return;
+    }
+    let mut at: HashMap<String, Option<DataPath>> = globals.iter().map(|(name, _)| (name.clone(), None)).collect();
+    if let Some(data) = data {
+        find(data, &mut at, &mut DataPath::new(), &mut { MAX_GLOBAL_NODES });
+    }
+    let refs: Vec<Option<DataRef>> = globals
+        .iter()
+        .map(|(name, som)| {
+            let own = data_path(tpl, som);
+            if name.is_empty() || data.is_some_and(|d| d.get(&own).is_some()) {
+                return None;
+            }
+            match at.get_mut(name)? {
+                Some(path) => Some(DataRef { base: DataRefBase::Data, path: path.clone(), indexed: true }),
+                slot => {
+                    *slot = Some(own);
+                    None
+                }
+            }
+        })
+        .collect();
+    tpl.data_refs |= refs.iter().any(Option::is_some);
+    bind(&mut tpl.root.children, &mut refs.into_iter(), 0);
+}
+
 /// How many instances of the repeating subform `sf`, in the container at `parent_som`, the data
 /// holds: the nodes of its name, or of the one its data reference names. 0 for a subform that
 /// doesn't repeat.
@@ -139,6 +243,27 @@ mod tests {
         assert_eq!(path("data[0].Box[0].Far[0]"), "data0/H0/X0");
         assert_eq!(path("data[0].Box[0].Top[0]"), "other0/X0");
         assert_eq!(path("data[0].Odd[0]"), "data0/Odd0", "a reference that is not followed binds by name");
+    }
+
+    /// #5484: a global group or field with no data node of its own takes the value of its name from
+    /// elsewhere in the data; one that has its own keeps it, and those the data doesn't hold share one.
+    #[test]
+    fn a_global_object_finds_its_value_anywhere_in_the_data() {
+        let global = |name: &str| format!(r#"<exclGroup name="{name}"><bind match="global"/></exclGroup>"#);
+        let field = |name: &str| format!(r#"<field name="{name}"><bind match="global"/></field>"#);
+        let section = |name: &str| format!(r#"<subform name="{name}">{}{}{}</subform>"#, global("Pizza"), field("Own"), field("New"));
+        let mut tpl = template(&format!("{}{}", section("One"), section("Two")));
+        let data = super::super::parse_datasets(
+            r#"<datasets xmlns="http://www.xfa.org/schema/xfa-data/1.0/"><data><data><One><Own>a</Own></One><Two><Own>b</Own></Two><Pizza>Yes</Pizza></data></data></datasets>"#,
+        )
+        .unwrap();
+        resolve_globals(&mut tpl, Some(&data));
+        let at = |som: &str| data.text_at(&data_path(&tpl, som));
+        assert_eq!(at("data[0].One[0].Pizza[0]"), Some("Yes"));
+        assert_eq!(at("data[0].Two[0].Pizza[0]"), Some("Yes"));
+        assert_eq!(at("data[0].One[0].Own[0]"), Some("a"));
+        assert_eq!(at("data[0].Two[0].Own[0]"), Some("b"));
+        assert_eq!(data_path(&tpl, "data[0].One[0].New[0]"), data_path(&tpl, "data[0].Two[0].New[0]"));
     }
 
     /// A repeating section bound to `$.ITEMS.ROW[*]` repeats once for each of those nodes.

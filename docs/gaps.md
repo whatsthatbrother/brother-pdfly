@@ -214,13 +214,19 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 25 (2026-12-25), more medium-priority reports, each with a test:** about 35 more read. Fixed: #3885, #5484, the `/Next` chains of
+  #4524, #7731, #7741, #3659, #6902, #7277, #7408, #7412, #7457, #5016, #5503, #8014. Right already: #7301 and #7565 (now with a test: a
+  font name typed in Format text filters the list), #5531, #3118, #3148, #3503, #7452. None of the reporters' own files were tried.
+- **Limits of day 25:** a link that runs a script does not run the actions chained after it, and a script chained after another action is
+  named as unsupported. A heading only tagged `H`, and text tagged as a paragraph, are still told by their look. Global XFA fields are
+  bound when the form is opened, not again when other data is imported. A left-to-right line that starts and ends with Hebrew or Arabic
+  words is read from the right. Fill & Sign and the text boxes drawn in the window still size text in the page's own unit (#7277). The
+  date format of Fill & Sign does not follow the system's (#2664), and scripts of XFA buttons don't see the Shift key (#6159).
 - **Day 24 (2026-12-25), medium-priority reports, each with a test:** the 665 open ones were listed and about 45 read. Fixed: #8064, #8012,
   #7865, #7679, #7275, #7140, #6677, #5216, #5008, #4997, #4712, #3672, and #4524 but for its `/Next` chains. #6327 is fixed by
   sorting the picked files by name on Windows; the Windows dialog itself was not tried. #3214 was right already. Turned text that grows
   over something says so (a limit of day 22).
-- **Limits of day 24:** `/Next` chains of actions are not run. The Edit command of a comment with locked text is not greyed out: the change
-  is refused when it is made. Two XFA fields that share one data node don't follow each other (#3885), and a radio group bound with
-  `match="global"` doesn't find its value (#5484).
+- **Limits of day 24:** The Edit command of a comment with locked text is not greyed out: the change is refused when it is made.
 - **Day 23 (2026-12-25), the sweep on other pages:** the second, the middle and the last page of the same files, with a word added, twelve
   words added and a word taken out (822 pages); no crash. Fixed, each with a test: word gaps of 0.15 to 0.2 of the size in a row without
   space glyphs were read as no gap, so an edit wrote the words together (`word_gap_in` in `crates/edit/src/text/interp.rs`); a wrapped

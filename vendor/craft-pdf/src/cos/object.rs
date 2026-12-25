@@ -67,6 +67,11 @@ impl PdfString {
                 let units: fn(&[u8; 2]) -> u16 = |c| u16::from_be_bytes(*c);
                 Decode::Utf16(char::decode_utf16(rest.as_chunks::<2>().0.iter().map(units)))
             }
+            // Not allowed (§7.9.2.2), but GIS tools write layer names so, and no other reading of the mark makes sense.
+            [0xFF, 0xFE, rest @ ..] => {
+                let units: fn(&[u8; 2]) -> u16 = |c| u16::from_le_bytes(*c);
+                Decode::Utf16(char::decode_utf16(rest.as_chunks::<2>().0.iter().map(units)))
+            }
             [0xEF, 0xBB, 0xBF, rest @ ..] => Decode::Utf8Lossy { chunks: rest.utf8_chunks(), valid: "".chars(), replace: false },
             b => match std::str::from_utf8(b) {
                 // Pure ASCII is identical either way; only non-ASCII UTF-8 needs the switch.

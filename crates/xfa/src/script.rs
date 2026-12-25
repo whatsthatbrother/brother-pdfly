@@ -864,6 +864,7 @@ pub fn template_of(doc: &Document) -> Result<Template, XfaError> {
     }
     let (mut tpl, _) = crate::parse(&packets.xdp)?;
     crate::linked_images::resolve(&mut tpl, doc);
+    crate::data::resolve_globals(&mut tpl, parse_datasets(&packets.xdp).as_ref());
     Ok(tpl)
 }
 

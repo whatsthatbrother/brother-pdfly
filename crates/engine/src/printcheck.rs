@@ -375,7 +375,15 @@ fn image_reports(doc: &Document, pages: &[pdfcraft_model::Page]) -> (Vec<DrawnIm
         }
         // Images drawn inside a form XObject are not listed above. Their resolution is the
         // lowest-ppi use on this page, which is what the optimizer already measures.
-        for (object, image) in pdfcraft_optimize::image_measurements(doc, &[page.obj]) {
+        let (measured, inline) = pdfcraft_optimize::image_measurements(doc, &[page.obj]);
+        for (n, image) in inline.into_iter().enumerate() {
+            unknown = unknown.saturating_add(image.unmeasurable);
+            if image.unmeasurable == 0 {
+                let name = format!("inline image {}", n + 1);
+                out.push(DrawnImage { page: page_no, name, ppi: image.ppi, pixels: image.pixels, size_mm: image.size_pt.map(mm) });
+            }
+        }
+        for (object, image) in measured {
             unknown = unknown.saturating_add(image.unmeasurable);
             // Every measurable direct use is already listed. Deduplicate by its origin,
             // not PPI: the two walkers can round composed transforms differently. A selected
@@ -627,6 +635,46 @@ mod tests {
         let report = inspect(&doc);
         assert_eq!(report.images.len(), 1);
         assert!((report.images[0].size_mm[0] / 1e308 - 25.4 / 72.0).abs() < 1e-9);
+    }
+
+    /// #7731, #7741: an image written in the page's content, or painted by a tiling pattern, is measured as one
+    /// the page draws; a pattern nothing is painted with is not.
+    #[test]
+    fn inline_and_pattern_images_are_measured() {
+        let mut doc = Document::new_empty();
+        let img = image(&mut doc, 8, 8);
+        page(
+            &mut doc,
+            "Im",
+            img,
+            "q 720 0 0 400 0 0 cm BI /W 8 /H 8 /CS /G /BPC 1 ID \0\0\0\0\0\0\0\0 EI Q q 0 0 0 0 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID 0 EI Q",
+        );
+        let mut x = Dict::new();
+        x.set(b"Im".to_vec(), Object::Ref(img));
+        let mut res = Dict::new();
+        res.set(b"XObject".to_vec(), Object::Dict(x));
+        let mut d = Dict::new();
+        d.set(b"PatternType".to_vec(), Object::Int(1));
+        d.set(b"Matrix".to_vec(), Object::Array([2, 0, 0, 2, 0, 0].map(Object::Int).to_vec()));
+        d.set(b"Resources".to_vec(), Object::Dict(res));
+        let pattern = doc.add(Object::Stream(Stream::from_raw(d, b"q 360 0 0 200 0 0 cm /Im Do Q".to_vec())));
+        // The last page names the pattern, then paints with another colour.
+        for content in ["5 0 0 5 0 0 cm /Pattern cs /P1 scn 0 0 720 400 re f", "/Pattern cs /P1 scn 0 g 0 0 720 400 re f"] {
+            let p = page(&mut doc, "Unused", img, content);
+            let mut patterns = Dict::new();
+            patterns.set(b"P1".to_vec(), Object::Ref(pattern));
+            let mut res = Dict::new();
+            res.set(b"Pattern".to_vec(), Object::Dict(patterns));
+            doc.update_dict(p, |d| d.set(b"Resources".to_vec(), Object::Dict(res))).unwrap();
+        }
+        let report = inspect(&doc);
+        assert_eq!(report.resolution_unknown, 1, "the one drawn with no size");
+        assert_eq!(report.images.iter().map(|i| i.page).collect::<Vec<_>>(), [1, 2]);
+        for image in &report.images {
+            assert_eq!(image.pixels, [8, 8], "{image:?}");
+            assert_eq!(image.size_mm, [mm(720.0), mm(400.0)], "{image:?}");
+        }
+        assert_eq!(report.findings.iter().filter(|f| f.id == "image-ppi" && f.severity == "fail").count(), 2);
     }
 
     #[test]

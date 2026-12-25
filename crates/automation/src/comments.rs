@@ -351,6 +351,8 @@ impl Automation {
     pub(crate) fn comment_add(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let info = self.doc(a)?.info.pages[page].clone();
+        // Text sizes are given in points as displayed, and kept in the page's units (#7277).
+        let unit = self.doc(a)?.page_user_unit(page);
         let kind = a.str("type")?;
         let endings = line_endings(a)?;
         if endings.is_some() && !matches!(kind, "line" | "arrow" | "polyline" | "callout") {
@@ -401,7 +403,7 @@ impl Automation {
                 "rectangle" => Shape::Rectangle { rect: rect_to_user(&info, a.need::<4>("rect", "a rectangle")?) },
                 "oval" => Shape::Oval { rect: rect_to_user(&info, a.need::<4>("rect", "an oval")?) },
                 "textbox" => {
-                    let font_size = a.opt_num("font_size")?.unwrap_or(12.0);
+                    let font_size = a.opt_num("font_size")?.unwrap_or(12.0) / unit;
                     Shape::TextBox { rect: rect_to_user(&info, a.need::<4>("rect", "a text box")?), font_size }
                 }
                 "line" | "arrow" => {
@@ -466,7 +468,7 @@ impl Automation {
                         rect,
                         knee,
                         point,
-                        font_size: a.opt_num("font_size")?.unwrap_or(10.0),
+                        font_size: a.opt_num("font_size")?.unwrap_or(10.0) / unit,
                         ending: match endings.as_deref() {
                             None => LineEnding::OpenArrow,
                             Some([ending]) => *ending,
@@ -819,7 +821,8 @@ impl Automation {
             if !(1.0..=400.0).contains(&size) {
                 return Err(ToolError::InvalidArgs("font_size must be 1–400 pt".into()));
             }
-            edits.push(Edit::FontSizeAnnotation { page, index, size });
+            // In points as displayed: the page's `/UserUnit` makes a unit of its text larger (#7277).
+            edits.push(Edit::FontSizeAnnotation { page, index, size: size / self.doc(a)?.page_user_unit(page) });
         }
         if let Some(r) = a.nums::<4>("rect")? {
             // The rectangle as comment_list reports it: where the comment is drawn.

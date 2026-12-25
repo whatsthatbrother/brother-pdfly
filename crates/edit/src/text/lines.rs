@@ -523,7 +523,7 @@ fn text_lines_in(
                 let (near, gap) = pen.continues(&s, if bt == s.bt { 3.0 } else { 1.5 });
                 piece == si
                 && lines.last().is_some_and(|l| {
-                    l.scope == s.scope && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order
+                    l.scope == s.scope && l.heading == s.heading && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order
                 })
                 && (bt == s.bt || lines.last().is_some_and(|l| compatible_word(l, &s)))
                 && (s.text.trim().is_empty() || lines.last().is_some_and(|l| continues_font(l, &s) && same_text_state(l, &s)))
@@ -581,6 +581,7 @@ fn text_lines_in(
                 face: s.face.clone(),
                 stream: si,
                 scope: s.scope,
+                heading: s.heading,
                 paint: s.paint.clone(),
                 containers: s.containers.clone(),
                 logical_order: s.logical_order,
@@ -683,8 +684,9 @@ fn ligature_as_drawn(s: &mut Shown) {
 fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Pen>, s: Shown, stream: usize) {
     let joins = last.is_some_and(|pen| {
         let bt = pen.bt;
-        lines.last().is_some_and(|l| l.scope == s.scope && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order)
-            && (bt == s.bt || lines.last().is_some_and(|l| compatible_word(l, &s)))
+        lines.last().is_some_and(|l| {
+            l.scope == s.scope && l.heading == s.heading && l.paint == s.paint && l.containers == s.containers && l.logical_order == s.logical_order
+        }) && (bt == s.bt || lines.last().is_some_and(|l| compatible_word(l, &s)))
             && (s.text.trim().is_empty() || lines.last().is_some_and(|l| continues_font(l, &s) && same_text_state(l, &s)))
             && (s.text.trim().is_empty()
                 || lines.last().is_some_and(|l| {
@@ -736,6 +738,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Pen>, s: Shown, stream
             face: s.face.clone(),
             stream,
             scope: s.scope,
+            heading: s.heading,
             paint: s.paint.clone(),
             containers: s.containers.clone(),
             logical_order: s.logical_order,
@@ -1037,6 +1040,7 @@ fn walk_page(
             at,
             // The numbers in a form are its own.
             tagged: HashMap::new(),
+            headings: HashMap::new(),
         };
         let stream = w.next_stream;
         w.next_stream = w.next_stream.saturating_add(1);
@@ -1065,6 +1069,7 @@ fn walk_page(
     let stream_of = |i: usize| ops.get(i).map_or(0, |op| pieces.pieces_of(op).0);
     if !glyphs {
         carry.tagged = super::tagged::replacements(doc, &p.dict);
+        carry.headings = super::tagged::headings(doc, &p.dict);
     }
     carry.containers = std::rc::Rc::new(super::containers::Containers::collect(doc, &ops, &res));
     walk(&mut w, &ops, &res, &mut carry, &stream_of)?;

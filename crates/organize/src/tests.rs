@@ -3797,6 +3797,32 @@ fn doc_shared_form_resources(page: pdfcraft_cos::Stream, fm: pdfcraft_cos::Strea
     doc
 }
 
+/// #5016: an image a form's own resources name but nothing draws does not go along with the page.
+#[test]
+fn extract_drops_images_a_forms_own_resources_only_name() {
+    let form =
+        "<< /Subtype /Form /BBox [0 0 9 9] /Resources << /XObject << /Drawn 6 0 R /Spare 7 0 R >> >> /Length 9 >>\nstream\n/Drawn Do\nendstream";
+    let src = open(build(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << /Fm 5 0 R >> >> >>".into(),
+            raw("/Fm Do"),
+            form.into(),
+            image(1, 1, 1),
+            image(1, 1, 2000),
+        ],
+        "/Root 1 0 R",
+    ));
+    let part = full_roundtrip(&extract_pages(&src, &[0]).unwrap());
+    let page = pdfcraft_model::pages(&part)[0].dict.clone();
+    let entry = |d: &Dict, key: &[u8]| part.resolve(d.get(key).unwrap()).as_dict().cloned().unwrap();
+    let form = part.resolve(entry(&entry(&page, b"Resources"), b"XObject").get(b"Fm").unwrap());
+    let Object::Stream(form) = &*form else { panic!("the form") };
+    let images = entry(&entry(&form.dict, b"Resources"), b"XObject");
+    assert_eq!(images.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(), [b"Drawn".to_vec()]);
+}
+
 /// Every form the resources of a page or form damaged partway name may be drawn, before the
 /// damage or past it, so each is read: one whose resources another page shares keeps what it draws
 /// from them. So is each one content that doesn't decode may draw.

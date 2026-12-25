@@ -42,6 +42,7 @@ fn block_type(ty: &[u8], has_tags: bool, root: bool) -> Option<&'static str> {
 struct Retag<'a> {
     doc: &'a Document,
     role_map: Dict,
+    class_map: Dict,
     /// Indirect elements under the table still to look at.
     queue: Vec<ObjRef>,
     /// How many elements changed.
@@ -122,8 +123,10 @@ impl Retag<'_> {
     }
 
     /// Remove the Table attribute objects (`/O /Table`) from `d`'s `/A`, keeping the others and
-    /// their revision numbers; an `/A` left empty goes.
+    /// their revision numbers; an `/A` left empty goes. A class (`/C`) that has some goes too, its other
+    /// attributes written into `/A`: the class itself stays for the tables that share it (#7412).
     fn drop_table_attributes(&self, d: &mut Dict) {
+        self.unfold_table_classes(d);
         let Some(a) = d.get(b"A").cloned() else { return };
         let is_table = |o: &Object| self.doc.resolve(o).as_dict().is_some_and(|x| x.name(b"O") == Some(b"Table"));
         let resolved = self.doc.resolve(&a);
@@ -153,6 +156,56 @@ impl Retag<'_> {
             d.set(b"A".to_vec(), Object::Array(kept));
         }
     }
+
+    /// Takes the classes that hold Table attributes out of `d`'s `/C` and adds what they hold to its `/A`.
+    fn unfold_table_classes(&self, d: &mut Dict) {
+        let Some(classes) = d.get(b"C").map(|c| self.doc.resolve(c)) else { return };
+        let list = |o: &Object| match o {
+            Object::Array(items) => items.clone(),
+            one => vec![one.clone()],
+        };
+        let is_table = |o: &Object| self.doc.resolve(o).as_dict().is_some_and(|x| x.name(b"O") == Some(b"Table"));
+        let (mut kept, mut moved) = (Vec::new(), Vec::new());
+        let mut dropping = false;
+        for item in list(&classes) {
+            // A revision number goes with the class before it.
+            if matches!(item, Object::Int(_)) {
+                if !dropping {
+                    kept.push(item);
+                }
+                continue;
+            }
+            let held = self.doc.resolve(&item).as_name().and_then(|n| self.class_map.get(n)).map(|v| match &*self.doc.resolve(v) {
+                Object::Array(items) => items.clone(),
+                _ => vec![v.clone()],
+            });
+            match held.filter(|held| held.iter().any(is_table)) {
+                Some(held) => {
+                    dropping = true;
+                    moved.extend(held);
+                }
+                None => {
+                    dropping = false;
+                    kept.push(item);
+                }
+            }
+        }
+        if moved.is_empty() {
+            return;
+        }
+        if kept.is_empty() {
+            d.remove(b"C");
+        } else {
+            d.set(b"C".to_vec(), Object::Array(kept));
+        }
+        // The element's own come first, as they win over a class's.
+        let mut own = d.get(b"A").map(|a| match &*self.doc.resolve(a) {
+            Object::Array(items) => items.clone(),
+            _ => vec![a.clone()],
+        });
+        own.get_or_insert_default().extend(moved);
+        d.set(b"A".to_vec(), Object::Array(own.unwrap_or_default()));
+    }
 }
 
 /// Turn layout table `table` (a reachable indirect tag whose type is Table after the role map) into
@@ -165,7 +218,9 @@ pub fn layout_table_to_blocks(doc: &mut Document, table: ObjRef) -> Result<usize
         return Err(if truncated { LayoutTableError::PastLimit(table) } else { LayoutTableError::NotATag(table) });
     };
     let role_map = alt::tree_root(doc).and_then(|r| r.get(b"RoleMap").map(|o| doc.resolve(o))).and_then(|o| o.as_dict().cloned()).unwrap_or_default();
-    let mut retag = Retag { doc: &*doc, role_map, queue: Vec::new(), changed: 0 };
+    let class_map =
+        alt::tree_root(doc).and_then(|r| r.get(b"ClassMap").map(|o| doc.resolve(o))).and_then(|o| o.as_dict().cloned()).unwrap_or_default();
+    let mut retag = Retag { doc: &*doc, role_map, class_map, queue: Vec::new(), changed: 0 };
     if retag.standard(&element.dict).as_deref() != Some(b"Table".as_slice()) {
         return Err(LayoutTableError::NotATable);
     }
@@ -265,6 +320,32 @@ mod tests {
         assert_eq!(a[0].as_dict().and_then(|x| x.name(b"O")), Some(&b"Layout"[..]));
         let Some(Object::Array(a)) = dict(&d, 10).get(b"A").cloned() else { panic!() };
         assert_eq!(a.len(), 1);
+    }
+
+    /// #7412, #7457: Table attributes given through a class count in the check, and go from the converted table only.
+    #[test]
+    fn table_attributes_of_a_class_are_read_and_dropped() {
+        let mut d = doc(
+            "/ClassMap << /Shared [ << /O /Table /Summary (s) >> << /O /Layout /Placement /Block >> ] /Plain << /O /Layout /TextAlign /End >> >>",
+            &[
+                "<< /S /Document /K [4 0 R 6 0 R] >>",
+                "<< /S /Table /P 3 0 R /K [5 0 R] /C [/Shared 1 /Plain 0] >>",
+                "<< /S /TR /P 4 0 R >>",
+                "<< /S /Table /P 3 0 R /K [7 0 R] /C /Shared >>",
+                "<< /S /TR /P 6 0 R >>",
+            ],
+        );
+        let summaries = |d: &Document| {
+            let options = crate::Options { rules: [crate::Rule::TableSummary].into(), pages: None };
+            crate::check(d, &options).result(crate::Rule::TableSummary).unwrap().findings.len()
+        };
+        assert_eq!(summaries(&d), 0, "both tables have the summary of their class");
+        layout_table_to_blocks(&mut d, r(4)).unwrap();
+        let converted = dict(&d, 4);
+        assert_eq!(converted.get(b"C"), Some(&Object::Array(vec![Object::name("Plain"), Object::Int(0)])));
+        let Some(Object::Array(a)) = converted.get(b"A") else { panic!("{converted:?}") };
+        assert!(matches!(a.as_slice(), [only] if only.as_dict().unwrap().name(b"O") == Some(b"Layout")), "{a:?}");
+        assert_eq!(summaries(&d), 0, "the other table keeps it");
     }
 
     #[test]

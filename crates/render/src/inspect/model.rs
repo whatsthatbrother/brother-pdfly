@@ -214,6 +214,9 @@ pub struct Link {
     /// ([`crate::link_quads`]).
     pub quads: Vec<[f32; 8]>,
     pub target: LinkTarget,
+    /// The actions chained after it (`/Next`, §12.6.2), in the order they run. None after a script,
+    /// whose own chain is not followed; a script among them is `Other("JavaScript")`.
+    pub then: Vec<LinkTarget>,
 }
 
 impl Link {

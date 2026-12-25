@@ -296,6 +296,25 @@ mod tests {
         assert!(matches!(app.views[0].session.pending_edit, Some(pdfcraft_engine::Edit::ResetForm { names: None })));
     }
 
+    /// A link's chained actions all run, and what they change in the form is one step (#4524).
+    #[test]
+    fn a_links_chain_runs_as_one_step() {
+        use pdfcraft_render::LinkTarget as T;
+        let mut app = PdfCraftApp::for_unit_tests();
+        let ctx = egui::Context::default();
+        app.open_bytes(&ctx, "source.pdf", None, include_bytes!("../../tests/data/form.pdf").to_vec()).unwrap();
+        let hide = |field: &str, hide| T::ShowHide { fields: vec![field.into()], hide };
+        let chain = vec![hide("name", true), T::ResetForm { fields: vec!["city".into()], exclude: false }, hide("city", true)];
+        assert!(super::super::follow_chain(&mut app, &ctx, 0, chain).is_none());
+        let id = app.views[0].id;
+        let edit = app.views[0].session.pending_edit.take().unwrap();
+        app.session.apply(id, edit).unwrap();
+        let hidden = |app: &PdfCraftApp| app.session.get(id).unwrap().form.iter().filter(|f| f.widgets.iter().any(|w| w.hidden)).count();
+        assert_eq!(hidden(&app), 2);
+        app.session.undo(id).unwrap();
+        assert_eq!(hidden(&app), 0);
+    }
+
     /// A reset button resets the fields it names: typing queued for another field (a scroll-out commit) stays.
     #[test]
     fn a_partial_reset_keeps_the_scroll_commit_of_another_field() {

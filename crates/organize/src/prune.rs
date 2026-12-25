@@ -374,6 +374,17 @@ fn filter_at(doc: &mut Document, key: XKey, names: &HashSet<Vec<u8>>) -> Result<
             Ok(removed)
         }
         XKey::Resources(r) => {
+            // A form (or a pattern) holds its resources inside its own dictionary (#5016).
+            if let Object::Stream(s) = &*doc.get(r) {
+                let Some(Object::Dict(mut resources)) = s.dict.get(b"Resources").cloned() else { return Ok(0) };
+                let Some(Object::Dict(mut xd)) = resources.get(b"XObject").cloned() else { return Ok(0) };
+                let removed = drop_unused(&mut xd, names);
+                if removed > 0 {
+                    resources.set(b"XObject".to_vec(), Object::Dict(xd));
+                    doc.update_dict(r, |d| d.set(b"Resources".to_vec(), Object::Dict(resources)))?;
+                }
+                return Ok(removed);
+            }
             let Some(d) = doc.get(r).as_dict().cloned() else { return Ok(0) };
             let Some(x) = d.get(b"XObject") else { return Ok(0) };
             if x.as_ref().is_some() {

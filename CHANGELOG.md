@@ -5,7 +5,17 @@
 ### Fixed
 
 - **Links and bookmarks** that turn to the next, previous, first or last page, show or hide form fields, or reset the form do so. They only
-  said the action was unsupported.
+  said the action was unsupported. A link with several actions runs them all, as one step to undo.
+- **Export to Word and HTML** gives a heading the level the document's tags say, up to six levels. It went by the size of the letters only.
+- **XFA forms:** fields that share one piece of data change together, and a field or a group of choices bound to data elsewhere in the form
+  shows it.
+- **Hebrew and Arabic:** a line with long English names or an address between its words is copied and exported in the right order.
+- **Print check** measures images written into the page itself and images a pattern paints. A page made of them passed unchecked.
+- **Date fields** without a year open their calendar on this year, not on 2000.
+- **Layers** named the way some map programs write them show their names.
+- **Extract and Split** leave out images a page's own forms only name and never draw, so the files are smaller.
+- **Accessibility:** summaries and spans a table takes from a class are read by the check, and go when a layout table is converted. Content
+  marked as decorative leaves no trace in large documents either.
 - **Create PDF from images:** scanned TIFF pages stored turned or mirrored come out upright, and pictures whose pixels are not square keep
   their shape. On Windows, several pictures picked at once become pages in the order of their names.
 - **Edit text in Hebrew:** a line replaced with a shorter one stays at the right edge.
@@ -18,7 +28,7 @@
 - **Comments** whose text the file locks can't be reworded.
 - **Accessibility check:** a title kept in the document's metadata, as PDF 2.0 asks, counts as its title.
 - **Command line and AI tools:** `text_edit` makes part of a text bold or italic without a font being named, and `form_detect_fields`
-  measures from the top of the page, as the other tools do.
+  measures from the top of the page, as the other tools do. A comment's font size is in points also on pages with a larger unit.
 
 ## Brother Pdfly 0.24.0 (2026-12-25)
 

@@ -272,6 +272,7 @@ mod tests {
             color: [0.0, 0.0, 0.0],
             rotation: 0.0,
             space_around: [false, false],
+            heading: None,
             paragraph: None,
         }
     }

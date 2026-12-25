@@ -119,18 +119,22 @@ fn clusters(s: &str) -> Vec<Cluster> {
 }
 
 /// Whether the line reads right to left as a whole: more right-to-left letters than
-/// left-to-right ones. Counting (not the first strong character) gives the same answer for a
-/// line in either order, so reading a line and writing it back agree on its direction.
+/// left-to-right ones, or one at both its ends, however many product names or addresses stand
+/// between them (#8014). Neither depends on the order the line is in, so reading a line and
+/// writing it back agree on its direction.
 pub(crate) fn rtl_base(text: &str) -> bool {
     let (mut r, mut l) = (0usize, 0usize);
-    for c in text.chars() {
-        match class(c) {
-            Class::Rtl if !is_mark(c) => r = r.saturating_add(1),
-            Class::Ltr if !is_mark(c) => l = l.saturating_add(1),
-            _ => {}
-        }
+    let mut ends = None;
+    for c in text.chars().filter(|c| !is_mark(*c)) {
+        let rtl = match class(c) {
+            Class::Rtl => true,
+            Class::Ltr => false,
+            _ => continue,
+        };
+        *(if rtl { &mut r } else { &mut l }) += 1;
+        ends = Some((ends.map_or(rtl, |(first, _)| first), rtl));
     }
-    r > l
+    r > l || ends == Some((true, true))
 }
 
 /// Maximal ranges that start and end with a `member` and hold only members and `bridge`s.
@@ -402,6 +406,9 @@ mod tests {
             "hello שלום עולם world",
             "abc שלום def",
             "שלום abc def עולם",
+            // More Latin letters than Hebrew ones, between Hebrew words (#8014).
+            "ראו github.com/storytold היום",
+            "ראו (github.com/storytold) היום",
             "Report: דוח שנתי 2026",
             "שלום עולם, עמוד 12 (PDF)",
             "פרק 3 (מבוא)",

@@ -4,6 +4,7 @@ fn same_plane(a: &TextLine, b: &TextLine) -> bool {
     let at = Matrix(a.origin.tm).then(&Matrix(a.origin.ctm));
     let bt = Matrix(b.origin.tm).then(&Matrix(b.origin.ctm));
     a.scope == b.scope
+        && a.heading == b.heading
         && a.paint == b.paint
         && a.containers == b.containers
         && [0, 2].iter().all(|axis| {

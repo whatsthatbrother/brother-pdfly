@@ -12,6 +12,7 @@ fn varied_page(n: usize) -> Page {
             color: [(i % 256) as f64 / 255.0, (i / 256 % 256) as f64 / 255.0, 0.5],
             rotation: 0.0,
             space_around: [false; 2],
+            heading: None,
             paragraph: None,
         })
         .collect();
@@ -54,6 +55,7 @@ fn page() -> Page {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     };
     Page {
@@ -226,6 +228,7 @@ fn word_overlap_does_not_consume_invoice_body_space() {
         color: [0.8; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     });
     p.images = page().images;
@@ -385,6 +388,7 @@ fn word_opens_text_with_control_characters_and_long_pages() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     });
     let d = docx(&[p.clone()], "Receipt\u{1}");
@@ -456,6 +460,7 @@ fn rtf_escapes_and_sizes() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     });
     let r = rtf(&[p]);
@@ -552,6 +557,7 @@ fn table_page() -> Page {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     };
     Page {
@@ -577,6 +583,7 @@ fn table_page() -> Page {
                 color: [0.0; 3],
                 rotation: 0.0,
                 space_around: [false; 2],
+                heading: None,
                 paragraph: None,
             },
         ],
@@ -652,6 +659,7 @@ fn a_staircase_of_blocks_is_not_a_huge_table() {
                 color: [0.0; 3],
                 rotation: 0.0,
                 space_around: [false; 2],
+                heading: None,
                 paragraph: None,
             }
         })
@@ -681,6 +689,7 @@ fn word_opens_tables_up_to_its_column_limit() {
                         color: [0.0; 3],
                         rotation: 0.0,
                         space_around: [false; 2],
+                        heading: None,
                         paragraph: None,
                     }
                 })
@@ -706,6 +715,7 @@ fn block(t: &str, x0: f64, y0: f64, x1: f64, y1: f64) -> Block {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     }
 }
@@ -828,6 +838,7 @@ fn two_column_body_text_is_not_mistaken_for_a_table() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     };
     let p = Page {
@@ -1169,6 +1180,7 @@ fn markdown_escapes_markup_and_keeps_emphasis_and_tables() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     };
     let p = Page {
@@ -1228,6 +1240,7 @@ fn two_column_and_turned_text_export_in_reading_order() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     };
     let columns = Page {
@@ -1267,6 +1280,7 @@ fn two_column_and_turned_text_export_in_reading_order() {
         color: [0.0; 3],
         rotation: -90.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     };
     let rotated = Page {
@@ -1803,6 +1817,7 @@ fn word_rotated_text_is_a_turned_line() {
         color: [0.0; 3],
         rotation: 90.0,
         space_around: [false; 2],
+        heading: None,
         paragraph: None,
     });
     let doc = craft_docx::read(&docx(&[p], "Draft")).unwrap();

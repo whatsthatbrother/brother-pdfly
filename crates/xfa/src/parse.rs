@@ -921,8 +921,8 @@ fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
         },
         picture: ui.and_then(|u| child(u, "picture")).map(text_of).map(|p| p.trim().to_string()).filter(|p| !p.is_empty()),
         data_picture: child(n, "bind").and_then(|b| child(b, "picture")).map(text_of).map(|p| p.trim().to_string()).filter(|p| !p.is_empty()),
-        data_shared: child(n, "bind")
-            .is_some_and(|b| b.attribute("match").is_some_and(|m| m.trim() == "global") || b.attribute("ref").is_some_and(|r| !r.trim().is_empty())),
+        data_shared: is_data_global(n) || child(n, "bind").and_then(|b| b.attribute("ref")).is_some_and(|r| !r.trim().is_empty()),
+        data_global: is_data_global(n),
         data_unbound: is_data_unbound(n),
         data_ref: data_ref_of(n),
         scripts,
@@ -1076,6 +1076,11 @@ fn is_data_unbound(n: XmlNode) -> bool {
     child(n, "bind").and_then(|b| b.attribute("match")).is_some_and(|m| m.trim() == "none")
 }
 
+/// Whether `n` binds with `<bind match="global"/>`.
+fn is_data_global(n: XmlNode) -> bool {
+    child(n, "bind").and_then(|b| b.attribute("match")).is_some_and(|m| m.trim() == "global")
+}
+
 /// The data reference `n` binds through (`<bind match="dataRef" ref="…"/>`), if it is one that is
 /// followed.
 fn data_ref_of(n: XmlNode) -> Option<crate::model::DataRef> {
@@ -1213,6 +1218,7 @@ fn parse_node(c: XmlNode, warnings: &mut Vec<String>, depth: usize, parent: Layo
             tooltip: child(c, "assist").and_then(|a| child(a, "toolTip")).map(text_of).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
             scripts: parse_events(c),
             data_ref: data_ref_of(c),
+            data_global: is_data_global(c),
             required: must_be_filled(child(c, "validate")),
         })),
         _ => return None,

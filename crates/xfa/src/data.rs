@@ -27,7 +27,7 @@ mod times;
 mod values;
 mod write;
 
-pub(crate) use bind::{any_data_ref, instances_in_data, parse_data_ref};
+pub(crate) use bind::{any_data_ref, instances_in_data, parse_data_ref, resolve_globals};
 use build::MAX_INDEX;
 pub use build::build_data;
 #[cfg(test)]

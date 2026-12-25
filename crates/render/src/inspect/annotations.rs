@@ -62,6 +62,8 @@ impl Default for LinkScripts {
 
 /// Most bytes of one link's script string or decompressed stream.
 const MAX_LINK_SCRIPT: usize = 256 << 10;
+/// Most actions of a link's `/Next` chain read.
+const MAX_CHAINED: usize = 32;
 
 /// At most this many `/State` entries of a set-layer-visibility action are read.
 const MAX_LAYER_STATE: usize = 1024;
@@ -410,6 +412,10 @@ impl<'a> Inspector<'a> {
                 other => other,
             }
         };
+        let mut then = Vec::new();
+        if let Some(a) = action.filter(|_| !d.has(b"Dest") && !matches!(&target, LinkTarget::JavaScript(_) | LinkTarget::Other(_))) {
+            self.chained(a, text_budget, &mut HashSet::new(), &mut then);
+        }
         // Not read at all once no quadrilateral would fit what is left of the budget, or when this
         // shared array already did not fit: many links can share one long array, and reading it
         // again for each would cost its length every time (review on #4474).
@@ -437,7 +443,26 @@ impl<'a> Inspector<'a> {
             }
             _ => Vec::new(),
         };
-        Some(Link { page, index, rect, quads, target })
+        Some(Link { page, index, rect, quads, target, then })
+    }
+
+    /// The targets of the actions after `action` in its `/Next` chain, each before its own chain, up to
+    /// [`MAX_CHAINED`]. `seen` keeps a chain that comes back to itself from going round.
+    fn chained(&self, action: &Dictionary, text_budget: &mut usize, seen: &mut HashSet<ObjectId>, out: &mut Vec<LinkTarget>) {
+        let Ok(next) = action.get(b"Next") else { return };
+        let one = std::slice::from_ref(next);
+        let list = match self.resolve(next) {
+            Object::Array(list) => list.as_slice(),
+            _ => one,
+        };
+        for item in list.iter().take(MAX_CHAINED) {
+            if out.len() >= MAX_CHAINED || item.as_reference().is_ok_and(|id| !seen.insert(id)) {
+                return;
+            }
+            let Some(a) = self.dict(item) else { continue };
+            out.extend(self.action_target(a, text_budget));
+            self.chained(a, text_budget, seen, out);
+        }
     }
 
     /// Lists the link annotation `d`, and notes the JavaScript it runs. JavaScript is read from the
@@ -472,7 +497,7 @@ impl<'a> Inspector<'a> {
     /// string or decompressed stream over 256 KiB, a stream that fails to decode, or source
     /// past what is left of the document's 4 MiB is `None` (the link stays
     /// `Other("JavaScript")`); a stream is decoded once, its source or failure remembered for
-    /// links sharing it. An action's `/Next` chain is not followed.
+    /// links sharing it. A script action's `/Next` chain is not followed.
     fn link_script(&self, a: &Dictionary, scripts: &mut LinkScripts) -> Option<String> {
         if scripts.remaining == 0 {
             return None;

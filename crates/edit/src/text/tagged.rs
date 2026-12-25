@@ -42,6 +42,54 @@ fn parents(doc: &Document, page: &Dict) -> Option<Vec<Object>> {
     in_tree(doc, &doc.dict(tree.get(b"ParentTree")?)?, page.int(b"StructParents")?, 0, &mut MAX_NODES.clone())
 }
 
+/// The heading level (1 to 6) the tags of `page`'s own marked content give it, by its number: that of
+/// the nearest element it is in named `H1` to `H6`, through the document's role map (#3659).
+pub(super) fn headings(doc: &Document, page: &Dict) -> HashMap<i64, u8> {
+    let Some(parents) = parents(doc, page) else { return HashMap::new() };
+    let roles = doc
+        .root()
+        .and_then(|r| doc.get(r).as_dict()?.get(b"StructTreeRoot").and_then(|t| doc.dict(t)))
+        .and_then(|tree| doc.dict(tree.get(b"RoleMap")?))
+        .unwrap_or_default();
+    let mut known: HashMap<pdfcraft_cos::ObjRef, Option<u8>> = HashMap::new();
+    let mut out = HashMap::new();
+    for (number, element) in (0i64..).zip(&parents) {
+        let level = match element.as_ref() {
+            Some(r) => *known.entry(r).or_insert_with(|| element_heading(doc, element, &roles)),
+            None => element_heading(doc, element, &roles),
+        };
+        if let Some(level) = level {
+            out.insert(number, level);
+        }
+    }
+    out
+}
+
+/// The heading level of a structure element, or of the nearest one it is in.
+fn element_heading(doc: &Document, element: &Object, roles: &Dict) -> Option<u8> {
+    let mut at = doc.dict(element)?;
+    for _ in 0..MAX_DEPTH {
+        let mut role = at.name(b"S")?.to_vec();
+        for _ in 0..MAX_DEPTH {
+            if let Some(level) = heading_level(&role) {
+                return Some(level);
+            }
+            let Some(mapped) = roles.name(&role) else { break };
+            role = mapped.to_vec();
+        }
+        at = doc.dict(at.get(b"P")?)?;
+    }
+    None
+}
+
+/// The level of a standard heading type, `H1` to `H6`.
+pub(super) fn heading_level(role: &[u8]) -> Option<u8> {
+    match role {
+        [b'H', n @ b'1'..=b'6'] => Some(n - b'0'),
+        _ => None,
+    }
+}
+
 /// The marked-content operators among the `drop`ped ones that a structure element of the page holds, as they
 /// go back: without the replacement text, which the edit makes untrue, and still with the number the element
 /// knows the content by (#3219). Replacement text the element itself gives for them goes from it.

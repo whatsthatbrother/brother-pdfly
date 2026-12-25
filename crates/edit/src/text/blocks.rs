@@ -414,6 +414,8 @@ pub struct ReadingBlocks {
     /// For each of `blocks`, the paragraph it is a run of, when that goes on over a row's end in a changed
     /// style: the runs of one stand together, in reading order, and their `editor_text`s make its text.
     pub paragraphs: Vec<Option<usize>>,
+    /// For each of `blocks`, the heading level (1 to 6) the document's tags give all its text.
+    pub headings: Vec<Option<u8>>,
     /// The page draws forms nested deeper than [`MAX_FORM_DEPTH`], more of them than
     /// [`MAX_FORM_VISITS`], or forms that run past what the page's content left of its decode
     /// budget. Reading leaves those forms out to stay bounded on hostile files, so their text
@@ -447,7 +449,13 @@ fn read_blocks(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> R
     }
     mark_walled(&mut lines, &walls);
     let reading = regions::in_paragraphs(regions::group_reading_blocks(&lines), &lines);
-    Ok(ReadingBlocks { blocks: reading.blocks, paragraphs: reading.paragraphs, truncated })
+    let heading = |b: &TextBlock| {
+        let mut levels = b.lines.iter().map(|i| lines.get(*i).and_then(|l| l.heading));
+        let first = levels.next().flatten()?;
+        levels.all(|l| l == Some(first)).then_some(first)
+    };
+    let headings = reading.blocks.iter().map(heading).collect();
+    Ok(ReadingBlocks { blocks: reading.blocks, paragraphs: reading.paragraphs, headings, truncated })
 }
 
 /// Marks the lines that an upright rule of the page parts from the text before them.

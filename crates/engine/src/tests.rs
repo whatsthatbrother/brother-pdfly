@@ -9387,6 +9387,37 @@ fn a_dynamic_form_opens_with_what_its_scripts_set_up() {
     assert!(field(&s, id, "Extra").is_none(), "and hides it again");
 }
 
+/// #3885: fields bound to the same data show the same value: filling one in fills in the others, whichever
+/// comes first and also while the data holds none yet, on the page, in the data and after an undo.
+#[test]
+fn xfa_fields_on_the_same_data_change_together() {
+    let field = |name: &str, bind: &str| format!(r#"<field name="{name}" w="2in" h="0.3in"><ui><textEdit/></ui>{bind}</field>"#);
+    let shared = r#"<bind match="dataRef" ref="Numeric1"/>"#;
+    let xml = |script: &str| {
+        format!(
+            r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1" layout="tb"><pageSet><pageArea><contentArea x="0.5in" y="0.5in" w="7in" h="9in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>{}{}{}{script}</subform></template>"#,
+            field("First", shared),
+            field("Other", ""),
+            field("Last", &format!("<value><text>0</text></value>{shared}")),
+        )
+    };
+    let script = r#"<event activity="ready"><script contentType="application/x-javascript">Other.rawValue = "x";</script></event>"#;
+    for script in ["", script] {
+        let mut s = Session::new().with_clock(|| 1_700_000_000);
+        let id = s.open("form.pdf", None, Arc::new(pdfcraft_xfa::fixtures::shell(&xml(script))), None).expect("opens");
+        let value = |s: &Session, n: &str| s.get(id).unwrap().form.iter().find(|f| f.name == n).unwrap().value.join("");
+        for (name, text) in [("First", "12"), ("Last", "34"), ("First", "56")] {
+            s.apply(id, Edit::SetFieldValue { name: name.into(), value: FieldValue::Text(text.into()) }).unwrap();
+            assert_eq!((value(&s, "First").as_str(), value(&s, "Last").as_str()), (text, text), "{name}");
+            assert!(page_texts(&s, id)[0].matches(text).count() == 2, "{:?}", page_texts(&s, id));
+        }
+        s.undo(id).unwrap();
+        assert_eq!((value(&s, "First").as_str(), value(&s, "Last").as_str()), ("34", "34"));
+        let saved = pdfcraft_cos::Document::open(s.save_bytes(id).unwrap()).unwrap();
+        assert_eq!(pdfcraft_xfa::data_of(&saved).unwrap().text_at(&pdfcraft_xfa::som_to_path("form1[0].Numeric1[0]")), Some("34"));
+    }
+}
+
 /// #3432: two fields whose exits run each other, as forms write them, each run once for one change.
 #[test]
 fn events_that_run_each_other_end() {
@@ -13266,6 +13297,48 @@ fn an_action_appends_to_a_file_whose_field_walk_passes_a_signature_over() {
     let mut s = Session::new();
     let id = s.open("out.pdf", None, r.bytes, None).unwrap();
     assert_eq!(s.get(id).unwrap().info.title.as_deref(), Some("Checked"), "the title is in what was appended");
+}
+
+/// #3659: Word and HTML take a tagged heading's level from its tag, through the role map and for text
+/// tagged inside it, however large the text is; text the tags call a paragraph is told by its look, as before.
+#[test]
+fn exported_headings_take_the_level_of_their_tag() {
+    let lines = [("Chapter", 16, 760), ("Body text under the chapter, long enough to be the body.", 12, 730), ("Part", 13, 700), ("Detail", 12, 670)];
+    let content: String = lines
+        .iter()
+        .enumerate()
+        .map(|(i, (text, size, y))| format!("/Span << /MCID {i} >> BDC BT /F1 {size} Tf 50 {y} Td ({text}) Tj ET EMC\n"))
+        .collect();
+    let element = |role: &str, parent: usize, kid: &str| format!("<< /Type /StructElem /S /{role} /P {parent} 0 R /Pg 3 0 R /K {kid} >>");
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /StructParents 0 >>".into(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        "<< /Type /StructTreeRoot /K [7 0 R 8 0 R 9 0 R 11 0 R] /ParentTree 12 0 R /RoleMap << /Sub /H4 >> >>".into(),
+        element("H1", 6, "0"),
+        element("P", 6, "1"),
+        element("H3", 6, "10 0 R"),
+        element("Span", 9, "2"),
+        element("Sub", 6, "3"),
+        "<< /Nums [0 [7 0 R 8 0 R 10 0 R 11 0 R]] >>".into(),
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for (i, body) in objs.iter().enumerate() {
+        bytes.extend(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+    }
+    bytes.extend(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+    let mut s = Session::new();
+    let id = s.open("headings.pdf", None, Arc::new(bytes), None).unwrap();
+    let doc = s.get(id).unwrap();
+    let html = String::from_utf8(doc.export_office(crate::compare::OfficeFormat::HtmlSimple)).unwrap();
+    for (level, text) in [("h1", "Chapter"), ("p", "Body text"), ("h3", "Part"), ("h4", "Detail")] {
+        let at = html.find(text).unwrap();
+        assert!(html[..at].rfind(&format!("<{level}")).is_some_and(|open| !html[open..at].contains("</")), "{text}: {html}");
+    }
+    let levels: Vec<Option<u8>> = doc.export_pages()[0].blocks.iter().map(|b| b.heading).collect();
+    assert_eq!(levels, [Some(1), None, Some(3), Some(4)]);
 }
 
 /// #1324: marking a figure decorative rewrites that figure only. The header, added text and an

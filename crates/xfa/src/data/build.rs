@@ -1,4 +1,4 @@
-use super::values::{FieldDatum, Want, wanted, with_template};
+use super::values::{FieldDatum, Want, settle_shared, wanted, with_template};
 use super::{Document, HashMap, MAX_DEPTH, XFA_DATA_NS};
 
 pub(super) fn xml_name(s: &str) -> String {
@@ -155,7 +155,7 @@ pub(super) fn build_children(wants: &[Want], warnings: &mut Vec<String>) -> Stri
 
 /// The `xfa:data` element for `fields`, built afresh.
 pub fn build_data(doc: &Document, fields: &[FieldDatum]) -> String {
-    let wants = with_template(doc, None, |t| wanted(doc, fields, t));
+    let wants = with_template(doc, None, |t| settle_shared(doc, t, fields, &[], wanted(doc, fields, t)).0);
     format!("<xfa:data>{}</xfa:data>", build_children(&wants, &mut Vec::new()))
 }
 

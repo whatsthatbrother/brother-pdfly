@@ -1345,6 +1345,25 @@ fn named_figures_doc() -> Document {
     )
 }
 
+/// #7408: a retired tag leaves the parent tree also when the tree has branches, and its numbers are objects.
+#[test]
+fn a_retired_tag_leaves_a_parent_tree_with_branches() {
+    let r = |n| pdfcraft_cos::ObjRef::new(n, 0);
+    let mut doc = figures_doc();
+    let numbers = doc.get(r(9)).as_dict().and_then(|d| d.get(b"Nums").cloned()).unwrap();
+    let numbers = doc.add(numbers);
+    let mut leaf = pdfcraft_cos::Dict::new();
+    leaf.set(b"Nums".to_vec(), Object::Ref(numbers));
+    let leaf = doc.add(Object::Dict(leaf));
+    doc.update_dict(r(9), |d| {
+        d.remove(b"Nums");
+        d.set(b"Kids".to_vec(), Object::Array(vec![Object::Ref(r(9)), Object::Ref(leaf)]));
+    })
+    .unwrap();
+    mark_tag_artifact(&mut doc, r(8)).unwrap();
+    assert_eq!(*doc.get(numbers), Object::Array(vec![Object::Int(0), Object::Array(vec![Object::Ref(r(7)), Object::Null])]));
+}
+
 #[test]
 fn named_property_lists_are_found_and_marked_decorative_like_inline_ones() {
     let (mut inline, mut named) = (figures_doc(), named_figures_doc());

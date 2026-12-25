@@ -591,14 +591,16 @@ impl crate::Document {
                     .blocks
                     .into_iter()
                     .zip(reading.paragraphs)
-                    .filter(|(b, _)| !b.text.trim().is_empty())
-                    .map(|(b, paragraph)| {
+                    .zip(reading.headings)
+                    .filter(|((b, _), _)| !b.text.trim().is_empty())
+                    .map(|((b, paragraph), heading)| {
                         let (bold, italic) = weight_and_slant(&b.base_font);
                         // `text` is trimmed; the editor text keeps the source's own spaces.
                         let space_around = [b.editor_text.starts_with(char::is_whitespace), b.editor_text.ends_with(char::is_whitespace)];
                         pdfcraft_export::Block {
                             space_around,
                             paragraph,
+                            heading,
                             text: b.text,
                             rect: visible_rect(b.rect),
                             size: b.size * unit,

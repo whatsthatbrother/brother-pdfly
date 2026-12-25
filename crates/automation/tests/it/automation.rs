@@ -12641,6 +12641,36 @@ fn radius_and_diameter_fit_picked_points_and_survive_save_and_undo() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// #7277: a comment's font size is in points as displayed, also where a page's unit is two points: its text
+/// is as tall as on an ordinary page, when added and when changed.
+#[test]
+fn comment_font_sizes_follow_the_pages_user_unit() {
+    use pdfcraft_cos::{Document, Object, SaveOptions, write_full};
+    use std::sync::Arc;
+    let dir = workdir("comment-user-unit");
+    let mut doubled = Document::open(Arc::new(fixture(1))).unwrap();
+    let page = pdfcraft_model::page_at(&doubled, 0).unwrap().obj;
+    doubled.update_dict(page, |d| d.set(b"UserUnit".to_vec(), Object::Int(2))).unwrap();
+    std::fs::write(dir.join("doubled.pdf"), write_full(&doubled, &SaveOptions::default()).unwrap()).unwrap();
+    std::fs::write(dir.join("plain.pdf"), fixture(1)).unwrap();
+    let mut a = auto(&dir);
+    // The page's user space is as it was, and each unit of it two points.
+    for (path, unit) in [("plain.pdf", 1.0), ("doubled.pdf", 2.0)] {
+        let doc = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
+        let size = |a: &Automation| {
+            let doc = a.session().get(pdfcraft_engine::DocId(doc)).unwrap();
+            let comment = doc.info.annotations.last().unwrap();
+            doc.comment_props(0, comment.index).unwrap().font_size.unwrap() * unit
+        };
+        let args = json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "contents": "Hello", "font_size": 16 });
+        let id = ok(&mut a, "comment_add", args)["comment"]["id"].clone();
+        assert_eq!(size(&a), 16.0, "{path}");
+        ok(&mut a, "comment_edit", json!({ "doc": doc, "id": id, "font_size": 24 }));
+        assert_eq!(size(&a), 24.0, "{path}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// #9393: the fitted circle comes back in the page coordinates the points were given in (top-left
 /// origin, y down, as displayed), on a page that is cropped, turned and has a UserUnit, in
 /// `measure_info` and `measure_list` alike: the same displayed points give the same circle as on

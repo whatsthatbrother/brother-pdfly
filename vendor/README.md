@@ -27,6 +27,7 @@ workspace dependencies are written out. Changes of ours, marked `Brother Pdfly p
 - a Type 1 program in a `/FontFile3` is read as one (#6990);
 - a font without `/Widths` takes the letters' own advances, and those of the spare letters (`font::set_spare_widths`);
 - offsets are read in 64 bits, or a file over 2 GB is taken for a damaged one (#3976);
+- a text string that starts with a little-endian byte order mark is read as UTF-16LE (#5503, craft-pdf);
 - the headers of objects a table misplaces are found in one pass over the file, not one for each (#3414, craft-pdf);
 - a word such as `1e400`, `+inf` or `-nan` in a dictionary or array is read as null, and a box with a number past any
   value is no box (#6477);

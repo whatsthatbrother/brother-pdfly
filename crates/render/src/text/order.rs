@@ -828,13 +828,22 @@ fn bidi_class(text: &str) -> Bidi {
     }
 }
 
-/// Whether a line of the glyphs `line` is right-to-left: it has more right-to-left letters than left-to-right ones.
+/// Whether a line of the glyphs `line` is right-to-left: it has more right-to-left letters than left-to-right ones,
+/// or one at both its ends, however many product names or addresses stand between them (#8014).
 /// Letters are counted one by one, so a ligature glyph ("ffi") counts each of its letters. Punctuation of a
 /// right-to-left script (a maqaf, an Arabic comma) is not a letter and counts toward neither direction, nor do
 /// nonspacing marks: a mark has the direction of the letter it sits on.
 fn is_rtl_line(glyphs: &[&TextGlyph], line: impl Iterator<Item = usize>) -> bool {
     let (mut rtl, mut ltr) = (0usize, 0usize);
+    // The outermost letters: where along the line each is, and whether it is right-to-left.
+    let mut ends: Option<[(f32, bool); 2]> = None;
     for g in line.filter_map(|i| glyphs.get(i)) {
+        if let Some(c) = g.text.chars().find(|c| c.is_alphabetic()) {
+            let [x0, y0, x1, y1] = g.rect;
+            let at = (x0.midpoint(x1) * g.direction[0] + y0.midpoint(y1) * g.direction[1], is_rtl(c));
+            let [first, last] = ends.unwrap_or([at; 2]);
+            ends = Some([if at.0 < first.0 { at } else { first }, if at.0 > last.0 { at } else { last }]);
+        }
         for c in g.text.chars().filter(|&c| unicode_bidi::bidi_class(c) != unicode_bidi::BidiClass::NSM) {
             if is_rtl(c) && c.is_alphabetic() {
                 rtl = rtl.saturating_add(1);
@@ -843,7 +852,7 @@ fn is_rtl_line(glyphs: &[&TextGlyph], line: impl Iterator<Item = usize>) -> bool
             }
         }
     }
-    rtl > ltr
+    rtl > ltr || matches!(ends, Some([(_, true), (_, true)]))
 }
 
 /// Whether `text` is only nonspacing marks (bidi class NSM). Such a glyph counts toward neither direction of a line:

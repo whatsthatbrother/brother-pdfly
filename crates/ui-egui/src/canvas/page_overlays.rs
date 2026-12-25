@@ -47,8 +47,8 @@ pub(crate) enum LinkEvent {
     /// A click followed the link, or the web address written as page text. `javascript` is the page and
     /// index of the link when its action is a script, which the caller runs with the link's identity.
     Follow {
-        /// Where the link goes.
-        target: LinkTarget,
+        /// Where the link goes, then the actions chained after that.
+        chain: Vec<LinkTarget>,
         /// The page and index of a link whose action is JavaScript.
         javascript: Option<(usize, usize)>,
     },
@@ -282,12 +282,12 @@ impl LinksOnPage<'_> {
             Owner::Link { index } => {
                 let link = self.info.links.iter().find(|l| l.page == self.page && l.index == index)?;
                 let javascript = matches!(link.target, LinkTarget::JavaScript(_)).then_some((link.page, link.index));
-                Some(LinkEvent::Follow { target: link.target.clone(), javascript })
+                Some(LinkEvent::Follow { chain: std::iter::once(&link.target).chain(&link.then).cloned().collect(), javascript })
             }
             Owner::TextLink { index } => {
                 let (_, found) = self.session.text_links.get(&self.page)?;
                 let uri = found.get(index)?.uri.clone();
-                Some(LinkEvent::Follow { target: LinkTarget::Uri(uri), javascript: None })
+                Some(LinkEvent::Follow { chain: vec![LinkTarget::Uri(uri)], javascript: None })
             }
             _ => None,
         }

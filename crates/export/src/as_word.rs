@@ -135,7 +135,7 @@ fn language(tag: &str) -> CharProps {
     }
 }
 
-/// The styles: the body text in `font`, in the document's language, and two heading levels.
+/// The styles: the body text in `font`, in the document's language, and the heading levels.
 fn styles(font: &str, lang: Option<&str>) -> StyleSheet {
     let mut s = StyleSheet { styles: Vec::new(), ..StyleSheet::default() };
     s.default_chr = CharProps { font: Some(font.to_string()), ..language_tag(lang).map(language).unwrap_or_default() };
@@ -144,7 +144,7 @@ fn styles(font: &str, lang: Option<&str>) -> StyleSheet {
     s.default_para_present = true;
     let normal = ParaProps { space_after: Some(6.0), ..ParaProps::default() };
     s.styles.push(Style { id: "Normal".into(), name: "Normal".into(), default: true, builtin: true, para: normal, ..Style::default() });
-    for (lvl, before) in [(1u8, 12.0f32), (2, 10.0)] {
+    for (lvl, before) in [(1u8, 12.0f32), (2, 10.0), (3, 10.0), (4, 10.0), (5, 10.0), (6, 10.0)] {
         s.styles.push(Style {
             id: format!("Heading{lvl}"),
             name: format!("heading {lvl}"),
@@ -227,7 +227,7 @@ impl<'a> Builder<'a> {
         match it {
             Item::Para(runs, lvl) => {
                 let mut p = Paragraph::new();
-                if matches!(lvl, 1 | 2) {
+                if matches!(lvl, 1..=6) {
                     p.props.style = Some(format!("Heading{lvl}"));
                 }
                 p.props.bidi = runs_right_to_left(runs.iter().map(|r| r.text.as_str())).then_some(true);

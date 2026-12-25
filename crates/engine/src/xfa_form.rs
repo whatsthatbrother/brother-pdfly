@@ -54,15 +54,21 @@ fn xfa_field_data(doc: &pdfcraft_cos::Document) -> Vec<pdfcraft_xfa::FieldDatum>
 /// `datasets`: the stream this edit already wrote, replaced in place rather than added again
 /// (and set to the one written).
 /// `tpl`: the form's parsed template when the document has one cached (else it is parsed).
+/// `changed`: the fields the edit set. Other fields bound to the same data take their value.
 pub(crate) fn xfa_sync_datasets(
     doc: &mut pdfcraft_cos::Document,
     tpl: Option<&pdfcraft_xfa::model::Template>,
+    changed: &[String],
     datasets: &mut Option<pdfcraft_cos::ObjRef>,
 ) -> Result<Vec<String>, String> {
     let data = xfa_field_data(doc);
-    let r = pdfcraft_xfa::write_datasets_with(doc, tpl, &data, *datasets).map_err(|e| e.to_string())?;
+    let r = pdfcraft_xfa::write_datasets_with(doc, tpl, &data, changed, *datasets).map_err(|e| e.to_string())?;
     if r.stream.is_some() {
         *datasets = r.stream;
+    }
+    if !r.follow.is_empty() {
+        let shared = r.follow.into_iter().collect();
+        take_datasets_values(doc, Some(&shared))?;
     }
     Ok(r.warnings)
 }
@@ -293,7 +299,15 @@ pub(crate) fn xfa_after_data_change(doc: &mut pdfcraft_cos::Document, cx: &mut E
 /// Give the fields the values the XFA datasets hold (a form filled in another viewer). Returns
 /// the names of the fields that changed.
 pub(crate) fn xfa_values_from_datasets(doc: &mut pdfcraft_cos::Document) -> Result<Vec<String>, String> {
-    let data = xfa_field_data(doc);
+    take_datasets_values(doc, None)
+}
+
+/// [`xfa_values_from_datasets`], for the fields named in `only` when given.
+fn take_datasets_values(doc: &mut pdfcraft_cos::Document, only: Option<&std::collections::HashSet<String>>) -> Result<Vec<String>, String> {
+    let mut data = xfa_field_data(doc);
+    if let Some(only) = only {
+        data.retain(|d| only.contains(&d.name));
+    }
     let fields = pdfcraft_forms::fields(doc);
     // The first field of each name, as a lookup by name would find it.
     let mut by_name = std::collections::HashMap::new();

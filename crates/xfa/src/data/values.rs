@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use super::dates::{data_date_pattern, data_to_iso, iso_to_data, iso_to_pattern, pattern_to_iso};
 use super::path::{data_path, parse_datasets, som_to_path};
 use super::times::{canonical_to_pattern, pattern_to_canonical, shows_data_time};
@@ -200,13 +202,14 @@ pub(super) fn path_of(tpl: Option<&Template>, som: &str) -> DataPath {
 }
 
 /// The values the datasets should hold for `fields`, by data path: dates in each field's data
-/// picture (or ISO), check and radio states, choice values as saved.
-pub(super) fn wanted(doc: &Document, fields: &[FieldDatum], tpl: Option<&Template>) -> Vec<Want> {
+/// picture (or ISO), check and radio states, choice values as saved. Each with its field's place
+/// in `fields`.
+pub(super) fn wanted(doc: &Document, fields: &[FieldDatum], tpl: Option<&Template>) -> Vec<(usize, Want)> {
     let mut out = Vec::new();
     // The datasets as they are, read once and only for a time field.
     let data = std::cell::OnceCell::new();
     let data = || data.get_or_init(|| crate::read_packets(doc).ok().flatten().and_then(|p| parse_datasets(&p.xdp)));
-    for f in fields {
+    for (field, f) in fields.iter().enumerate() {
         let som = som_of(doc, f);
         let path = path_of(tpl, &som);
         if path.is_empty() {
@@ -234,7 +237,7 @@ pub(super) fn wanted(doc: &Document, fields: &[FieldDatum], tpl: Option<&Templat
             FieldData::Radio(sel) => radio_dataset_value(doc, f, sel),
             FieldData::None => continue,
         };
-        out.push(Want { som, path, text, ensure: false });
+        out.push((field, Want { som, path, text, ensure: false }));
     }
     out
 }
@@ -261,23 +264,70 @@ fn values_at(doc: &Document, tpl: Option<&Template>, fields: &[FieldDatum]) -> V
         let som = som_of(doc, f);
         let path = path_of(tpl, &som);
         let Some(text) = data.value_at(&path) else { continue };
-        let text = text.as_str();
-        let value = match &f.data {
-            FieldData::Text(_) if let Some(ps) = time_patterns_of(doc, f) => FieldData::Text(canonical_to_pattern(text, &ps[0])),
-            FieldData::Text(_) => FieldData::Text(match date_pattern_of(doc, f) {
-                Some(pat) => iso_to_pattern(&data_to_iso(text, data_date_pattern(tpl, &som).as_deref()), &pat),
-                None => text.to_string(),
-            }),
-            FieldData::Check(_) => {
-                let (on, _) = items_of(doc, f);
-                FieldData::Check(is_on(text, &on))
-            }
-            FieldData::Radio(_) => FieldData::Radio((!text.trim().is_empty()).then(|| text.trim().to_string())),
-            FieldData::None => continue,
-        };
-        out.push((f.name.clone(), value));
+        if let Some(value) = shown(doc, tpl, f, &som, &text) {
+            out.push((f.name.clone(), value));
+        }
     }
     out
+}
+
+/// What the field `f`, at `som`, shows for the data value `text`; `None` for one that shows none.
+fn shown(doc: &Document, tpl: Option<&Template>, f: &FieldDatum, som: &str, text: &str) -> Option<FieldData> {
+    Some(match &f.data {
+        FieldData::Text(_) if let Some(ps) = time_patterns_of(doc, f) => FieldData::Text(canonical_to_pattern(text, &ps[0])),
+        FieldData::Text(_) => FieldData::Text(match date_pattern_of(doc, f) {
+            Some(pat) => iso_to_pattern(&data_to_iso(text, data_date_pattern(tpl, som).as_deref()), &pat),
+            None => text.to_string(),
+        }),
+        FieldData::Check(_) => {
+            let (on, _) = items_of(doc, f);
+            FieldData::Check(is_on(text, &on))
+        }
+        FieldData::Radio(_) => FieldData::Radio((!text.trim().is_empty()).then(|| text.trim().to_string())),
+        FieldData::None => return None,
+    })
+}
+
+/// Of `wants`, those several of `fields` bind to the same data node for (upstream report #3885):
+/// only the one whose field was changed is kept, so the node takes its value and not that of
+/// whichever field comes last. `changed` names the fields an edit set; with none of them in a
+/// group, it is the last field that shows another value than the data. Returns the names of the
+/// fields that then hold another value than the node.
+pub(super) fn settle_shared(
+    doc: &Document,
+    tpl: Option<&Template>,
+    fields: &[FieldDatum],
+    changed: &[String],
+    wants: Vec<(usize, Want)>,
+) -> (Vec<Want>, Vec<String>) {
+    let mut groups: HashMap<&DataPath, Vec<(usize, &FieldDatum, &Want)>> = HashMap::new();
+    for (i, (field, w)) in wants.iter().enumerate() {
+        if let Some(f) = fields.get(*field) {
+            groups.entry(&w.path).or_default().push((i, f, w));
+        }
+    }
+    groups.retain(|_, g| g.len() > 1);
+    let mut dropped = HashSet::new();
+    let mut follow = Vec::new();
+    if !groups.is_empty() {
+        let data = crate::read_packets(doc).ok().flatten().and_then(|p| parse_datasets(&p.xdp));
+        for (path, group) in &groups {
+            let old = data.as_ref().and_then(|d| d.value_at(path)).unwrap_or_default();
+            // A value the data writes another way (a date's other form) is not a change.
+            let differs = |f: &FieldDatum, w: &Want| w.text != old && shown(doc, tpl, f, &w.som, &old).as_ref() != Some(&f.data);
+            let kept =
+                group.iter().rfind(|(_, f, _)| changed.contains(&f.name)).or_else(|| group.iter().rfind(|(_, f, w)| differs(f, w))).or(group.last());
+            let Some((kept, _, value)) = kept else { continue };
+            for (i, f, w) in group.iter().filter(|(i, ..)| i != kept) {
+                dropped.insert(*i);
+                if w.text != value.text {
+                    follow.push(f.name.clone());
+                }
+            }
+        }
+    }
+    let wants = wants.into_iter().enumerate().filter(|(i, _)| !dropped.contains(i)).map(|(_, (_, w))| w).collect();
+    (wants, follow)
 }
 
 /// Does a data value mean "checked" for a button whose on value is `on`?

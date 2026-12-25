@@ -93,7 +93,7 @@ impl Session {
             if !typed.is_empty() && doc.info.xfa.is_some() {
                 let mut datasets = None;
                 // `eprintln!` panics on a broken stderr pipe, which would leave the document half rebased.
-                match xfa_sync_datasets(&mut editor.cos, doc.xfa_template.as_deref(), &mut datasets) {
+                match xfa_sync_datasets(&mut editor.cos, doc.xfa_template.as_deref(), &[], &mut datasets) {
                     Ok(warnings) if warnings.is_empty() => {}
                     // The warnings can name form fields, so only their number is printed.
                     Ok(warnings) => {

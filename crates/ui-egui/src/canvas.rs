@@ -920,6 +920,27 @@ pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usi
     None
 }
 
+/// What a click on a link runs: its actions in order, and its page and index when that is a script.
+type ClickedLink = (Vec<LinkTarget>, Option<(usize, usize)>);
+
+/// Runs what a clicked link does: its action, then those chained after it. The changes they make to the
+/// form are one step to undo.
+pub(crate) fn follow_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, chain: Vec<LinkTarget>) -> Option<LinkOpen> {
+    use pdfcraft_engine::Edit;
+    let mut open = None;
+    let mut edits: Vec<Edit> = Vec::new();
+    for target in chain {
+        open = follow_link(app, ctx, index, Some(target)).or(open);
+        match app.views[index].session.pending_edit.take() {
+            Some(Edit::Batch { edits: more, .. }) if !edits.is_empty() => edits.extend(more),
+            Some(edit) => edits.push(edit),
+            None => {}
+        }
+    }
+    app.views[index].session.pending_edit = if edits.len() > 1 { Some(Edit::Batch { label: "Link".into(), edits }) } else { edits.pop() };
+    open
+}
+
 /// A Snapshot area's bar choice, a signature rectangle drawn, or an empty signature field clicked.
 /// Returns the tool to go on with.
 fn finish_sign_requests(
@@ -1052,7 +1073,7 @@ struct BodyOut {
     /// Where the canvas menu opens: a secondary press the tool did not take, or the Menu key.
     context: Option<ContextRequest>,
     /// The link clicked, and the JavaScript link by page and annotation index (0-based).
-    link: Option<(LinkTarget, Option<(usize, usize)>)>,
+    link: Option<ClickedLink>,
     /// The running tool finished and the app goes back to the Select tool (a stamp placed, a crop committed, Add
     /// text done, a field placed).
     back_to_select: bool,
@@ -1293,7 +1314,7 @@ fn route_press(
             let event = links_of(session, cx, body).read(press);
             if let Some(event) = event {
                 match event {
-                    LinkEvent::Follow { target, javascript } => out.link = Some((target, javascript)),
+                    LinkEvent::Follow { chain, javascript } => out.link = Some((chain, javascript)),
                     LinkEvent::Select { .. } | LinkEvent::Context { .. } => crate::link_ui::link_edit_press(&mut session.links, &event),
                 }
             }
@@ -1470,7 +1491,7 @@ fn page_before(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallb
         && let Some(event) = links_of(session, cx, body).activate(owner, page)
     {
         match event {
-            LinkEvent::Follow { target, javascript } => out.link = Some((target, javascript)),
+            LinkEvent::Follow { chain, javascript } => out.link = Some((chain, javascript)),
             LinkEvent::Select { .. } | LinkEvent::Context { .. } => crate::link_ui::link_edit_press(&mut session.links, &event),
         }
     }
@@ -2198,7 +2219,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     }
     let prepare = body_out.prepare.take().unwrap_or_default();
     let field_props = prepare.properties.then(|| view.session.prepare.selected.clone()).flatten();
-    let (clicked_link, javascript_link) = body_out.link.take().map_or((None, None), |(target, js)| (Some(target), js));
+    let (clicked_link, javascript_link) = body_out.link.take().unwrap_or_default();
     // In full screen a secondary click turns the page, so the page menu must not open on it.
     let menu_for = view.session.menu_for.as_ref().map(|(_, owner)| *owner);
     let pick = if presenting {
@@ -2261,7 +2282,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     if let Some((page, area)) = body_out.snapshot {
         app.finish_marquee(ui.ctx(), index, (page, area));
     }
-    let link_open = follow_link(app, ui.ctx(), index, clicked_link);
+    let link_open = if clicked_link.is_empty() { None } else { follow_chain(app, ui.ctx(), index, clicked_link) };
     if let Some((page, link)) = javascript_link {
         app.run_link_script(ui.ctx(), doc_id, page, link);
     }

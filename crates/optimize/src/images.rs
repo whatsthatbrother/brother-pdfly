@@ -74,6 +74,8 @@ struct Walk<'a> {
     /// False once a use may have been missed (depth or work limit).
     complete: bool,
     out: HashMap<ObjRef, ImageMeasurement>,
+    /// Placements of inline images, in reports.
+    inline: Vec<ImageMeasurement>,
     /// Reports retain measurable uses separately from unusable transforms.
     reporting: bool,
     /// Images drawn or listed at least once where `/DefaultGray` or `/DefaultRGB` is in force, by
@@ -99,6 +101,28 @@ enum Entry {
 struct Read {
     entries: HashSet<(u32, u32, Entry)>,
     roots: HashSet<u32>,
+}
+
+/// Most inline image placements a report lists.
+const MAX_INLINE: usize = 10_000;
+
+/// Whether `op` paints with the fill colour, and with the stroke colour. Text counts as filled.
+fn paints(op: &[u8]) -> (bool, bool) {
+    match op {
+        b"f" | b"F" | b"f*" | b"Tj" | b"TJ" | b"'" | b"\"" => (true, false),
+        b"S" | b"s" => (false, true),
+        b"B" | b"B*" | b"b" | b"b*" => (true, true),
+        _ => (false, false),
+    }
+}
+
+/// The resolution of a `pixels` image drawn through `matrix`; `None` for one that can't be measured.
+fn placed(pixels: [u32; 2], matrix: Matrix, in_form: bool) -> Option<ImageMeasurement> {
+    let [a, b, c, d, ..] = matrix.0;
+    let (sx, sy) = (a.hypot(b), c.hypot(d));
+    let ppi = (f64::from(pixels[0]) / (sx / 72.0)).min(f64::from(pixels[1]) / (sy / 72.0));
+    let measurable = pixels[0] > 0 && pixels[1] > 0 && sx > 1e-6 && sy > 1e-6 && sx.is_finite() && sy.is_finite() && ppi.is_finite();
+    measurable.then_some(ImageMeasurement { ppi, pixels, size_pt: [sx, sy], in_form, unmeasurable: 0 })
 }
 
 impl Walk<'_> {
@@ -127,8 +151,31 @@ impl Walk<'_> {
             }
         }
         let mut stack = vec![ctm];
+        // In a report, the patterns set as the fill and the stroke colour, and those saved by `q`.
+        let mut colours: [Option<ObjRef>; 2] = [None; 2];
+        let mut saved = Vec::new();
         for op in pdfcraft_content::parse(data).ops {
             let top = stack.last().copied().unwrap_or(ctm);
+            if self.reporting {
+                match op.op.as_slice() {
+                    b"q" => saved.push(colours),
+                    b"Q" => colours = saved.pop().unwrap_or(colours),
+                    b"cs" | b"sc" | b"g" | b"rg" | b"k" => colours[0] = None,
+                    b"CS" | b"SC" | b"G" | b"RG" | b"K" => colours[1] = None,
+                    b"scn" => colours[0] = named_pattern(doc, resources, &op),
+                    b"SCN" => colours[1] = named_pattern(doc, resources, &op),
+                    b"BI" => self.inline_image(op.inline.as_ref().map(|(dict, _)| dict), top),
+                    other => {
+                        let (fill, stroke) = paints(other);
+                        for pattern in [colours[0].filter(|_| fill), colours[1].filter(|_| stroke)].into_iter().flatten() {
+                            // Its matrix is from the stream's own space, whatever `cm` says (§8.7.3.1).
+                            if let Object::Stream(s) = &*doc.get(pattern) {
+                                self.form(pattern, s, (resources, holder), ctm, defaults);
+                            }
+                        }
+                    }
+                }
+            }
             match op.op.as_slice() {
                 b"q" => stack.push(top),
                 b"Q" if stack.len() > 1 => {
@@ -186,6 +233,17 @@ impl Walk<'_> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Notes an inline image drawn through `matrix`.
+    fn inline_image(&mut self, dict: Option<&Dict>, matrix: Matrix) {
+        let side =
+            |short: &[u8], long: &[u8]| dict.and_then(|d| d.int(short).or_else(|| d.int(long))).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        let pixels = [side(b"W", b"Width"), side(b"H", b"Height")];
+        if self.inline.len() < MAX_INLINE {
+            let unusable = ImageMeasurement { ppi: f64::NAN, pixels, size_pt: [0.0; 2], in_form: false, unmeasurable: 1 };
+            self.inline.push(placed(pixels, matrix, !self.path.is_empty()).unwrap_or(unusable));
         }
     }
 
@@ -271,6 +329,13 @@ impl Walk<'_> {
     }
 }
 
+/// The tiling pattern a `scn` or `SCN` names.
+fn named_pattern(doc: &Document, resources: &Dict, op: &pdfcraft_content::Op) -> Option<ObjRef> {
+    let name = op.operands.last()?.as_name()?;
+    let pattern = doc.resolve(resources.get(b"Pattern")?).as_dict()?.reference(name)?;
+    matches!(&*doc.get(pattern), Object::Stream(s) if s.dict.int(b"PatternType") == Some(1)).then_some(pattern)
+}
+
 /// Whether `resources` remap a device colour space an image may be moved between, so that the
 /// same samples would be drawn otherwise: `/DefaultGray` or `/DefaultRGB` (ISO 32000-2 §8.6.5.6).
 fn remaps_device_spaces(doc: &Document, resources: &Dict) -> bool {
@@ -284,7 +349,7 @@ fn remaps_device_spaces(doc: &Document, resources: &Dict) -> bool {
 /// decode within its budget or is damaged partway, every image is given `INFINITY` (never
 /// resampled), since its largest use may be among those missed.
 pub fn effective_resolutions(doc: &Document, pages: &[ObjRef]) -> HashMap<ObjRef, f64> {
-    let Ok((images, ..)) = walk_pages(doc, pages, false, &mut |_| true) else { return HashMap::new() };
+    let Ok(PagesWalked { images, .. }) = walk_pages(doc, pages, false, &mut |_| true) else { return HashMap::new() };
     images.into_iter().map(|(r, image)| (r, image.ppi)).collect()
 }
 
@@ -305,14 +370,24 @@ pub struct ImageMeasurement {
 
 /// The lowest-ppi measurable placement, retaining its dimensions and counting unusable Form uses.
 /// On a tie the first placement wins. Dimensions must not be used when `ppi` is not finite.
-pub fn image_measurements(doc: &Document, pages: &[ObjRef]) -> HashMap<ObjRef, ImageMeasurement> {
-    let Ok((images, ..)) = walk_pages(doc, pages, true, &mut |_| true) else { return HashMap::new() };
-    images
+///
+/// Images a tiling pattern paints count too (as inside a Form), and the inline images come apart,
+/// one measurement for each placement.
+pub fn image_measurements(doc: &Document, pages: &[ObjRef]) -> (HashMap<ObjRef, ImageMeasurement>, Vec<ImageMeasurement>) {
+    walk_pages(doc, pages, true, &mut |_| true).map(|walked| (walked.images, walked.inline)).unwrap_or_default()
 }
 
-/// What a walk of the pages found: each image's resolution, the images under remapped device
-/// spaces, and the references followed.
-type PagesWalked = (HashMap<ObjRef, ImageMeasurement>, HashSet<u32>, Read);
+/// What a walk of the pages found.
+struct PagesWalked {
+    /// Each image's resolution.
+    images: HashMap<ObjRef, ImageMeasurement>,
+    /// The placements of inline images (reports only).
+    inline: Vec<ImageMeasurement>,
+    /// The images under remapped device spaces.
+    defaults: HashSet<u32>,
+    /// The references followed.
+    read: Read,
+}
 
 /// [`effective_resolutions`], the images drawn or listed where `/DefaultGray` or `/DefaultRGB` is
 /// in force, by object number (all of them when a use may have been missed), and the references
@@ -329,6 +404,7 @@ fn walk_pages(doc: &Document, pages: &[ObjRef], reporting: bool, tick: &mut dyn 
         budget: DecodeBudget::page(),
         complete: true,
         out: HashMap::new(),
+        inline: Vec::new(),
         reporting,
         defaults: HashSet::new(),
         read: Read::default(),
@@ -355,7 +431,7 @@ fn walk_pages(doc: &Document, pages: &[ObjRef], reporting: bool, tick: &mut dyn 
         walk.out.values_mut().for_each(|v| v.ppi = f64::INFINITY);
         walk.defaults.extend(walk.out.keys().map(|r| r.num));
     }
-    Ok((walk.out, walk.defaults, walk.read))
+    Ok(PagesWalked { images: walk.out, inline: walk.inline, defaults: walk.defaults, read: walk.read })
 }
 
 /// Whether image `r` is one [`one_bit`] may make grey: eight-bit `DeviceRGB`, not in an image codec.
@@ -1482,7 +1558,8 @@ pub(crate) fn run(
     progress: &mut dyn FnMut(Stage) -> bool,
     budget: &mut ImageBudget,
 ) -> Result<(), OptimizeError> {
-    let (ppi, mut defaults, read) = walk_pages(doc, pages, false, &mut |done| progress(Stage::Reading { done, total: pages.len() }))?;
+    let PagesWalked { images: ppi, mut defaults, read, .. } =
+        walk_pages(doc, pages, false, &mut |done| progress(Stage::Reading { done, total: pages.len() }))?;
     // Black-and-white RGB becomes grey, which default colour spaces would draw otherwise, and an
     // indexed image's palette says which of its samples a resampled one keeps, which they may
     // change: one used where the walk didn't look may be drawn so.
