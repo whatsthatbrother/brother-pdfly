@@ -72,40 +72,32 @@ if ($app) {
   Check 'it offers no update of its own' (-not ($names -match '^Update and Restart$'))
 }
 Check 'it is still open' ($null -ne (App))
-# As Explorer opens a PDF with it: Windows starts the package for that file, with the path as the manifest says.
+# As Explorer opens a PDF with it: by the name Windows gave the package's PDF entry.
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IActivation {
-  int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid);
-  [PreserveSig] int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint pid);
-}
-[ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")] class Activation { }
 public static class Opens {
-  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHCreateItemFromParsingName(string path, IntPtr bind, ref Guid id, out IntPtr item);
-  [DllImport("shell32.dll", PreserveSig = false)] static extern void SHCreateShellItemArrayFromShellItem(IntPtr item, ref Guid id, out IntPtr items);
-  public static string File(string app, string path, string verb) {
-    var one = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"); var many = new Guid("b63ea76d-1f85-456f-a19c-48159efa858b");
-    IntPtr item, items; SHCreateItemFromParsingName(path, IntPtr.Zero, ref one, out item); SHCreateShellItemArrayFromShellItem(item, ref many, out items);
-    uint pid; int code = ((IActivation)new Activation()).ActivateForFile(app, items, verb, out pid); return code == 0 ? "started" : "0x" + code.ToString("X8");
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info {
+    public int size; public uint mask; public IntPtr window; public string verb, file, parameters, directory; public int show; public IntPtr instance, ids;
+    public string type; public IntPtr key; public uint hotkey; public IntPtr icon, process;
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ShellExecuteExW(ref Info info);
+  // 0x401: the program by its entry's name, and no message box when it can't start.
+  public static string File(string type, string path, string verb) {
+    var info = new Info { mask = 0x401, verb = verb, file = path, type = type, show = 1 }; info.size = Marshal.SizeOf(info);
+    return ShellExecuteExW(ref info) ? "started" : "error " + Marshal.GetLastWin32Error();
   }
 }
 '@
-$how = [Opens]::File("$($got.PackageFamilyName)!Pdfly", $pdf, 'open')
-if ($how -ne 'started') {
-  # A computer with User Account Control off, as this one may be, starts no package for a file. The same program
-  # with the same path then, started inside the package.
-  Note "the file by Windows' own way: $how (User Account Control: $((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA))"
-  Invoke-CommandInDesktopPackage -PackageFamilyName $got.PackageFamilyName -AppId 'Pdfly' -Command (Join-Path $got.InstallLocation 'brother-pdfly.exe') -Args "`"$pdf`""
-}
+$ids = @((Get-Item 'HKCU:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction SilentlyContinue).Property -match '^AppX')
+Check "Windows offers it for PDF files ($($ids -join ', '))" ($ids.Count -eq 1)
+$first = (App).Id
+$how = [Opens]::File("$ids", $pdf, 'open')
 $title = Wait-For 60 { $a = App; if ($a -and $a.MainWindowTitle -like '*store check*') { $a.MainWindowTitle } }
 Start-Sleep 3; Shot 'store-2-document'
 $windows = @(Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0)
-Note "the file: $how; $(@(Get-Process brother-pdfly -ErrorAction SilentlyContinue).Count) processes, windows: $(($windows | ForEach-Object MainWindowTitle) -join ' / ')"
+Note "the file: $how; the first window was process $first; $(@(Get-Process brother-pdfly -ErrorAction SilentlyContinue).Count) processes, windows: $(($windows | ForEach-Object MainWindowTitle) -join ' / ')"
 Get-CimInstance Win32_Process -Filter "Name = 'brother-pdfly.exe'" | ForEach-Object { Note "  $($_.ProcessId) $($_.CommandLine)" }
 Check "a PDF opens in the window that is open ($title)" ([bool]$title -and $windows.Count -eq 1)
-$ids = (Get-Item 'HKCU:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction SilentlyContinue).Property
-Check "Windows offers it for PDF files ($($ids -join ', '))" ([bool]($ids -match '^AppX'))
 
 # ---- closing: settings stay in the package, and go with it
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
