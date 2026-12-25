@@ -60,6 +60,15 @@ Write-Output (Said $alias 'run', '--script', (Join-Path $dir 'steps.json'), '--r
 $pdf = Join-Path $dir 'store check.pdf'
 Check 'a file it saves in Documents is there for every program' ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 0)
 
+# PROBE
+New-Item -ItemType Directory -Force C:\probe | Out-Null; Copy-Item (Join-Path $PSScriptRoot 'probe.ps1') C:\probe
+$pw = (Get-Command pwsh).Source
+foreach ($role in 'listen', 'connect') {
+  Invoke-CommandInDesktopPackage -PackageFamilyName $got.PackageFamilyName -AppId 'Pdfly' -Command $pw -Args "-NoProfile -File C:\probe\probe.ps1 $role $($got.PackageFamilyName)" -PreventBreakaway
+  Start-Sleep 15
+}
+Get-Content C:\probe\*.txt | ForEach-Object { Write-Output "PROBE $_" }
+# END
 # ---- the window
 Start-Process "shell:AppsFolder\$($got.PackageFamilyName)!Pdfly"
 $app = Wait-For 90 { App }
