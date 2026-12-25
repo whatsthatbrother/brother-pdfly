@@ -985,6 +985,29 @@ fn line_nominal_width(
     })
 }
 
+/// The letter spacing, in text space, that a line has only from the numbers between its letters, as PowerPoint
+/// writes condensed text: every word is narrower, or wider, than its letters are by as much for each letter.
+/// Fitted by its width alone, such a line was written in narrower letters. `None` for one without it.
+fn letter_spacing(source: &TextLine, m: &Metrics) -> Option<f64> {
+    let state = &source.origin.state;
+    let size = state.font.as_ref().map(|(_, size)| *size).filter(|size| *size > 0.0)?;
+    let unit = source.origin.k * state.scale;
+    let words: Vec<&str> = source.text.split_whitespace().collect();
+    let whole = source.upright() && source.runs.iter().all(|run| run.3 == source.font) && source_encodes(m, &source.text);
+    if !whole || unit <= 0.0 || words.len() != source.ink.len() || pdfcraft_fonts::source_shaping::required(&source.text) {
+        return None;
+    }
+    // How much wider each word is than its letters, and over how many steps from one letter to the next.
+    let wider = words.iter().zip(&source.ink).filter_map(|(word, ink)| {
+        let steps = word.chars().count().checked_sub(1).filter(|steps| *steps > 0)? as f64;
+        Some(((ink[2] - ink[0]) / unit - source_width(m, word, size, 0.0, state.char_spacing, 0.0), steps))
+    });
+    let wider: Vec<(f64, f64)> = wider.collect();
+    let spacing = wider.iter().map(|(by, _)| by).sum::<f64>() / wider.iter().map(|(_, steps)| steps).sum::<f64>();
+    let even = wider.len() > 2 && wider.iter().all(|(by, steps)| (by / steps - spacing).abs() < size * 0.015);
+    (even && (size * 0.015..size * 0.2).contains(&spacing.abs())).then_some(spacing)
+}
+
 /// The horizontal scale that makes each source line, rewritten in its own font and text state,
 /// as wide as it is drawn (TJ kerning and justification are not in the text state), clamped to
 /// 50–200 %. A line joined across several resources of one font is measured run by run, each run
@@ -2422,7 +2445,9 @@ fn show_stretched(
 fn justified_gap(words: &[StyledChar], natural: f64, room: f64, wrapped: bool) -> f64 {
     let spaces = words.iter().filter(|c| c.0 == ' ').count();
     let gap = (room - natural) / spaces as f64;
-    if spaces == 0 || !gap.is_finite() || (!wrapped && natural < room * 0.75) { 0.0 } else { gap }
+    // One that wraps early does so for a break kept after a hyphen: "the ac-" would stand a column apart.
+    let short = if wrapped { 0.6 } else { 0.75 };
+    if spaces == 0 || !gap.is_finite() || natural < room * short { 0.0 } else { gap }
 }
 
 /// The word spaces between the first and the last glyph of a joined row.
@@ -2547,14 +2572,17 @@ pub(crate) fn rewrite_styled_block(
         }
     }
     let block = layout_block.as_ref();
+    let mut res = p.dict.get(b"Resources").and_then(|resource| doc.resolve(resource).as_dict().cloned()).unwrap_or_default();
+    let (mut fonts, mut metrics) = page_font_metrics(doc, &res, block, &styled.lines);
+    for line in &mut styled.lines {
+        line.origin.state.char_spacing += metrics.get(&line.font).and_then(|m| letter_spacing(line, m)).unwrap_or(0.0);
+    }
     let lines = styled.lines.as_slice();
     // apply_range_styles starts with the original lines in their source order.
     let first = &lines[first_index];
     let styled_spans = styled.spans;
     let underlines = styled.underlines;
     let overrides = styled.overrides;
-    let mut res = p.dict.get(b"Resources").and_then(|resource| doc.resolve(resource).as_dict().cloned()).unwrap_or_default();
-    let (mut fonts, mut metrics) = page_font_metrics(doc, &res, block, lines);
     let (dx, dy, mut width) = paragraph_geometry(crop, row_end(doc, page, source_block, source_lines), axes, block, style)?;
     // Trailing spaces can reach past the edge the rows are justified to.
     if style.width.is_none() && flow.justified && flow.right > block.rect[0] {
@@ -2563,6 +2591,7 @@ pub(crate) fn rewrite_styled_block(
     let joined = joined_rows(doc, &p, (&fonts, &metrics), source_block, source_lines, (draft, style), &flow)?;
     // Rows that run from the right end where the paragraph's do, unless it is set from the left.
     let from_right = joined.is_some() && runs_from_right(block, lines, draft, centered);
+    let right_aligned = !centered && !flow.justified && super::flow::is_right_aligned(block, lines);
     width = right_to_left_width(from_right && style.width.is_none() && !flow.justified, block, crop[0] + 36.0 - dx).unwrap_or(width);
     let prepared = CharacterPreparation {
         doc,
@@ -2758,7 +2787,7 @@ pub(crate) fn rewrite_styled_block(
         let w = measured.get(row_index).copied().unwrap_or(0.0);
         // The row's own alignment, or the paragraph's.
         let asked = row_lines.get(row_index).and_then(|l| style.aligns.get(*l)).copied().flatten().or(style.align);
-        let align = asked.unwrap_or_else(|| own_align(centered, flow.justified, from_right));
+        let align = asked.unwrap_or_else(|| own_align(centered, flow.justified, from_right || right_aligned));
         let inset = flow.inset(row_index);
         // A justified row that runs from the right takes the paragraph's width, whichever row stood there.
         let own = style.width.is_none() && asked.is_none() && !(from_right && align == crate::added::Align::Justify);

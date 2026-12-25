@@ -529,9 +529,8 @@ impl Session {
             let letters = letters.chars().take(8).chain(more.chars()).collect();
             notices.push(EditNotice::AnotherFont { letters, font: font.trim_end_matches(" Type3").to_owned() });
         }
-        if cx.text_runs_over {
-            notices.push(EditNotice::TextRunsOver);
-        }
+        let runs = [(cx.text_runs_over, EditNotice::TextRunsOver), (cx.text_runs_beside, EditNotice::TextRunsBeside)];
+        notices.extend(runs.into_iter().filter(|(does, _)| *does).map(|(_, notice)| notice));
         let previous = std::mem::replace(&mut editor.cos, next);
         let keys = keys_after(&edit).unwrap_or_else(|| editor.keys.clone());
         let previous_keys = std::mem::replace(&mut editor.keys, keys);

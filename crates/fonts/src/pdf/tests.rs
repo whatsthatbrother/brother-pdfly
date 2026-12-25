@@ -2372,3 +2372,25 @@ fn widths_the_font_declares_are_told_from_fallbacks() {
     assert!(!implied.width_declared(2), "a CID /W leaves out, with no /DW, takes the implied 1000");
     assert!(cid(&mut doc, Some(500)).width_declared(2));
 }
+
+/// Codes of one byte and of two in one font, as UTF-8 used as an encoding has them: each letter is written in
+/// the length it is read in.
+#[test]
+fn codes_of_several_lengths_are_written_as_they_are_read() {
+    let mut doc = Document::new_empty();
+    let mut stream = |data: &[u8]| Object::Ref(doc.add(Object::Stream(Stream::flate(Dict::new(), data))));
+    let spaces = "3 begincodespacerange <00> <7F> <C280> <DFBF> <E0A080> <EFBFBF> endcodespacerange";
+    let encoding = stream(spaces.as_bytes());
+    let to_unicode = stream(format!("{spaces} 2 beginbfchar <41> <0041> <D0A1> <0421> endbfchar").as_bytes());
+    let descendant = font(&mut doc, vec![("Subtype", Object::name("CIDFontType2")), ("BaseFont", Object::name("Inter"))]);
+    let entries = vec![
+        ("Subtype", Object::name("Type0")),
+        ("BaseFont", Object::name("Inter")),
+        ("Encoding", encoding),
+        ("DescendantFonts", Object::Array(vec![Object::Dict(descendant)])),
+        ("ToUnicode", to_unicode),
+    ];
+    let f = font(&mut doc, entries);
+    let m = Metrics::from_dict(&doc, &f);
+    assert_eq!(m.encode("AСA").as_deref(), Some(b"A\xD0\xA1A".as_slice()));
+}

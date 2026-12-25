@@ -228,3 +228,116 @@ fn an_upright_rule_parts_the_text_beside_it() {
     assert_eq!(texts(""), ["Total All of it"]);
     assert_eq!(texts("102 690 0.5 24 re f"), ["Total", "All of it"]);
 }
+
+/// The entries of a contents page fill their rows with dots, and items can: a longer one must not run its
+/// words into the next.
+#[test]
+fn a_longer_entry_of_a_list_does_not_run_into_the_next() {
+    let entry = |title: &str, number: &str| format!("({title}{} {number}) Tj T*", ".".repeat(60 - title.len()));
+    let contents = format!("{} {} {}", entry("Abstract", "3"), entry("Foreword", "5"), entry("Notation", "7"));
+    let items =
+        "(\\(A\\) Uninformed search over all rows) Tj T* (\\(B\\) Heuristic search over the rows) Tj T* (\\(C\\) Exhaustive search over a row) Tj T*";
+    for (rows, word, longer, next) in
+        [(contents.as_str(), "Foreword", "Foreword and thanks", "Notation"), (items, "Heuristic", "Heuristic or exhaustive", "(C) Exhaustive")]
+    {
+        let mut doc = page(&format!("BT /F1 12 Tf 14.4 TL 72 700 Td {rows} ET"));
+        let (index, draft) = text_blocks(&doc, 0)
+            .unwrap()
+            .into_iter()
+            .enumerate()
+            .find(|(_, b)| b.editor_text.contains(word))
+            .map(|(i, b)| (i, b.editor_text.replace(word, longer)))
+            .unwrap();
+        rewrite_block(&mut doc, 0, index, Some(&draft), &BlockStyle::default()).unwrap();
+        let lines = text_lines(&reopen(&doc), 0).unwrap();
+        assert!(lines.iter().any(|l| l.text.starts_with(next)), "{lines:?}");
+    }
+}
+
+/// Rows set to the right keep their right edge.
+#[test]
+fn a_paragraph_set_to_the_right_stays_there() {
+    let mut doc = page("BT /F1 12 Tf 72 700 Td (The quick brown fox) Tj ET");
+    let text = "The quick brown fox jumps over\nthe lazy dog\nand runs";
+    edit(&mut doc, text, &BlockStyle { align: Some(added::Align::Right), width: Some(200.0), ..Default::default() });
+    // As another program saves it: the rows alone, with nothing that names their alignment.
+    let rows: String = text_lines(&doc, 0)
+        .unwrap()
+        .iter()
+        .map(|l| format!("BT /F1 12 Tf {} {} Td ({}) Tj ET ", l.rect[0], l.baseline()[1], l.text.trim()))
+        .collect();
+    let mut doc = page(&rows);
+    let right = text_lines(&doc, 0).unwrap()[0].rect[2];
+    let draft = text_blocks(&doc, 0).unwrap()[0].editor_text.replace("lazy", "old lazy");
+    let lines = edit(&mut doc, &draft, &BlockStyle::default());
+    assert!(lines.iter().all(|l| (l.rect[2] - right).abs() < 0.5), "{lines:?}");
+}
+
+/// The row a break kept after a hyphen leaves short is not stretched to the full width: its two words
+/// would stand a column apart.
+#[test]
+fn a_short_row_before_a_kept_hyphen_is_not_stretched() {
+    let rows = [
+        "Compilers for languages without types trace the",
+        "loops of a program as it runs, and choose the ac-",
+        "tions to record from what they saw in the loop, and",
+        "stop.",
+    ];
+    let row = |i: usize, text: &str, gap: f64| format!("BT /F1 12 Tf {gap} Tw 72 {} Td ({text}) Tj ET ", 700.0 - 14.4 * i as f64);
+    let full = 300.0;
+    let content: String = rows
+        .iter()
+        .enumerate()
+        .map(|(i, text)| {
+            let natural = text_lines(&page(&row(i, text, 0.0)), 0).unwrap()[0].rect;
+            let gap = (full - (natural[2] - natural[0])) / text.matches(' ').count() as f64;
+            row(i, text, if i + 1 < rows.len() { gap } else { 0.0 })
+        })
+        .collect();
+    let mut doc = page(&content);
+    assert!(text_blocks(&doc, 0).unwrap()[0].justified);
+    let draft = text_blocks(&doc, 0).unwrap()[0].editor_text.replace("choose", "carefully choose");
+    let lines = edit(&mut doc, &draft, &BlockStyle::default());
+    let short: Vec<&TextLine> = lines.iter().filter(|l| l.text.trim_end().ends_with("ac-")).collect();
+    assert!(short.len() == 1 && short[0].rect[2] < 72.0 + full * 0.6, "{lines:?}");
+    assert_eq!(text_blocks(&doc, 0).unwrap().len(), 1, "{lines:?}");
+}
+
+/// A line whose letters stand closer only by the numbers between them (PowerPoint's condensed text) keeps the
+/// shape of its letters, and its paragraph stays one in a tagged page, where each row has its own tag.
+#[test]
+fn condensed_letters_keep_their_shape() {
+    let row = |i: usize, text: &str| {
+        let letters: String = text.chars().map(|c| format!("({c}) 35 ")).collect();
+        format!("/Span << /MCID {i} >> BDC BT /F1 12 Tf 72 {} Td [{letters}] TJ ET EMC ", 700.0 - 14.4 * i as f64)
+    };
+    let rows = [
+        "The quick brown fox jumps over the lazy dog and",
+        "keeps running through the field until it reaches",
+        "the river at the end of the long summer day.",
+    ];
+    let mut doc = page(&rows.iter().enumerate().map(|(i, text)| row(i, text)).collect::<String>());
+    let draft = text_blocks(&doc, 0).unwrap()[0].editor_text.replace("field", "wide field");
+    let lines = edit(&mut doc, &draft, &BlockStyle::default());
+    assert!(lines.iter().any(|l| l.text.contains("wide")), "{lines:?}");
+    let ops = pdfcraft_content::parse(&crate::tests::page_content_bytes(&doc, 0)).ops;
+    let set = |name: &str| -> Vec<f64> { ops.iter().filter(|o| o.is(name)).filter_map(|o| o.operands.first()?.as_f64()).collect() };
+    let (scales, spacings) = (set("Tz"), set("Tc"));
+    assert!(scales.iter().all(|scale| (scale - 100.0).abs() < 3.0), "{scales:?}");
+    assert!(spacings.iter().any(|spacing| *spacing < -0.3), "{spacings:?}");
+    let blocks = text_blocks(&doc, 0).unwrap();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+}
+
+/// An indented row opens a paragraph of its own, however full the row above it is.
+#[test]
+fn a_longer_paragraph_does_not_run_into_an_indented_row() {
+    let mut doc = page(
+        "BT /F1 12 Tf 14.4 TL 72 700 Td (The quick brown fox jumps over the lazy dog and) Tj T* (keeps on running until it reaches the river there.) Tj \
+         12 -14.4 Td (Another paragraph starts here with its first row) Tj -12 -14.4 Td (indented, and goes on for one more row of text.) Tj ET",
+    );
+    let blocks = text_blocks(&doc, 0).unwrap();
+    let draft = blocks[0].editor_text.replace("lazy", "very lazy");
+    let lines = edit(&mut doc, &draft, &BlockStyle::default());
+    assert!(lines.iter().any(|l| l.text.starts_with("Another")), "{lines:?}");
+}

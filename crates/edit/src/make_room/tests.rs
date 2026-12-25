@@ -1,7 +1,7 @@
 //! A cell that grows makes its row taller, and the rest of its table and of the page goes down.
 
 use super::*;
-use crate::text::{BlockStyle, rewrite_block};
+use crate::text::BlockStyle;
 
 /// A table of two rows and two columns, drawn as rules or as boxes, with a picture under it.
 fn table(rules: &str) -> Document {
@@ -36,8 +36,7 @@ fn write(doc: &mut Document, cell: &str, text: &str) -> Room {
     let lines = text_lines(doc, 0).unwrap();
     let blocks = text_blocks(doc, 0).unwrap();
     let block = blocks.iter().position(|b| b.text.contains(cell)).unwrap();
-    rewrite_block(doc, 0, block, Some(text), &BlockStyle::default()).unwrap();
-    make_room(doc, 0, &lines, &blocks[block]).unwrap()
+    rewrite_in_room(doc, 0, block, text, &BlockStyle::default(), (&lines, &blocks[block])).unwrap().1
 }
 
 fn baseline(doc: &Document, words: &str) -> f64 {
@@ -112,4 +111,61 @@ fn a_paragraph_of_rows_tagged_apart_stays_one() {
     let blocks = text_blocks(&doc, 0).unwrap();
     assert_eq!(blocks.len(), count);
     assert_eq!(blocks.iter().find(|b| b.text.starts_with("The first row")).unwrap().rows.len(), 3, "{blocks:?}");
+}
+
+/// A one-row paragraph of a column wraps at the column's edge, not at the next column's text.
+#[test]
+fn a_row_wraps_in_its_column_and_says_when_it_covers_what_is_beside_it() {
+    let column = |x: i32| {
+        (0..6)
+            .map(|i| format!("BT /F 10 Tf {x} {} Td (words of a column that is as wide as running text is) Tj ET ", 640 - i * 12))
+            .collect::<String>()
+    };
+    let mut doc = crate::paragraph_spacing_tests::page(
+        &format!("BT /F1 10 Tf 40 680 Td (A short row of it) Tj ET {}{}", column(40), column(330)).replace("/F ", "/F1 "),
+    );
+    let right = text_lines(&doc, 0).unwrap().iter().filter(|l| l.rect[0] < 300.0).map(|l| l.rect[2]).fold(0.0, f64::max);
+    write(&mut doc, "A short row of it", "A short row of it that is now far longer than its own column is wide by some words");
+    let lines = text_lines(&doc, 0).unwrap();
+    assert!(lines.iter().filter(|l| l.rect[0] < 300.0).all(|l| l.rect[2] <= right + 1.0), "{lines:?}");
+
+    // A row set to the right grows to the left, over its number.
+    let row = |x: f64, y: i32, text: &str| format!("BT /F1 10 Tf {x} {y} Td ({text}) Tj ET ");
+    let width = |text: &str| text_lines(&crate::paragraph_spacing_tests::page(&row(0.0, 680, text)), 0).unwrap()[0].rect[2];
+    let rows = ["Social contributions that can be deducted", "from the total"];
+    let content = format!("{}{}{}", row(300.0 - width(rows[0]), 680, rows[0]), row(300.0 - width(rows[1]), 600, rows[1]), row(200.0, 600, "10"));
+    for (text, covers) in [("from the sum", false), ("from the total of that year", true)] {
+        let mut doc = crate::paragraph_spacing_tests::page(&content);
+        let room = write(&mut doc, "from the total", text);
+        assert_eq!(
+            matches!(room, Room::Beside),
+            covers,
+            "{room:?} {:?}",
+            text_lines(&doc, 0).unwrap().iter().map(|l| (l.text.clone(), l.rect)).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// Paragraphs set without space between them, as LaTeX sets them: the row an edit adds would lie on the first row
+/// of the next, and read as part of it.
+#[test]
+fn a_paragraph_right_under_the_edited_one_goes_down() {
+    let rows = [
+        (92, "The quick brown fox jumps over the lazy dog and keeps running on"),
+        (72, "through the field until it reaches the river at the end of the day,"),
+        (72, "where it rests."),
+        (92, "A second paragraph starts with an indented row, right under the end"),
+        (72, "of the first one, and goes on for one more row of the page."),
+    ];
+    let draw = |(i, (x, text)): (usize, &(i32, &str))| format!("BT /F1 10 Tf {x} {} Td ({text}) Tj ET ", 680 - 12 * i as i32);
+    let mut doc = crate::paragraph_spacing_tests::page(&rows.iter().enumerate().map(draw).collect::<String>());
+    let before = text_blocks(&doc, 0).unwrap();
+    assert_eq!(before.len(), 2, "{before:?}");
+    let (second, third) = (baseline(&doc, "A second"), baseline(&doc, "of the first"));
+    let text = before[0].text.replace("where it rests", "where it rests for a long while among the reeds, drinks some of the water");
+    assert!(matches!(write(&mut doc, "quick brown", &text), Room::Made { .. }));
+    let after = text_blocks(&doc, 0).unwrap();
+    assert_eq!((after.len(), &after[1].text), (2, &before[1].text), "{after:?}");
+    assert_eq!(after[0].text, text);
+    assert!((baseline(&doc, "A second") - (second - 12.0)).abs() < 0.1 && (baseline(&doc, "of the first") - (third - 12.0)).abs() < 0.1);
 }

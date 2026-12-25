@@ -518,6 +518,7 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
             // the larger row is not (a heading's space after it). Joining them let an edit of the
             // heading rewrite every body line under it. Rows that keep one step, such as a
             // centred title over its subtitle, still form one region.
+            let rewritten = prev.scope.is_some() || [prev, first].iter().any(|line| line.soft_break || line.hard_break);
             let heading_above = heading_over_body(prev_row, row, rows.get(row_at.saturating_add(1)), gap, lines);
             // OCR lines stay apart: the scan fixes where each one is, so they never rewrap together.
             !heading_above
@@ -525,8 +526,9 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
                 && (mixed || same_style(prev, first))
                 && same_plane(prev, first)
                 // The rewrite sets every row in the first one's horizontal scale. Rows an edit wrote
-                // together may differ a little: each run is fitted to the width it was drawn in.
-                && (prev.origin.state.scale - first.origin.state.scale).abs() < if prev.scope.is_some() { 0.05 } else { 1e-6 }
+                // together may differ a little, more where one is in a substitute: each run is fitted to the width it
+                // was drawn in.
+                && (prev.origin.state.scale - first.origin.state.scale).abs() < if rewritten { 0.15 } else { 1e-6 }
                 && aligned
                 && super::super::row_style::compatible(prev_row, row, lines)
                 && gap > first.size.min(prev.size) * 0.8
@@ -659,7 +661,32 @@ pub(super) fn break_gap(block: &TextBlock, lines: &[TextLine], row_index: usize)
     // Short rows define the right edge by their own letters. A body line that fills the
     // measure leaves almost no room for the next word.
     let filled = slack <= size * 0.75 && width >= size * 8.0 && (next[2] - next[0]) + size * 0.25 > slack;
-    (filled || ragged_wraps(block, lines)).then_some(1)
+    let text =
+        |row: usize| -> String { block.rows.get(row).into_iter().flatten().filter_map(|i| lines.get(*i)).map(|line| line.text.as_str()).collect() };
+    // An entry of a contents page ends with its number, and an item starts at its marker, however full
+    // the row above is: words that no longer fit must not run into either.
+    // Nor may they into an indented row, which opens a paragraph.
+    let opens = opens_paragraph(block, prev, next) && !super::flow::is_right_aligned(block, lines);
+    let entry = leader_entry(&text(row_index.wrapping_sub(1))) || opens_item(text(row_index).trim_start());
+    (!entry && !opens && (filled || ragged_wraps(block, lines))).then_some(1)
+}
+
+/// Whether the row `next` is indented from the left edge of its block, where the row above it, `prev`, starts. A
+/// centred row is indented on both sides.
+fn opens_paragraph(block: &TextBlock, prev: [f64; 4], next: [f64; 4]) -> bool {
+    let size = block.size.max(1.0);
+    let centre = |r: [f64; 4]| (r[0] + r[2]) / 2.0;
+    !super::has_arabic(&block.text)
+        && next[0] - block.rect[0] > size * 0.8
+        && prev[0] - block.rect[0] < size * 0.1
+        && (centre(next) - centre(prev)).abs() > size * 0.3
+}
+
+/// [`opens_with_marker`], or a marker in brackets: `(a)`, `(12)`. In running text a row can start with one by
+/// chance, so it doesn't part paragraphs.
+fn opens_item(text: &str) -> bool {
+    text.strip_prefix('(')
+        .map_or_else(|| opens_with_marker(text), |marker| !marker.starts_with(['-', '*']) && opens_with_marker(marker) && marker.contains(')'))
 }
 
 /// Whether every row of a paragraph with an uneven right edge ends because the next row's first

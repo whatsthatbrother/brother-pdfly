@@ -214,6 +214,16 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 22 (2026-12-25), a sweep over real files:** `text_edit` put one word into up to four paragraphs of the first page of about 670
+  files of the pdf.js corpus, and the page was read back: no crash, the other paragraphs as they were, no unannounced overlap but in the cases
+  under the limits. Export to Word of the same files lost no visible text. What it found is fixed, each with a test: tight paragraphs
+  (`rewrite_in_room` in `crates/edit/src/make_room.rs` moves what is below before the edit when the two would read as one after it);
+  entries, items and indented rows (`break_gap`); a one-row paragraph's column (`column_end`); rows set to the right
+  (`is_right_aligned`); condensed text (`letter_spacing` in `styled.rs`); text covered on the same row (`Room::Beside`); accented Latin
+  letters (`type3_faces`); fonts with codes of several lengths (`Metrics::bytes_of`).
+- **Limits of day 22:** a wrapped title in two fonts can read back as two paragraphs; turned text that grows can cover what is beside it
+  without a word; in Chinese and Japanese a space typed at a row's end can be lost; words with mathematical italic letters or old scripts
+  no bundled font has are refused, with the letter named; a gap of a few points between overprinted copies of a text is not told apart.
 - **Day 21 (2026-12-25), export to Word, RTF, HTML and PowerPoint, each with a test:** a paragraph that goes on over its rows' ends in
   changed styles (bold words, a coloured name) is one paragraph with its words in order. Its reading blocks cover each other's rows, so
   they are now given as the runs of one paragraph (`ReadingBlocks::paragraphs`, `crates/edit/src/text_regions/reading.rs`;

@@ -15,6 +15,15 @@
 
 ### Fixed
 
+- **Edit text:** paragraphs that stand right under the edited one without space between them, as LaTeX sets them, move down when it
+  grows. The new row was drawn over the first row of the next paragraph.
+- **Edit text:** a longer entry of a contents page, a list item or a paragraph over an indented one no longer runs its last words into
+  the next. A short heading beside another column wraps in its own column, and text set to the right stays there.
+- **Edit text:** condensed text (PowerPoint) keeps the shape of its letters. The edited rows were drawn in narrower ones.
+- **Edit text:** when a longer row covers text beside it, the app says so.
+- **Edit text:** Romanian, Polish and other accented letters a sans font lacks are drawn in a Latin font, not a Japanese one.
+- **Edit text** in files whose fonts have codes of several lengths (made with libHaru) writes the letters that were typed. It wrote
+  others.
 - **Export to Word, PowerPoint, HTML and RTF:** a paragraph with bold, italic or coloured words that takes several rows stays one paragraph,
   with its words in order. It came out in pieces, some of them out of place.
 - **Tables exported to Word and HTML:** cells that stand close together, long cells and cells with a link in them keep their text. Cells were

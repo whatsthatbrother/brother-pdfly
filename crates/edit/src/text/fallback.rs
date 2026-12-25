@@ -383,12 +383,19 @@ fn no_hebrew_font() -> EditError {
 /// The faces a Type 3 replacement may draw `text` with, best first. Text with Hebrew takes the
 /// Hebrew face first (its Latin and digits too, so a line keeps one look), then the Japanese faces
 /// and the bundled Latin one for anything it lacks; other text takes the Japanese faces, and the
-/// bundled Latin face behind them, which covers the Latin, Greek and Cyrillic letters they lack
+/// bundled Latin face behind them (before them for sans words with an accented Latin letter), which covers the Latin, Greek and Cyrillic letters they lack
 /// (#2593: the Japanese faces have no қ, ғ, ҳ, ә, ө, ү, ұ or һ).
 pub(crate) fn type3_faces(text: &str, family: crate::added::Family, bold: bool) -> Result<(Vec<&'static EmbeddedFace>, bool), EditError> {
     let japanese = pdfcraft_fonts::document_japanese_fonts_for_style(family == crate::added::Family::Times, bold);
     let latin = pdfcraft_fonts::document_latin_fonts(bold);
     if !text.chars().any(crate::bidi::is_hebrew) {
+        // A Romanian or Polish word in a sans font is nearer to the Latin face than to a Japanese one's letters.
+        // The Japanese serif faces are the only ones for text in a serif font.
+        let accented = |c: char| matches!(u32::from(c), 0x0100..=0x024F | 0x1E00..=0x1EFF);
+        let latin_only = text.chars().all(|c| accented(c) || u32::from(c) < 0x0100 || !c.is_alphabetic() && u32::from(c) < 0x2E80);
+        if family != crate::added::Family::Times && latin_only && text.chars().any(accented) {
+            return Ok((latin.into_iter().chain(japanese).collect(), false));
+        }
         return Ok((japanese.into_iter().chain(latin).collect(), false));
     }
     // Points are drawn on their letter with the font's positioning, which a one-glyph-per-
@@ -865,5 +872,19 @@ mod tests {
         assert_eq!(runs[1], Type3Run { name: "PCLat".into(), bytes: vec![2], spacing: Some(0.0) }, "the selector draws at spacing zero");
         let runs = type3_encode(&fallback, "\u{FE0F}").expect("a lone selector keeps its empty glyph rather than failing");
         assert_eq!(runs, vec![Type3Run { name: "PCLat".into(), bytes: vec![2], spacing: Some(0.0) }]);
+    }
+}
+
+#[cfg(test)]
+mod latin_face_tests {
+    /// A letter Helvetica's encoding lacks takes the Latin face in a sans paragraph, not a Japanese one's letters.
+    #[test]
+    fn a_latin_word_takes_the_latin_fallback_face() {
+        let first = |text: &str, family| super::type3_faces(text, family, false).unwrap().0.first().map(|face| face.family);
+        assert_eq!(first("adev\u{103}rat", crate::added::Family::Helvetica), Some("Inter"));
+        if !pdfcraft_fonts::document_japanese_fonts_for_style(false, false).is_empty() {
+            assert_ne!(first("\u{65e5}\u{672c} ok", crate::added::Family::Helvetica), Some("Inter"));
+            assert_ne!(first("adev\u{103}rat", crate::added::Family::Times), Some("Inter"));
+        }
     }
 }

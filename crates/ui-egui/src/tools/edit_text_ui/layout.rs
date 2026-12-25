@@ -416,7 +416,7 @@ fn justify_row(row: &mut egui::epaint::text::Row, room: f32, broken: bool) -> bo
     let spaces = words.iter().filter(|g| blank(g)).count();
     let natural = words.last().map_or(0.0, |g| g.pos.x + g.advance_width);
     let gap = (room - natural) / spaces as f32;
-    if spaces == 0 || !gap.is_finite() || broken && natural < room * 0.75 {
+    if spaces == 0 || !gap.is_finite() || natural < room * if broken { 0.75 } else { 0.6 } {
         return false;
     }
     let mut shift = 0.0;

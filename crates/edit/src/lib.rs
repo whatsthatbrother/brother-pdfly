@@ -64,7 +64,7 @@ pub use images::{
 };
 pub mod bidi;
 mod make_room;
-pub use make_room::{Room, make_room};
+pub use make_room::{Room, rewrite_in_room};
 pub mod indic;
 mod linebreak;
 pub mod paragraph_align;

@@ -414,6 +414,9 @@ impl PdfCraftApp {
                 pdfcraft_engine::EditNotice::TextRunsOver => {
                     tl!("The longer text runs into what is below it on the page. Shorten it, or move one of them.").to_string()
                 }
+                pdfcraft_engine::EditNotice::TextRunsBeside => {
+                    tl!("The longer text covers what is beside it on the page. Shorten it, or move one of them.").to_string()
+                }
                 pdfcraft_engine::EditNotice::RedactionElsewhere(e) => crate::redact_ui::still_holding_note(e).unwrap_or_else(|| n.to_string()),
                 pdfcraft_engine::EditNotice::RedactionIdentification(id) => {
                     crate::redact_ui::identification_note(id).unwrap_or_else(|| n.to_string())

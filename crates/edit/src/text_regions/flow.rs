@@ -89,6 +89,20 @@ fn measured_space(block: &TextBlock, lines: &[TextLine]) -> Option<f64> {
     (block.rotation.abs() < 0.01 && !block.invisible && (0.15..=0.6).contains(&gap)).then_some(gap)
 }
 
+/// Whether the paragraph's rows end at one right edge and start at different places: set to the right. A
+/// first row that only is indented says nothing of that.
+pub(super) fn is_right_aligned(block: &TextBlock, lines: &[TextLine]) -> bool {
+    let Some(rows) = block.rows.iter().map(|row| row_ink(row, lines)).collect::<Option<Vec<RowInk>>>() else { return false };
+    let span = |of: &dyn Fn(&RowInk) -> f64, rows: &[RowInk]| {
+        rows.iter().map(of).fold(f64::NEG_INFINITY, f64::max) - rows.iter().map(of).fold(f64::INFINITY, f64::min)
+    };
+    let size = block.size;
+    let (Some((_, after_first)), true) = (rows.split_first(), block.rotation.abs() < 0.01 && size > 0.0) else { return false };
+    let lefts = |r: &RowInk| r.left;
+    let ragged = if after_first.len() > 1 { span(&lefts, after_first) > size } else { span(&lefts, &rows) > size * 4.0 };
+    rows.len() > 1 && span(&|r| r.right, &rows) <= size * 0.1 && ragged
+}
+
 /// The rows of a justified paragraph that are stretched to its far edge, by index.
 fn stretched_rows(block: &TextBlock, lines: &[TextLine]) -> Vec<bool> {
     let rows = rows_ink(block, lines);

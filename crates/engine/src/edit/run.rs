@@ -362,6 +362,8 @@ pub(crate) struct EditCtx {
     pub(crate) xfa_relaid: bool,
     /// An edited paragraph grew over text below it that could not move.
     pub(crate) text_runs_over: bool,
+    /// It now covers text beside it.
+    pub(crate) text_runs_beside: bool,
     /// Links, fields or comments moved down with the text a grown paragraph pushed.
     pub(crate) annotations_moved: bool,
     /// The letters an edited paragraph's font lacks, and the font that draws them (or the Arabic words it
@@ -445,6 +447,7 @@ impl EditCtx {
             xfa_answers: Default::default(),
             xfa_relaid: false,
             text_runs_over: false,
+            text_runs_beside: false,
             annotations_moved: false,
             drawn_in_another_font: None,
             xfa_instances_removed: Vec::new(),
@@ -719,16 +722,20 @@ fn edit_paragraph(
         .as_ref()
         .filter(|(_, b)| !b.invisible && style.family.is_none())
         .map(|(lines, b)| pdfcraft_edit::letters_lacking(doc, page, lines, b, text));
-    let edited = pdfcraft_edit::rewrite_block(doc, page, block, Some(text), style)?;
-    if let (Some(letters), Some(font)) = (lacking, edited.substituted) {
-        cx.drawn_in_another_font = Some((letters, font));
-    }
-    if let Some((lines, source)) = source {
-        match pdfcraft_edit::make_room(doc, page, &lines, &source)? {
+    let edited = if let Some((lines, source)) = &source {
+        let (edited, room) = pdfcraft_edit::rewrite_in_room(doc, page, block, text, style, (lines, source))?;
+        match room {
             pdfcraft_edit::Room::Missing => cx.text_runs_over = true,
+            pdfcraft_edit::Room::Beside => cx.text_runs_beside = true,
             pdfcraft_edit::Room::Made { annotations, .. } => cx.annotations_moved |= annotations,
             pdfcraft_edit::Room::Enough => {}
         }
+        edited
+    } else {
+        pdfcraft_edit::rewrite_block(doc, page, block, Some(text), style)?
+    };
+    if let (Some(letters), Some(font)) = (lacking, edited.substituted) {
+        cx.drawn_in_another_font = Some((letters, font));
     }
     Ok(())
 }

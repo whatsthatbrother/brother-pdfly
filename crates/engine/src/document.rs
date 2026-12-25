@@ -94,6 +94,9 @@ pub struct Document {
 /// [`EditNotice::TextRunsOver`] in words; the interface says it in the same ones, translated.
 pub const TEXT_RUNS_OVER: &str = "The longer text runs into what is below it on the page. Shorten it, or move one of them.";
 
+/// [`EditNotice::TextRunsBeside`] in words, as [`TEXT_RUNS_OVER`] is.
+pub const TEXT_RUNS_BESIDE: &str = "The longer text covers what is beside it on the page. Shorten it, or move one of them.";
+
 /// Something the last successful edit did that the user should hear about, never left silent
 /// (app-agents.md rule 13).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +111,8 @@ pub enum EditNotice {
     /// The edited paragraph took more rows and now runs into what is below it on the page, which
     /// stayed where it was: something beside or under it could not move along.
     TextRunsOver,
+    /// The edited row now covers text that stood beside it.
+    TextRunsBeside,
     /// Words of an edited paragraph are drawn in `font`: the document's own lacks `letters`, or, with
     /// none, the joined forms the words need.
     AnotherFont { letters: String, font: String },
@@ -147,6 +152,7 @@ impl std::fmt::Display for EditNotice {
                 write!(f, "The document's font has no {letters}, so words with it are drawn in {font}.")
             }
             EditNotice::TextRunsOver => write!(f, "{TEXT_RUNS_OVER}"),
+            EditNotice::TextRunsBeside => write!(f, "{TEXT_RUNS_BESIDE}"),
             EditNotice::RedactionElsewhere(e) => elsewhere_text(e, f),
             EditNotice::RedactionIdentification(id) => {
                 use pdfcraft_redact::Claim;

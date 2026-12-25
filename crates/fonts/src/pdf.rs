@@ -1594,6 +1594,21 @@ impl Metrics {
         self.unicode.text(code).is_some_and(|t| t.chars().eq(std::iter::once(c))) && self.has_glyph(code)
     }
 
+    /// How `code` is written in a string. Codes can be of several lengths (UTF-8 written as an encoding), and each
+    /// takes the length its codespace gives it; `None` when none of them reads it back.
+    fn bytes_of(&self, code: u32) -> Option<Vec<u8>> {
+        let in_length = |len: usize| code.to_be_bytes().get(4 - len.clamp(1, 4)..).map(<[u8]>::to_vec);
+        let Codes::Ranges(ranges) = &self.codes else { return in_length(self.code_len) };
+        if ranges.iter().all(|(len, _, _)| *len == self.code_len) {
+            return in_length(self.code_len);
+        }
+        let lengths: std::collections::BTreeSet<usize> = ranges.iter().map(|(len, _, _)| *len).collect();
+        lengths
+            .into_iter()
+            .filter_map(in_length)
+            .find(|bytes| matches!(self.codes(bytes).as_slice(), [(read, len)] if *read == code && *len == bytes.len()))
+    }
+
     /// The bytes that show `text` in this font, or `None` if some character has no code or
     /// no glyph in it, or the metrics were read past their allowance (the caller then substitutes
     /// another font). Empty text needs no verified glyph and always encodes.
@@ -1622,8 +1637,7 @@ impl Metrics {
         let mut out = Vec::with_capacity(text.len() * self.code_len);
         for ch in text.chars() {
             let code = *reverse.get(&ch)?;
-            let bytes = code.to_be_bytes();
-            out.extend_from_slice(&bytes[4 - self.code_len.clamp(1, 4)..]);
+            out.extend_from_slice(&self.bytes_of(code)?);
         }
         Some(out)
     }
