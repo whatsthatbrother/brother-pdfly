@@ -86,7 +86,7 @@ impl AppServices {
         #[cfg(not(target_arch = "wasm32"))] watch: craft::platform::watch::FileWatch<DocId>,
     ) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
-        let from_store = std::env::current_exe().is_ok_and(|exe| crate::platform::updates::store_owns(&exe));
+        let from_store = std::env::current_exe().is_ok_and(|exe| crate::store::owns(&exe));
         #[cfg(not(target_arch = "wasm32"))]
         let updates_on = (pdfcraft_brand::updates_enabled() && !from_store) || update_source.is_some();
         #[cfg(not(target_arch = "wasm32"))]

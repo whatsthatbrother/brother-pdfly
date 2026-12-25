@@ -302,7 +302,7 @@ fn a_store_copy_leaves_its_updates_to_the_store() {
     h.run_steps(3);
     assert!(!update_dialog_open(&h));
     let cards = craft::ui::runtime::toast::cards(&h.ctx, &craft::ui::runtime::env::WindowKey::main());
-    assert!(cards.iter().any(|card| card.toast.title.iter().chain([&card.toast.message]).any(|text| text.contains("Microsoft Store"))));
+    assert!(cards.iter().any(|card| card.toast.title.iter().chain([&card.toast.message]).any(|text| text.as_str().contains("Microsoft Store"))));
     h.state_mut().set_option(&egui::Context::default(), "dialog", "preferences").unwrap();
     h.run_steps(3);
     assert!(h.query_by_label("Reload documents when their files change on disk").is_some());

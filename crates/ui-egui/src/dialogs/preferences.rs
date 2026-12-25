@@ -1048,7 +1048,11 @@ impl Prefs<'_> {
             rows.push(RowSpec::new("general.reload", tl!("Reload documents when their files change on disk"), RowKind::Bool(d.reload_changed_files)));
             // The Microsoft Store updates its own copies, so there is nothing to choose.
             if !t.from_store {
-                rows.push(RowSpec::new("general.updates", tl!("Check for updates when Brother Pdfly starts"), RowKind::Bool(d.update_check_at_start)));
+                rows.push(RowSpec::new(
+                    "general.updates",
+                    tl!("Check for updates when Brother Pdfly starts"),
+                    RowKind::Bool(d.update_check_at_start),
+                ));
             }
         }
         rows.push(RowSpec::new("general.secured_notice", tl!("Show a notice when a document is secured"), RowKind::Bool(d.show_secured_notice)));

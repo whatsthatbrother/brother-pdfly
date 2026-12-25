@@ -15,14 +15,6 @@ use crate::PdfCraftApp;
 /// Where every Brother Pdfly release is listed.
 pub const RELEASES_PAGE: &str = pdfcraft_brand::links::RELEASES;
 
-/// Whether the Microsoft Store owns the program at `exe`: it keeps packages in a `WindowsApps` folder, on
-/// whichever drive the person picked, and replaces them itself.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn store_owns(exe: &std::path::Path) -> bool {
-    // Compared as text so the rule reads the same wherever it is tested.
-    exe.to_string_lossy().split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("WindowsApps"))
-}
-
 impl PdfCraftApp {
     /// Whether the app asks for a newer release on its first frame (off until the desktop app turns it on).
     #[cfg(not(target_arch = "wasm32"))]
@@ -154,20 +146,5 @@ impl PdfCraftApp {
             }
             _ => {}
         }
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    use std::path::Path;
-
-    use super::store_owns;
-
-    #[test]
-    fn only_a_copy_in_the_store_s_folder_is_the_store_s() {
-        assert!(store_owns(Path::new(r"C:\Program Files\WindowsApps\DiarFazliu.Pdfly_1.24.1.0_x64__abc\brother-pdfly.exe")));
-        assert!(store_owns(Path::new(r"D:\windowsapps\DiarFazliu.Pdfly_1.24.1.0_x64__abc\brother-pdfly.exe")));
-        assert!(!store_owns(Path::new(r"C:\Program Files\Brother Workly Office\Brother Pdfly\brother-pdfly.exe")));
-        assert!(!store_owns(Path::new(r"C:\Users\a\WindowsApps backup\brother-pdfly.exe")));
     }
 }
