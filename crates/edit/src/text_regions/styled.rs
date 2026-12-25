@@ -5,10 +5,9 @@ use super::joined::{Drawn, JoinedRow, JoinedRows, Letter, Look, has_arabic, join
 use super::syllables::has_devanagari;
 use super::{
     BlockStyle, Dict, Document, EditError, EmbeddedFace, HashMap, LineEdit, MAX_TYPE3_GLYPHS, Matrix, Metrics, Object, Op, PdfString, Pieces,
-    RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, clip_reach, coincident_ops, content_streams, fallback_face,
-    first_op_after_damage, japanese_glyph_from, needs_type3, no_fallback_font, no_glyph_for, page_dict, reveal_ops, rewritten_contents,
-    roomier_clips, row_break, source_encodes, source_family, source_program, source_show, source_space, source_width, splice, type3_faces,
-    type3_glyph, write_type3_glyphs,
+    RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, coincident_ops, content_streams, fallback_face, first_op_after_damage,
+    japanese_glyph_from, needs_type3, no_fallback_font, no_glyph_for, page_dict, reveal_ops, rewritten_contents, roomier_clips, row_break, row_end,
+    source_encodes, source_family, source_program, source_show, source_space, source_width, splice, type3_faces, type3_glyph, write_type3_glyphs,
 };
 
 // The draft is capped at 4 MiB; also bound the outline data prepared across all fallback faces.
@@ -2012,7 +2011,24 @@ fn shared_scope(block: &TextBlock, lines: &[TextLine]) -> Option<usize> {
 /// A neighbour in the same text object has no `BT` of its own. Closing after the shared `ET`
 /// would take that neighbour into the marker. The marker then opens after `BT` and closes
 /// before the neighbour's text, so `BT` and `ET` stay matched.
+///
+/// Rows tagged each on its own, as LibreOffice writes them, get none: one opened in the first row's tag would
+/// be closed by that tag's `EMC`.
 fn paragraph_marker(block: &TextBlock, lines: &[TextLine], ops: &[Op]) -> Option<(usize, Option<usize>, usize)> {
+    let marker = marker_span(block, lines, ops)?;
+    let mut depth = 0_usize;
+    for op in ops.get(marker.0..marker.2)? {
+        if op.is("BMC") || op.is("BDC") {
+            depth += 1;
+        } else if op.is("EMC") {
+            depth = depth.checked_sub(1)?;
+        }
+    }
+    (depth == 0).then_some(marker)
+}
+
+/// [`paragraph_marker`] by where the text is alone.
+fn marker_span(block: &TextBlock, lines: &[TextLine], ops: &[Op]) -> Option<(usize, Option<usize>, usize)> {
     let (start, next) = paragraph_span(block, lines)?;
     if let Some(region) = shared_scope(block, lines)
         && let Some(at) = next
@@ -2539,7 +2555,7 @@ pub(crate) fn rewrite_styled_block(
     let overrides = styled.overrides;
     let mut res = p.dict.get(b"Resources").and_then(|resource| doc.resolve(resource).as_dict().cloned()).unwrap_or_default();
     let (mut fonts, mut metrics) = page_font_metrics(doc, &res, block, lines);
-    let (dx, dy, mut width) = paragraph_geometry(crop, clip_reach(doc, page, source_block, source_lines), axes, block, style)?;
+    let (dx, dy, mut width) = paragraph_geometry(crop, row_end(doc, page, source_block, source_lines), axes, block, style)?;
     // Trailing spaces can reach past the edge the rows are justified to.
     if style.width.is_none() && flow.justified && flow.right > block.rect[0] {
         width = flow.right - block.rect[0];

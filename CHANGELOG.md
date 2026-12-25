@@ -34,8 +34,12 @@
 - **Edit text:** an indented paragraph keeps its indent and its rows. Its first row could be taken for a line of its own, grow to the left
   and end up drawn over the row below. Text in fonts without a space keeps its letters' width, and the paragraph stays one after an edit.
 - **Edit text:** text that grows inside a banner or a table cell is shown, and wraps at the cell's edge. The new rows were cut off.
-- **Edit text:** a paragraph that takes more rows moves the paragraphs below it down, as far as the free space goes. It was written over
-  them. Where a table, a picture, a line, a link or another column is in the way nothing moves, and the app says so.
+- **Edit text:** a paragraph that takes more rows moves what is below it down, as far as the free space goes: text, lines, pictures and
+  links. It was written over them. Another column beside it stays. Where there is no room nothing moves, and the app says so.
+- **Edit text in tables:** a longer text wraps in its cell, the row gets taller with its borders, and the rest of the table goes down. It
+  ran over the next cell or the row below.
+- **Edit text:** a justified paragraph is shown justified while you type.
+- **Edit text:** a paragraph whose first line is in larger letters is no longer stretched to both edges when it is edited.
 - **Edit text:** words that run on into the next row are shown there while you type, not only once the edit is applied.
 - **Edit text:** a single word of an edited line can be selected, found and copied, in this and other readers. Only the whole line could
   in Thai, in text with separate accents, and in fonts without a space.

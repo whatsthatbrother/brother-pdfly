@@ -466,7 +466,9 @@ impl PdfCraftApp {
             if let Some(doc) = self.session.get(self.views[index].id)
                 && let Some(block) = doc.text_blocks(ed.page).get(ed.block)
             {
-                ed.refresh_source(block, doc.text_lines(ed.page));
+                let lines = doc.text_lines(ed.page);
+                let row_end = doc.row_end(ed.page, block, &lines);
+                ed.refresh_source(block, lines, row_end);
                 // The page has the paragraph's text: its typing history restarts from it.
                 let now = crate::edit_text_ui::Typed::of(ed.text.clone(), ed.selection, ed.look.aligns.clone());
                 ed.history.restart(now);

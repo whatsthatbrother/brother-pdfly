@@ -342,6 +342,7 @@ pub(super) fn editor_galley(
     // Which line of the text (between `\n`s) each row is on: rows aligned on their own go where
     // the rewrite will put them, in the paragraph's width.
     let mut line = 0usize;
+    let last_row = g.rows.len().saturating_sub(1);
     for (index, placed) in g.rows.iter_mut().enumerate() {
         let own = ed.look.aligns.get(line).copied().flatten();
         if placed.ends_with_newline {
@@ -368,6 +369,14 @@ pub(super) fn editor_galley(
             None if from_right => free,
             None => (source_rect[0] - block.rect[0]) as f32 * scale,
         };
+        let justified = own.unwrap_or(ed.look.align) == pdfcraft_engine::TextAlign::Justify;
+        if justified && index < last_row {
+            // One that runs from the right fills the width like the others.
+            let left = if from_right { 0.0 } else { placed.pos.x };
+            if justify_row(row, width - left, placed.ends_with_newline) {
+                placed.pos.x = left;
+            }
+        }
         for glyph in &mut row.glyphs {
             let dy = ascent - glyph.pos.y;
             glyph.pos.y = ascent;
@@ -396,6 +405,35 @@ pub(super) fn editor_galley(
     g.rect = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(bounds.right().max(0.0), bounds.bottom().max(0.0)));
     g.mesh_bounds = meshes;
     galley
+}
+
+/// Widens the spaces between the words of `row` so that it is `room` wide, as the edit will write it. Not for a row
+/// that a line break ended (`broken`) well short of the edge, nor for one word. Says whether it did.
+fn justify_row(row: &mut egui::epaint::text::Row, room: f32, broken: bool) -> bool {
+    let blank = |g: &egui::epaint::text::Glyph| g.chr.is_whitespace();
+    let (Some(first), Some(last)) = (row.glyphs.iter().position(|g| !blank(g)), row.glyphs.iter().rposition(|g| !blank(g))) else { return false };
+    let words = row.glyphs.get(first..=last).unwrap_or_default();
+    let spaces = words.iter().filter(|g| blank(g)).count();
+    let natural = words.last().map_or(0.0, |g| g.pos.x + g.advance_width);
+    let gap = (room - natural) / spaces as f32;
+    if spaces == 0 || !gap.is_finite() || broken && natural < room * 0.75 {
+        return false;
+    }
+    let mut shift = 0.0;
+    for (i, glyph) in row.glyphs.iter_mut().enumerate() {
+        glyph.pos.x += shift;
+        if !glyph.uv_rect.is_nothing() {
+            for vertex in row.visuals.mesh.vertices.iter_mut().skip(glyph.first_vertex as usize).take(4) {
+                vertex.pos.x += shift;
+            }
+        }
+        if first < i && i < last && blank(glyph) {
+            glyph.advance_width += gap;
+            shift += gap;
+        }
+    }
+    row.size.x += shift;
+    true
 }
 
 /// While a paragraph is unchanged the page shows its own text, and the editor's galley is drawn

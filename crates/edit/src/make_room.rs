@@ -1,8 +1,12 @@
 //! Room under a paragraph that an edit made taller. The paragraphs right below it move down by what
-//! it grew, as far as the free space on the page takes the push up. They move only where nothing
-//! else would be left behind or run into: text beside them (a table, another column), a rule, a
-//! picture, a link or a field, or the page's end stops it, and the caller says that the text now
-//! runs over what is below.
+//! it grew, as far as the free space on the page takes the push up; another column of text beside them
+//! stays. Where they alone would leave something behind (the other cells of a table, a rule, a picture, a
+//! link or a field), all of it goes down together ([`open_up`]). The page's end, or something that can't
+//! move, stops it, and the caller says that the text now runs over what is below.
+
+mod open_up;
+#[cfg(test)]
+mod tests;
 
 use pdfcraft_content::{Matrix, Op};
 use pdfcraft_cos::{Document, Object};
@@ -15,8 +19,8 @@ use crate::text::{TextBlock, TextLine, text_blocks, text_lines, translate_blocks
 pub enum Room {
     /// It took no room from them.
     Enough,
-    /// This many paragraphs moved down.
-    Made(usize),
+    /// This many paragraphs moved down, and links, fields or comments with them or not.
+    Made { paragraphs: usize, annotations: bool },
     /// They could not move, and the edited paragraph runs into them.
     Missing,
 }
@@ -65,15 +69,37 @@ pub fn make_room(doc: &mut Document, page: usize, before: &[TextLine], source: &
         chain.push((index, b));
         (was, pushed) = (was.min(b.rect[1]), pushed.min(b.rect[1] - grown));
     }
-    let Some(band) = chain.iter().map(|(_, b)| b.rect).reduce(union) else { return Ok(Room::Enough) };
+    let baseline = |lines: &[TextLine], of: &mut dyn Iterator<Item = usize>| {
+        of.filter_map(|i| lines.get(i)).map(|l| l.baseline()[1]).fold(f64::INFINITY, f64::min)
+    };
+    let own_blocks: std::collections::BTreeSet<usize> = blocks.iter().enumerate().filter(|(_, b)| own(b)).map(|(i, _)| i).collect();
+    let edit = open_up::Edited {
+        lines: &after,
+        blocks: &blocks,
+        own: &own_blocks,
+        rect: now,
+        was: baseline(before, &mut source.lines.iter().copied()),
+        now: baseline(&after, &mut edited.iter().copied()),
+        size,
+    };
+    let Some(band) = chain.iter().map(|(_, b)| b.rect).reduce(union) else {
+        if !open_up::edge_under(doc, page, &edit, old_bottom)? {
+            return Ok(Room::Enough);
+        }
+        return Ok(open_up::open_up(doc, page, &edit, None)?.unwrap_or(Room::Missing));
+    };
     // From where the paragraph ended to where the last of them would.
     let reach = [band[0].min(column[0]), band[1] - grown, band[2].max(column[2]), old_bottom.max(band[3])];
     let indexes: Vec<usize> = chain.iter().map(|(index, _)| *index).collect();
     let moves = |b: &TextBlock| own(b) || chain.iter().any(|(_, c)| std::ptr::eq(*c, b));
-    let beside = blocks.iter().filter(|b| !moves(b)).any(|b| b.rect[1] < reach[3] - 0.5 && b.rect[3] > reach[1] + 0.5);
+    let beside: Vec<&TextBlock> = blocks.iter().filter(|b| !moves(b)).filter(|b| b.rect[1] < reach[3] - 0.5 && b.rect[3] > reach[1] + 0.5).collect();
+    let moving: Vec<&TextBlock> = chain.iter().map(|(_, b)| *b).collect();
+    let column_apart = other_column(&beside, &moving, column, grown, size);
     let still = chain.iter().any(|(_, b)| b.invisible || b.clips || b.rotation.abs() > 0.01);
-    if beside || still || !room_on_page(doc, page, &after, reach) || drawn_in(doc, page, reach)? {
-        return Ok(Room::Missing);
+    if !beside.is_empty() && !column_apart || still || !room_on_page(doc, page, &after, reach) || drawn_in(doc, page, reach)? {
+        // Beside another column, only this one is opened up.
+        let across = (!beside.is_empty() && column_apart).then_some([reach[0] - size * 0.5, reach[2] + size * 0.5]);
+        return Ok(open_up::open_up(doc, page, &edit, across)?.unwrap_or(Room::Missing));
     }
     let mut moved = doc.clone();
     if translate_blocks(&mut moved, page, &indexes, [0.0, -grown]).is_err() {
@@ -85,7 +111,36 @@ pub fn make_room(doc: &mut Document, page: usize, before: &[TextLine], source: &
         return Ok(Room::Missing);
     }
     *doc = moved;
-    Ok(Room::Made(indexes.len()))
+    Ok(Room::Made { paragraphs: indexes.len(), annotations: false })
+}
+
+/// Where the cell of the one-row paragraph `b` ends, so that a longer text wraps in it: at the rule or the edge
+/// of the shading on its right, with the margin it has on its left, or short of the text beside it.
+pub(crate) fn cell_end(ops: &[Op], b: &TextBlock, lines: &[TextLine]) -> Option<f64> {
+    let size = b.size;
+    let baseline = b.lines.first().and_then(|i| lines.get(*i))?.baseline()[1];
+    let edges = open_up::upright_edges(ops, baseline + size * 0.2);
+    // A box drawn tight around the text, as a highlight is, is no cell.
+    let tight = |r: [f64; 4]| b.rect[0] - r[0] < size * 0.35 && r[2] - b.rect[2] < size * 0.35 && r[0] <= b.rect[0] + 1.0 && r[2] >= b.rect[2] - 1.0;
+    let left = edges.iter().filter(|(x, _)| *x <= b.rect[0] + 1.0).map(|(x, _)| *x).next_back();
+    let right =
+        edges.iter().find(|(x, r)| *x >= b.rect[2] - 1.0 && !tight(*r)).map(|(x, _)| x - left.map_or(size * 0.3, |l| b.rect[0] - l).clamp(1.0, size));
+    let beside = lines.iter().enumerate().filter(|(i, l)| !b.lines.contains(i) && (l.baseline()[1] - baseline).abs() < size * 0.3);
+    // Text right after it runs on from it.
+    let text = beside.map(|(_, l)| l.rect[0]).filter(|x| *x > b.rect[2] + size).map(|x| x - size * 0.5).reduce(f64::min);
+    right.into_iter().chain(text).reduce(f64::min).map(|end| end.max(b.rect[2]))
+}
+
+/// Whether the paragraphs `beside` those that move down are another column's text, which stays: clear of them
+/// all the way, and not in their rows, as the cells of a table are.
+fn other_column(beside: &[&TextBlock], moving: &[&TextBlock], paragraph: [f64; 4], grown: f64, size: f64) -> bool {
+    let wide = paragraph[2] - paragraph[0] >= size * 12.0;
+    let swept = moving.iter().map(|b| [b.rect[0], b.rect[1] - grown, b.rect[2], b.rect[3]]).chain([paragraph]);
+    let clear = |b: &TextBlock| {
+        swept.clone().filter(|r| b.rect[1] < r[3] && b.rect[3] > r[1]).all(|r| b.rect[0] >= r[2] + size * 0.5 || b.rect[2] <= r[0] - size * 0.5)
+    };
+    let in_row = |b: &TextBlock| moving.iter().any(|m| (m.rect[3] - b.rect[3]).abs() <= size * 0.2);
+    wide && beside.iter().all(|b| clear(b) && !in_row(b))
 }
 
 fn union(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {

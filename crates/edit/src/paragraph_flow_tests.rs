@@ -57,6 +57,10 @@ fn equal_rows_with_ordinary_gaps_are_not_justified() {
     let rows = |rows: &str| text_blocks(&page(&format!("BT /F1 12 Tf 14.4 TL 72 700 Td {rows} ET")), 0).unwrap()[0].justified;
     assert!(!rows("(one two six) Tj T* (one two six) Tj T* (one two six) Tj T* (one) Tj"));
     assert!(!text_blocks(&three_rows(), 0).unwrap()[0].justified);
+    // The gaps of larger letters are wider by themselves.
+    let mixed = "BT /F1 18 Tf 20 220 Td (Stable source text) Tj ET BT /F1 12 Tf 20 194 Td (The second row stays here) Tj ET";
+    let mixed = text_blocks(&page(mixed), 0).unwrap().remove(0);
+    assert!(mixed.rows.len() == 2 && !mixed.justified, "{mixed:?}");
     assert!(rows("4 Tw (one two six) Tj T* 4 Tw (six two one) Tj T* 0 Tw (one two) Tj"));
 }
 

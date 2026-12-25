@@ -15,10 +15,12 @@ fn open(content: &str, annotations: &str) -> (Session, pdfcraft_engine::DocId) {
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
         format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Annots [{annotations}] /Resources << /Font << /F1 5 0 R >> >> >>"
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Annots [{}] /Resources << /Font << /F1 5 0 R >> >> >>",
+            if annotations.is_empty() { "" } else { "6 0 R" }
         ),
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+        if annotations.is_empty() { "null" } else { annotations }.into(),
     ];
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
@@ -68,21 +70,60 @@ fn a_paragraph_that_grows_moves_the_ones_below_it_down() {
     assert_eq!(["quick", "second", "two rows", "Far below"].map(|w| baseline(&s, id, w)), before);
 }
 
+/// Adds words to the paragraph that starts with `start`.
+fn grow_text(s: &mut Session, id: pdfcraft_engine::DocId, start: &str, more: &str) {
+    let blocks = s.get(id).unwrap().text_blocks(0);
+    let block = blocks.iter().position(|b| b.text.starts_with(start)).unwrap();
+    let text = format!("{} {more}", blocks[block].editor_text);
+    s.apply(id, Edit::EditTextBlock { page: 0, block, text, style: Default::default() }).unwrap();
+}
+
+const LONGER: &str = "with more words that make it longer than the row it has, so that it takes some more";
+
 #[test]
-fn paragraphs_stay_where_something_would_be_left_behind_and_it_is_said() {
-    for (name, content, annotation) in [
-        ("a rule between them", "72 632 m 400 632 l S", ""),
-        ("text beside them", "BT /F1 12 Tf 450 645 Td (Cell) Tj ET", ""),
-        ("a link on one", "", "<< /Type /Annot /Subtype /Link /Rect [72 640 200 660] >>"),
+fn paragraphs_stay_where_there_is_no_room_and_it_is_said() {
+    let low = "BT /F1 12 Tf 72 40 Td (The last row of the page.) Tj ET 72 60 200 200 re S";
+    for (name, content) in [
+        ("a line that slants past them", "72 670 m 400 600 l S"),
+        ("a picture in the stream", "q 10 0 0 10 500 500 cm BI /W 1 /H 1 /BPC 8 /CS /G ID a EI Q 72 632 m 400 632 l S"),
+        ("the page's end", low),
     ] {
-        let (mut s, id) = open(content, annotation);
-        let before = baseline(&s, id, "second");
-        let at = s.get(id).unwrap().text_blocks(0).iter().position(|b| b.text.contains("quick")).unwrap();
-        let text = s.get(id).unwrap().text_blocks(0)[at].editor_text.replace("lazy", "lazy old and very tired but still quite friendly");
-        s.apply(id, Edit::EditTextBlock { page: 0, block: at, text, style: Default::default() }).unwrap();
-        assert_eq!(baseline(&s, id, "second"), before, "{name}");
+        let (mut s, id) = open(content, "");
+        let start = if name == "the page's end" { "Far below" } else { "The quick" };
+        let before = [baseline(&s, id, "second"), if content == low { baseline(&s, id, "last row") } else { 0.0 }];
+        grow_text(&mut s, id, start, &LONGER.repeat(if content == low { 18 } else { 1 }));
+        let after = [baseline(&s, id, "second"), if content == low { baseline(&s, id, "last row") } else { 0.0 }];
+        assert_eq!(after, before, "{name}");
         assert_eq!(s.get(id).unwrap().edit_notices, [EditNotice::TextRunsOver], "{name}");
     }
+}
+
+/// What stands between the paragraphs and beside them goes down with them, a link too; undo brings all back.
+#[test]
+fn what_is_with_the_paragraphs_goes_down_with_them() {
+    let link = "<< /Type /Annot /Subtype /Link /Rect [72 640 200 660] /A << /S /URI /URI (https://example.com) >> >>";
+    let (mut s, id) = open("BT /F1 12 Tf 480 645 Td (Cell) Tj ET 72 632 100 0.5 re f", link);
+    let at = |s: &Session| [baseline(s, id, "second"), baseline(s, id, "Cell"), s.get(id).unwrap().links()[0].rect[1]];
+    let before = at(&s);
+    grow_text(&mut s, id, "The quick", LONGER);
+    let down: Vec<f64> = before.iter().zip(at(&s)).map(|(b, a)| b - a).collect();
+    assert!(down[0] > 12.0 && down.iter().all(|d| (d - down[0]).abs() < 0.01), "{down:?}");
+    assert!(s.get(id).unwrap().edit_notices.is_empty());
+    s.undo(id).unwrap();
+    assert_eq!(at(&s), before);
+}
+
+/// The text of another column stays where it is.
+#[test]
+fn another_column_stays() {
+    let column = "BT /F1 12 Tf 14.4 TL 380 690 Td (Another column has text) Tj T* (of its own that goes on) Tj T* (and on for some rows, not) Tj T* (level with the first one.) Tj ET";
+    let (mut s, id) = open(column, "");
+    let before = [baseline(&s, id, "Another"), baseline(&s, id, "second")];
+    grow_text(&mut s, id, "The quick", LONGER);
+    let after = [baseline(&s, id, "Another"), baseline(&s, id, "second")];
+    assert_eq!(after[0], before[0]);
+    assert!(before[1] - after[1] > 12.0, "{before:?} {after:?}");
+    assert!(s.get(id).unwrap().edit_notices.is_empty());
 }
 
 /// Words the paragraph's font can't show are drawn in another, and it is said which letters did that.

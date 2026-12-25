@@ -614,7 +614,7 @@ struct ParaGeometry {
     /// The requested horizontal move, in points.
     dx: f64,
     single_line: bool,
-    /// Where the box it is clipped to ends ([`clip_reach`]).
+    /// Where the box it is clipped to ends ([`row_end`]).
     clip_right: Option<f64>,
     anchored_right: bool,
     centred: bool,
@@ -1383,7 +1383,7 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
         size,
         dx,
         single_line: members.len() == 1,
-        clip_right: clip_reach(doc, page, b, lines),
+        clip_right: row_end(doc, page, b, lines),
         anchored_right,
         centred,
     };
@@ -1704,7 +1704,7 @@ const IN_OWN_CLIP: [&str; 40] = [
 /// Such a clip belongs to the selected text alone, so it may move with it. A scope whose `Q` is
 /// at or past `hidden` ([`first_op_after_damage`]) is left out: a stream between that wasn't
 /// read may draw in it too.
-fn own_clip_scopes(ops: &[Op], selected: &std::collections::BTreeSet<usize>, hidden: usize) -> Vec<(usize, usize, Matrix)> {
+pub(crate) fn own_clip_scopes(ops: &[Op], selected: &std::collections::BTreeSet<usize>, hidden: usize) -> Vec<(usize, usize, Matrix)> {
     text_clip_scopes(ops, |shows| shows.iter().all(|i| selected.contains(i)), hidden)
 }
 
@@ -1803,8 +1803,9 @@ fn scope_clip(ops: &[Op], q: usize, mut ctm: Matrix) -> Option<(usize, Matrix, [
 /// How far to the right a one-row paragraph may grow before it leaves the box it is clipped to
 /// (a table cell, a banner), keeping the margin it has on its left (#3877). `None` when nothing
 /// but its page bounds it, or when the clip is drawn tight around the row itself, as macOS writes
-/// every line: that one says nothing about its room.
-pub(crate) fn clip_reach(doc: &Document, page: usize, b: &TextBlock, lines: &[TextLine]) -> Option<f64> {
+/// every line: that one says nothing about its room. A cell no clip marks ends as [`crate::make_room::cell_end`]
+/// says.
+pub fn row_end(doc: &Document, page: usize, b: &TextBlock, lines: &[TextLine]) -> Option<f64> {
     if b.rows.len() != 1 || b.rotation.abs() > 0.01 {
         return None;
     }
@@ -1813,11 +1814,13 @@ pub(crate) fn clip_reach(doc: &Document, page: usize, b: &TextBlock, lines: &[Te
     let pieces = joined(&streams);
     let ops = pieces.parse().ops;
     let shown: Vec<usize> = b.lines.iter().filter_map(|i| lines.get(*i)).flat_map(|l| l.ops.iter().copied()).collect();
+    let cell = crate::make_room::cell_end(&ops, b, lines);
     text_clip_scopes(&ops, |shows| shown.iter().all(|i| shows.contains(i)), first_op_after_damage(&streams, &pieces, &ops))
         .into_iter()
         .filter_map(|(q, _, ctm)| scope_clip(&ops, q, ctm))
         .filter(|(_, _, clip)| clip[2] - b.rect[2] > b.size)
         .map(|(_, _, clip)| clip[2] - (b.rect[0] - clip[0]).clamp(0.0, b.size))
+        .chain(cell)
         .reduce(f64::min)
 }
 

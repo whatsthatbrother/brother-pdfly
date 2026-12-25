@@ -418,6 +418,12 @@ impl Document {
         self.editor.as_ref().and_then(|e| e.text_blocks(page).ok()).map(|b| b.as_ref().clone()).unwrap_or_default()
     }
 
+    /// Where the one-row paragraph `block` of `page` has to end, for the cell or the clip it stands in: a longer
+    /// text wraps there. `None` when only the page bounds it.
+    pub fn row_end(&self, page: usize, block: &pdfcraft_edit::TextBlock, lines: &[pdfcraft_edit::TextLine]) -> Option<f64> {
+        self.editor.as_ref().and_then(|e| pdfcraft_edit::row_end(&e.cos, page, block, lines))
+    }
+
     /// Saved measurement annotations, calculated from their geometry and PDF scales, plus
     /// the ones that couldn't be read (unsupported formats are skipped, not fatal).
     pub fn measurements(&self) -> Result<measure::Listing, String> {

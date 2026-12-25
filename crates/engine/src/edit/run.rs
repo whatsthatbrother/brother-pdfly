@@ -362,6 +362,8 @@ pub(crate) struct EditCtx {
     pub(crate) xfa_relaid: bool,
     /// An edited paragraph grew over text below it that could not move.
     pub(crate) text_runs_over: bool,
+    /// Links, fields or comments moved down with the text a grown paragraph pushed.
+    pub(crate) annotations_moved: bool,
     /// The letters an edited paragraph's font lacks, and the font that draws them (or the Arabic words it
     /// can't join the letters of, with none).
     pub(crate) drawn_in_another_font: Option<(String, String)>,
@@ -443,6 +445,7 @@ impl EditCtx {
             xfa_answers: Default::default(),
             xfa_relaid: false,
             text_runs_over: false,
+            annotations_moved: false,
             drawn_in_another_font: None,
             xfa_instances_removed: Vec::new(),
             xfa_removed: Vec::new(),
@@ -721,7 +724,11 @@ fn edit_paragraph(
         cx.drawn_in_another_font = Some((letters, font));
     }
     if let Some((lines, source)) = source {
-        cx.text_runs_over |= pdfcraft_edit::make_room(doc, page, &lines, &source)? == pdfcraft_edit::Room::Missing;
+        match pdfcraft_edit::make_room(doc, page, &lines, &source)? {
+            pdfcraft_edit::Room::Missing => cx.text_runs_over = true,
+            pdfcraft_edit::Room::Made { annotations, .. } => cx.annotations_moved |= annotations,
+            pdfcraft_edit::Room::Enough => {}
+        }
     }
     Ok(())
 }

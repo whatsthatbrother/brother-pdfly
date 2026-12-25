@@ -32,7 +32,13 @@ fn row_ink(row: &[usize], lines: &[TextLine]) -> Option<RowInk> {
 fn rows_ink(block: &TextBlock, lines: &[TextLine]) -> Vec<Option<RowInk>> {
     let mirrored = crate::bidi::rtl_base(&block.editor_text);
     let along = |r: RowInk| if mirrored { RowInk { left: -r.right, right: -r.left, gaps: r.gaps } } else { r };
-    block.rows.iter().map(|row| row_ink(row, lines).map(along)).collect()
+    // The gaps of a row in larger letters are wider by themselves: all count as at the paragraph's size.
+    let scaled = |row: &[usize], ink: RowInk| {
+        let size = row.iter().filter_map(|i| lines.get(*i)).map(|l| l.size).fold(0.0, f64::max);
+        let by = if size > 0.0 { block.size / size } else { 1.0 };
+        RowInk { gaps: ink.gaps.map(|gaps| gaps.map(|gap| gap * by)), ..ink }
+    };
+    block.rows.iter().map(|row| row_ink(row, lines).map(|ink| along(scaled(row, ink)))).collect()
 }
 
 /// Whether the paragraph's rows are justified (#2515): every row a wrap ended reaches the same

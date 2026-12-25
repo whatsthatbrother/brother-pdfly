@@ -298,6 +298,8 @@ pub struct LineEditor {
     source_rect: [f32; 4],
     multiline: bool,
     source: Option<(pdfcraft_engine::TextBlock, Vec<pdfcraft_engine::TextLine>)>,
+    /// Where the cell or the clip of a one-row paragraph ends (user space): a longer text wraps there.
+    row_end: Option<f64>,
     /// The draft extends outside the source container; its frame follows the live draft bounds.
     pub overflow: bool,
     /// The initial source container width in screen pixels.
@@ -339,6 +341,7 @@ impl PartialEq for LineEditor {
             && self.source_rect == other.source_rect
             && self.multiline == other.multiline
             && self.source == other.source
+            && self.row_end == other.row_end
             && self.overflow == other.overflow
             && self.max_width == other.max_width
             && self.size == other.size
@@ -620,7 +623,8 @@ impl LineEditor {
     }
 
     /// Adopt the rewritten paragraph's current geometry before the next overlay frame.
-    pub(crate) fn refresh_source(&mut self, block: &pdfcraft_engine::TextBlock, lines: Vec<pdfcraft_engine::TextLine>) {
+    pub(crate) fn refresh_source(&mut self, block: &pdfcraft_engine::TextBlock, lines: Vec<pdfcraft_engine::TextLine>, row_end: Option<f64>) {
+        self.row_end = row_end;
         self.source_rect = block.rect.map(|v| v as f32);
         self.multiline = block.rows.len() > 1;
         self.source = Some((block.clone(), lines));
@@ -1013,6 +1017,7 @@ fn open_editor(session: &mut PageSession, doc: &pdfcraft_engine::Document, page:
         rect: b,
         source_rect: l.rect.map(|v| v as f32),
         multiline: l.rows.len() > 1,
+        row_end: doc.row_end(page, l, &source_lines),
         source: Some((l.clone(), source_lines)),
         overflow: false,
         max_width,
@@ -1467,7 +1472,10 @@ fn editor_session(
     ed.size = (ed.look.size as f32 * scale).clamp(1.0, 300.0);
     let text_color = color32(ed.look.color);
     // A one-row draft grows toward the page's right edge.
-    let room = (xf.rect.right() - ed.rect.left() - 36.0 * scale).max(ed.rect.width());
+    let room = xf.rect.right() - ed.rect.left() - 36.0 * scale;
+    // Or toward the end of its cell.
+    let cell = ed.row_end.map_or(f32::INFINITY, |end| (end as f32 - ed.source_rect[0]) * scale);
+    let room = room.min(cell).max(ed.rect.width());
     // The layout in the paragraph's source faces, and the cover under the editor until the textless
     // page is ready.
     let cover = ed.has_changes() && !background_ready;
@@ -1729,6 +1737,7 @@ mod tests {
             source_rect: block.rect.map(|v| v as f32),
             multiline: block.rows.len() > 1,
             source: None,
+            row_end: None,
             overflow: false,
             max_width: 400.0,
             size: block.size as f32,
@@ -2066,6 +2075,39 @@ mod tests {
         assert!(rows.iter().all(|w| *w > width * 0.6), "no short row in the middle: {widths:?} of {width}");
     }
 
+    /// The rows of a justified paragraph fill its width while it is typed in, all but the last.
+    #[test]
+    fn a_justified_paragraph_fills_its_rows_while_typed() {
+        let (mut app, mut ed) = preview_app();
+        let words = "The quick brown fox jumps over the lazy dog and keeps running through the field. ".repeat(5);
+        let bytes = app.session.create_from_text("Rows", words.trim()).unwrap();
+        app.open_bytes(&egui::Context::default(), "rows.pdf", None, bytes.as_ref().clone()).unwrap();
+        let doc = app.session.get(app.views.last().unwrap().id).unwrap();
+        let block = doc.text_blocks(0).remove(0);
+        ed.original = block.editor_text.clone();
+        ed.look = look_of(&block);
+        ed.look.align = pdfcraft_engine::TextAlign::Justify;
+        ed.look0 = ed.look.clone();
+        ed.text = block.editor_text.replacen("quick", "quick and quite friendly", 1);
+        let width = (block.rect[2] - block.rect[0]) as f32;
+        ed.source = Some((block, doc.text_lines(0)));
+        let mut ends = Vec::new();
+        egui::Context::default()
+            .run_ui(egui::RawInput::default(), |ui| {
+                let galley = editor_galley(ui.ctx(), &ed, &BTreeMap::new(), &ed.text, 1.0, width);
+                let end = |row: &egui::epaint::text::PlacedRow| {
+                    let last = row.row.glyphs.iter().rfind(|g| !g.chr.is_whitespace()).unwrap();
+                    row.pos.x + last.pos.x + last.advance_width
+                };
+                ends = galley.rows.iter().map(end).collect();
+            })
+            .textures_delta
+            .clear();
+        let (last, rows) = ends.split_last().unwrap();
+        assert!(rows.len() > 2 && rows.iter().all(|end| (end - width).abs() < 1.0), "{ends:?} of {width}");
+        assert!(*last < width - 1.0, "{ends:?}");
+    }
+
     /// An open Arabic paragraph is laid out in the interface's face, which joins its letters, and from the
     /// right edge, not in the document's subset, which has no glyph for a letter by itself.
     #[test]
@@ -2261,6 +2303,7 @@ mod tests {
             selection: None,
             font_resource: None,
             source: None,
+            row_end: None,
             multiline: false,
             size: 12.0,
             family_chosen: false,

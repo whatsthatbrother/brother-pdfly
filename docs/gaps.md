@@ -214,6 +214,18 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 3, day 20 (2026-12-25), each with a test:** a table's cell that grows makes its row taller. The page is opened up at the foot
+  of the row (`crates/edit/src/make_room/open_up.rs`): text, rules, shading, pictures, links, fields and comments below go down together
+  as far as the free space takes it, and what passes the foot (upright rules, frames, shading) gets longer. The same moves a rule, a
+  picture or a link between paragraphs, which used to stop them. Next to another column of text only the paragraph's own column moves.
+  A one-row text wraps at the end of its cell (`cell_end`: a rule, the edge of shading, or the text beside it) and no longer runs over
+  the next cell. While you type, a justified text fills its rows (`justify_row`) and a one-row text wraps in its cell. A paragraph
+  whose rows are tagged each on its own (LibreOffice) stays one after an edit that leaves its first row alone.
+- **Limits of day 20:** Nothing moves, and the app says so, where the page has no room left, where a slanting or curved line or a picture
+  passes the row's foot, where the page has an inline picture, a shading operator or items added with this app, or a measured line or
+  drawing to move. A row that gets shorter is not closed up. A cell centred in its row grows downwards. The columns of a table keep their
+  widths, so a word wider than its cell runs out of it. The push is seen once the edit is applied. Tried on files made by Chrome and
+  LibreOffice, not by Word or Excel.
 - **Round 3, day 19 (2026-12-25), each with a test:** existing Hindi, and the like in Devanagari, is edited (part of #7099, whose own
   file was not at hand). The page's words show which glyphs each syllable takes and where they stand
   (`crates/edit/src/text_regions/syllables.rs`), so a word whose syllables are all there keeps the document's font; other words are
@@ -240,8 +252,7 @@ update the numbers.
   characters are shared out over its glyphs in `/ToUnicode` (#4919). Already right: #3962 (codes in the Macintosh glyph order, read by
   their glyph's name since an earlier version, with tests; its own file was not at hand) and #3804 (tried on a turned page: ș and ț are
   drawn, and a loaded document font can be chosen).
-- **Limits of day 17:** Paragraphs move only when nothing but text is between and beside them, so in a table or a page of two columns
-  they stay, with the notice. A clip that ends among them, as macOS writes round every line, keeps them too. A paragraph that gets shorter pulls
+- **Limits of day 17:** A clip that ends among them, as macOS writes round every line, keeps them too. A paragraph that gets shorter pulls
   nothing up. Paragraphs closer to the longer one than a blank line move
   too, even when it would not touch them: nearer, the two would read as one. The push is seen once the edit is applied. Right-to-left lines keep one `/ActualText` for the whole line. #4919 was not tried
   in Acrobat or Foxit. Choosing a font for part of turned text is still refused.
@@ -249,9 +260,9 @@ update the numbers.
   read off its rows (#2515: `TextBlock::justified`, `crates/edit/src/text_regions/flow.rs`) and kept, mixed styles included; words that
   no longer fit run into the next source row; a first row's indent is kept, and a deeply indented one is in its paragraph
   (`opens_indented`), not a line on the right margin; a space the font lacks is measured on the page, so letters are not squeezed;
-  a clip that holds other text too grows with its text, which wraps at the clip's edge (#3877: `clip_reach`, `roomier_clips`); a line
+  a clip that holds other text too grows with its text, which wraps at the clip's edge (#3877: `row_end`, `roomier_clips`); a line
   of the hidden text layer is edited as its phrase (#2413). #3744's four columns are four paragraphs here; its own file was not at hand.
-- **Limits of day 16:** While you type, the box shows a justified text from the left; the page gets it right when the edit is applied. A justified paragraph of which only one row is full is known by gaps clearly wider than its
+- **Limits of day 16:** A justified paragraph of which only one row is full is known by gaps clearly wider than its
   last row's; otherwise it becomes left-aligned. A row that ends in a hyphen keeps its break, as the hyphen may be the word's own, so
   words before it can still stand on a short row. Rows that wrap by chance in a list or an address are told from wraps only by width
   (20 letters' sizes or more). Paragraphs with Thai or joined marks can't be justified.

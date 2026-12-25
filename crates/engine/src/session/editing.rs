@@ -459,8 +459,9 @@ impl Session {
         // The form's scripts (a check box showing a section) or its new data (a picture) laid
         // it out again, even if a later script then failed: as with text growth below, its
         // pages, widgets and fields were replaced, whether or not the page count changed. The
-        // view and undo/redo rebuild them instead of refreshing only field values.
-        if cx.xfa_relaid {
+        // view and undo/redo rebuild them instead of refreshing only field values. So do the links and
+        // fields that went down with the text a grown paragraph pushed.
+        if cx.xfa_relaid || cx.annotations_moved {
             scope = Scope::Full;
         }
         // XFA forms keep their values in the datasets packet too, for Adobe's viewers.
