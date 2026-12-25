@@ -185,16 +185,31 @@ pub(crate) fn group_reading_blocks(lines: &[TextLine]) -> Vec<TextBlock> {
         {
             // Tab leaders are a single reading row, even when the title, dots and page
             // number are separate text objects far apart. Do not merge neighbouring entries.
-            blocks.extend(group_layout(lines.get(start..offset).unwrap_or_default(), false));
+            blocks.extend(numbered_from(start, group_layout(lines.get(start..offset).unwrap_or_default(), false)));
             let mut line = first.clone();
             line.text = text;
             line.rect = row.iter().map(|line| line.rect).reduce(union).unwrap_or(first.rect);
-            blocks.extend(group_layout(std::slice::from_ref(&line), false));
+            let mut entry = group_layout(std::slice::from_ref(&line), false);
+            // It stands for every run of the row.
+            for block in &mut entry {
+                block.lines = (offset..offset + row.len()).collect();
+                block.rows = vec![block.lines.clone()];
+            }
+            blocks.extend(entry);
             start = offset + row.len();
         }
         offset += row.len();
     }
-    blocks.extend(group_layout(lines.get(start..).unwrap_or_default(), false));
+    blocks.extend(numbered_from(start, group_layout(lines.get(start..).unwrap_or_default(), false)));
+    blocks
+}
+
+/// `blocks` of the lines from `start` on, with the lines numbered from the first.
+fn numbered_from(start: usize, mut blocks: Vec<TextBlock>) -> Vec<TextBlock> {
+    for block in &mut blocks {
+        let numbers = block.lines.iter_mut().chain(block.rows.iter_mut().flatten()).chain(block.spans.iter_mut().map(|(_, line)| line));
+        numbers.for_each(|line| *line += start);
+    }
     blocks
 }
 
@@ -231,11 +246,11 @@ pub(super) fn across(line: &TextLine) -> f64 {
 }
 
 /// Invisible text (rendering mode 3), as in an OCR layer over a scanned image.
-fn invisible(line: &TextLine) -> bool {
+pub(super) fn invisible(line: &TextLine) -> bool {
     line.origin.state.render_mode == 3
 }
 
-fn same_style(a: &TextLine, b: &TextLine) -> bool {
+pub(super) fn same_style(a: &TextLine, b: &TextLine) -> bool {
     same_font(a, b.font.as_bytes(), &b.base_font, b.face.as_deref())
         // With no `/BaseFont` (or only a subset tag) there is no name to compare: the resource or
         // fallback face `same_font` matched is the whole identity, so keep the lines together.
@@ -319,7 +334,7 @@ fn ink_span(line: &TextLine) -> Option<(f64, f64)> {
 
 /// The space between two runs of a row with right-to-left text, whichever of them stands first; below
 /// zero when they overlap. `None` for left-to-right text.
-fn ink_distance(a: &TextLine, b: &TextLine) -> Option<f64> {
+pub(super) fn ink_distance(a: &TextLine, b: &TextLine) -> Option<f64> {
     if !a.upright() || !b.upright() || ![a, b].iter().any(|line| line.text.chars().any(crate::bidi::is_rtl)) {
         return None;
     }
@@ -360,7 +375,7 @@ fn order_right_to_left(row: &mut [usize], lines: &[TextLine]) {
     }
 }
 
-fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
+pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
     let mut rows: Vec<Vec<usize>> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let joins = rows.last().and_then(|r| r.last()).and_then(|i| lines.get(*i)).is_some_and(|prev| {
@@ -375,6 +390,7 @@ fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
             let scanned = !mixed || (invisible(prev) == invisible(line) && (!invisible(line) || gap < prev.size.max(line.size) * 0.6));
             scanned
                 && !(mixed && line.cell)
+                && !line.walled
                 && (mixed || same_style(prev, line))
                 && same_plane(prev, line)
                 // The wider baseline tolerance joins unlike sizes at an adjoining edge (#3252).

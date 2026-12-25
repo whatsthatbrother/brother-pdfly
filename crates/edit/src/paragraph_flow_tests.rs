@@ -179,3 +179,52 @@ fn each_word_of_an_edited_line_has_its_own_replacement_text() {
         assert!(words.iter().any(|w| w.trim() == "น้ำ"), "{words:?}");
     }
 }
+
+/// A paragraph with bold words in it is read as its runs in order, whichever rows they cover, and labels over
+/// labels stay apart.
+#[test]
+fn a_paragraph_in_two_styles_is_read_in_order() {
+    let mixed = "BT 14.4 TL 72 700 Td /F1 12 Tf (The quick brown fox ) Tj /F2 12 Tf (jumps over) Tj /F1 12 Tf ( the lazy dog and it) Tj T* \
+        (keeps running through the ) Tj /F2 12 Tf (field until) Tj /F1 12 Tf ( it is at the) Tj T* (river.) Tj ET \
+        BT 14.4 TL 72 600 Td /F2 12 Tf (Name:) Tj /F1 12 Tf ( Ann Smith) Tj T* /F2 12 Tf (Phone:) Tj /F1 12 Tf ( 123) Tj ET";
+    let reading = crate::text::reading_blocks_checked(&page_with_bold(mixed), 0).unwrap();
+    let runs: Vec<(&str, Option<usize>)> = reading.blocks.iter().map(|b| b.editor_text.as_str()).zip(reading.paragraphs).collect();
+    let one = Some(0);
+    let expected = [
+        ("The quick brown fox ", one),
+        ("jumps over", one),
+        (" the lazy dog and it keeps running through the ", one),
+        ("field until", one),
+        (" it is at the river.", one),
+        ("Name:", None),
+        (" Ann Smith", None),
+        ("Phone:", None),
+        (" 123", None),
+    ];
+    assert_eq!(runs, expected);
+}
+
+/// [`page`] with Helvetica-Bold as `/F2`.
+fn page_with_bold(content: &str) -> Document {
+    let mut doc = page(content);
+    let p = pdfcraft_model::pages(&doc).remove(0);
+    let mut resources = doc.resolve(p.dict.get(b"Resources").unwrap()).as_dict().unwrap().clone();
+    let mut fonts = doc.resolve(resources.get(b"Font").unwrap()).as_dict().unwrap().clone();
+    let mut bold = doc.dict(fonts.get(b"F1").unwrap()).unwrap();
+    bold.set(b"BaseFont".to_vec(), Object::name("Helvetica-Bold"));
+    fonts.set(b"F2".to_vec(), Object::Dict(bold));
+    resources.set(b"Font".to_vec(), Object::Dict(fonts));
+    doc.update_dict(p.obj, |d| d.set(b"Resources".to_vec(), Object::Dict(resources))).unwrap();
+    doc
+}
+
+/// Text on both sides of an upright rule is read as two cells, however near it stands.
+#[test]
+fn an_upright_rule_parts_the_text_beside_it() {
+    let texts = |rule: &str| -> Vec<String> {
+        let content = format!("{rule} BT /F1 12 Tf 72 700 Td (Total) Tj ET BT /F1 12 Tf 106 700 Td (All of it) Tj ET");
+        crate::text::reading_blocks(&page(&content), 0).unwrap().into_iter().map(|b| b.text).collect()
+    };
+    assert_eq!(texts(""), ["Total All of it"]);
+    assert_eq!(texts("102 690 0.5 24 re f"), ["Total", "All of it"]);
+}

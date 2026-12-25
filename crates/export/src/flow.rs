@@ -237,15 +237,18 @@ fn wraps_into(prev: &[Run], next: &[Run], [left, right]: [f64; 2]) -> bool {
     if !alike || a.rect[3] - a.rect[1] > ONE_LINE * size || starts_list || ends_sentence(prev) {
         return false;
     }
+    let rtl = super::layout::runs_right_to_left(prev.iter().chain(next).map(|r| r.text.as_str()));
     // The last line: the runs at the end of `prev` that share the last run's line.
-    let (line_left, line_right) = prev
-        .iter()
-        .rev()
-        .take_while(|r| on_one_line(r.block.rect, a.rect))
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, r), x| (l.min(x.block.rect[0]), r.max(x.block.rect[2])));
+    let (line_left, line_right) =
+        prev.iter().rev().take_while(|r| on_one_line(r.block.rect, a.rect)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, r), x| {
+            // A run that wraps onto this line ends its other lines at the edges: it says where the line
+            // starts, not how far it goes.
+            let wrapped = x.block.rect[3] - x.block.rect[1] > ONE_LINE * size;
+            (if wrapped && rtl { l } else { l.min(x.block.rect[0]) }, if wrapped && !rtl { r } else { r.max(x.block.rect[2]) })
+        });
     let short = (FULL_LINE.0 * size).max(FULL_LINE.1 * (right - left));
     // A line written from the right is full when it reaches the left edge.
-    let (full, same_left) = if super::layout::runs_right_to_left(prev.iter().chain(next).map(|r| r.text.as_str())) {
+    let (full, same_left) = if rtl {
         (line_left <= left + short, (b.rect[2] - line_right).abs() <= SAME_LEFT)
     } else {
         (line_right >= right - short, (b.rect[0] - line_left).abs() <= SAME_LEFT)
@@ -260,7 +263,17 @@ mod tests {
     use super::*;
 
     fn block(text: &str, rect: [f64; 4], bold: bool, italic: bool) -> Block {
-        Block { text: text.to_string(), rect, size: 12.0, bold, italic, color: [0.0, 0.0, 0.0], rotation: 0.0, space_around: [false, false] }
+        Block {
+            text: text.to_string(),
+            rect,
+            size: 12.0,
+            bold,
+            italic,
+            color: [0.0, 0.0, 0.0],
+            rotation: 0.0,
+            space_around: [false, false],
+            paragraph: None,
+        }
     }
 
     fn run<'a>(b: &'a Block) -> Run<'a> {

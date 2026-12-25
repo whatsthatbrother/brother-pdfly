@@ -150,7 +150,8 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
             .iter()
             .enumerate()
             .filter(|(i, b)| !consumed.get(*i).copied().unwrap_or(false) && !b.text.trim().is_empty())
-            .max_by(|(_, a), (_, b)| a.size.total_cmp(&b.size))
+            // A run of a longer paragraph is no title while something else is as large.
+            .max_by(|(_, a), (_, b)| a.size.total_cmp(&b.size).then(b.paragraph.is_some().cmp(&a.paragraph.is_some())))
             .map(|(i, _)| i);
 
         let mut parts: Vec<([f64; 4], f64, SlideBodyItem)> = Vec::new();
@@ -159,7 +160,7 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
         for runs in crate::flowing_paragraphs(&p.blocks, &skip, body) {
             let Some(first) = runs.first().map(|r| r.block) else { continue };
             let x1 = runs.iter().map(|r| r.block.rect[2]).fold(first.rect[2], f64::max);
-            parts.push(([first.rect[0], first.rect[1], x1, first.rect[3]], first.size, SlideBodyItem::Para(runs)));
+            parts.push((crate::layout::paragraph_rect(&runs, x1), first.size, SlideBodyItem::Para(runs)));
         }
         for t in tables {
             parts.push((t.rect, 11.0, SlideBodyItem::Table(t)));

@@ -411,6 +411,9 @@ pub fn reading_blocks(doc: &Document, page: usize) -> Result<Vec<TextBlock>, Edi
 pub struct ReadingBlocks {
     /// The paragraphs, as [`reading_blocks`] returns them.
     pub blocks: Vec<TextBlock>,
+    /// For each of `blocks`, the paragraph it is a run of, when that goes on over a row's end in a changed
+    /// style: the runs of one stand together, in reading order, and their `editor_text`s make its text.
+    pub paragraphs: Vec<Option<usize>>,
     /// The page draws forms nested deeper than [`MAX_FORM_DEPTH`], more of them than
     /// [`MAX_FORM_VISITS`], or forms that run past what the page's content left of its decode
     /// budget. Reading leaves those forms out to stay bounded on hostile files, so their text
@@ -433,7 +436,8 @@ pub fn shown_blocks_checked(doc: &Document, page: usize) -> Result<ReadingBlocks
 }
 
 fn read_blocks(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> Result<ReadingBlocks, EditError> {
-    let (mut lines, truncated) = reading_lines(doc, page, hidden)?;
+    let walls = super::cells::Walls::of(doc, page);
+    let (mut lines, truncated) = reading_lines(doc, page, hidden, &walls)?;
     // A reader sees italic in a face whose name or italic angle says so, and in letters the matrix
     // leans: that is how word processors draw italic in a face that has none. The descriptor's
     // Italic flag alone doesn't count, since exporters set it on upright faces. Editing reads the
@@ -441,7 +445,20 @@ fn read_blocks(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> R
     for line in &mut lines {
         line.italic = line.slanted || leans_right(line.origin.tm, line.origin.ctm);
     }
-    Ok(ReadingBlocks { blocks: regions::group_reading_blocks(&lines), truncated })
+    mark_walled(&mut lines, &walls);
+    let reading = regions::in_paragraphs(regions::group_reading_blocks(&lines), &lines);
+    Ok(ReadingBlocks { blocks: reading.blocks, paragraphs: reading.paragraphs, truncated })
+}
+
+/// Marks the lines that an upright rule of the page parts from the text before them.
+fn mark_walled(lines: &mut [TextLine], walls: &super::cells::Walls) {
+    let mut before: Option<([f64; 4], f64)> = None;
+    for line in lines {
+        let (rect, baseline) = (line.rect, line.baseline()[1]);
+        let beside = before.filter(|(_, at)| (at - baseline).abs() < line.size * 0.3 && line.upright());
+        line.walled = beside.is_some_and(|(left, _)| walls.part(left[2], rect[0], baseline, line.size));
+        before = Some((rect, baseline));
+    }
 }
 
 /// How far (degrees) text whose letters lean right through its matrix is from upright, at least

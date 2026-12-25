@@ -162,6 +162,8 @@ pub struct TextLine {
     edited: Option<usize>,
     /// It starts a table cell ([`cells`]): text before it on the row is another cell's.
     pub(crate) cell: bool,
+    /// For reading only: an upright rule stands between it and the text before it on the row.
+    pub(crate) walled: bool,
 }
 
 impl TextLine {
@@ -439,7 +441,7 @@ mod tests {
         for (content, expected) in cases {
             let doc = page(content);
             let plain = text_lines(&doc, 0).unwrap();
-            let (reading, _) = lines::reading_lines(&doc, 0, &crate::layers::Hidden::default()).unwrap();
+            let (reading, _) = lines::reading_lines(&doc, 0, &crate::layers::Hidden::default(), &cells::Walls::default()).unwrap();
             for (path, got) in [("text_lines", &plain), ("reading_lines", &reading)] {
                 let got: Vec<_> = got.iter().map(|l| (l.text.as_str(), l.hides())).collect();
                 assert_eq!(got, expected, "{path}: {content}");

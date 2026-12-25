@@ -214,6 +214,16 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 21 (2026-12-25), export to Word, RTF, HTML and PowerPoint, each with a test:** a paragraph that goes on over its rows' ends in
+  changed styles (bold words, a coloured name) is one paragraph with its words in order. Its reading blocks cover each other's rows, so
+  they are now given as the runs of one paragraph (`ReadingBlocks::paragraphs`, `crates/edit/src/text_regions/reading.rs`;
+  `Block::paragraph` in `crates/export`). Tables: an upright rule parts the text on both sides of it, however near (`Walls` in
+  `crates/edit/src/text/cells.rs`); a ruled cell of more than five lines stays in its table; a run in another colour stays in the cell it
+  follows; text that a rule parts from the table is no header of it.
+- **Limits of day 21:** Whether a row that ends in another style than the next begins goes on is told by whether the next word had room,
+  and only in rows of some width, so a narrow paragraph can still be split there. The text of a cell is in one style, the first one's.
+  Without rules, cells closer than a word and a half are still one, and a line right over or under a table can be taken in as a row.
+  Hindi with bold words written by LibreOffice still comes out of order. Tried on files made by Chrome and LibreOffice, not by Word.
 - **Round 3, day 20 (2026-12-25), each with a test:** a table's cell that grows makes its row taller. The page is opened up at the foot
   of the row (`crates/edit/src/make_room/open_up.rs`): text, rules, shading, pictures, links, fields and comments below go down together
   as far as the free space takes it, and what passes the foot (upright rules, frames, shading) gets longer. The same moves a rule, a
@@ -301,7 +311,7 @@ update the numbers.
   something taller than the page is drawn without it, and the app says so. Hard links (#2658) are broken by every save on
   purpose: the new file replaces the old in one step, so a power cut can't leave half of it.
 - **Limits of day 13:** text already in a file that is Arabic can't be edited with letters its font lacks (#5727 and five
-  more like it; round 3); a paragraph of several rows with bold words in it, in any script, can go to Word in more than one paragraph or with its words out of order (one row is right; found again on day 19, days 24 to 27); PowerPoint
+  more like it; round 3); a paragraph of several rows with bold words in it went to Word in pieces (fixed on day 21); PowerPoint
   gets right-aligned lines, not a direction; #6377 ("i" after "t") did not happen here; #5298 (redaction measured by glyph
   outlines) is open.
 - **Round 2, day 12 (2026-12-24), high-priority reports, each with a test:** an edit redrawing a whole line in its first

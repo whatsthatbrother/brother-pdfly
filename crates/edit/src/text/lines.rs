@@ -594,6 +594,7 @@ fn text_lines_in(
                 soft_gap: s.soft_gap,
                 edited: s.edited,
                 cell,
+                walled: false,
                 ops: std::iter::once(s.op).chain(s.extra_ops.iter().copied()).collect(),
                 origin: Origin {
                     tm: s.tm.0,
@@ -748,6 +749,7 @@ fn add_shown(lines: &mut Vec<TextLine>, last: &mut Option<Pen>, s: Shown, stream
             soft_gap: s.soft_gap,
             edited: s.edited,
             cell: false,
+            walled: false,
             ops: std::iter::once(s.op).chain(s.extra_ops.iter().copied()).collect(),
             origin: Origin {
                 tm: s.tm.0,
@@ -901,15 +903,20 @@ pub(crate) fn form_call(
 /// when forms past [`MAX_FORM_DEPTH`] or [`MAX_FORM_VISITS`] were left unread.
 ///
 /// Text in the layers `hidden` names is left out.
-pub(super) fn reading_lines(doc: &Document, page: usize, hidden: &crate::layers::Hidden) -> Result<(Vec<TextLine>, bool), EditError> {
-    walk_page(doc, &page_dict(doc, page)?, hidden, false).map(|w| (w.lines, w.truncated))
+pub(super) fn reading_lines(
+    doc: &Document,
+    page: usize,
+    hidden: &crate::layers::Hidden,
+    walls: &super::cells::Walls,
+) -> Result<(Vec<TextLine>, bool), EditError> {
+    walk_page(doc, &page_dict(doc, page)?, hidden, walls, false).map(|w| (w.lines, w.truncated))
 }
 
 /// The lines the form XObjects of `page` draw, as their glyphs show them ([`glyph_text_lines`] has
 /// the page's own). The flag is `true` when forms past the limits were left unread. For the
 /// redaction audit.
 pub fn form_glyph_lines(doc: &Document, page: &pdfcraft_model::Page) -> Result<(Vec<FormLine>, bool), EditError> {
-    let walked = walk_page(doc, page, &crate::layers::Hidden::default(), true)?;
+    let walked = walk_page(doc, page, &crate::layers::Hidden::default(), &super::cells::Walls::default(), true)?;
     Ok((walked.lines.into_iter().zip(walked.places).map(|(line, at)| FormLine { line, at }).collect(), walked.truncated))
 }
 
@@ -930,7 +937,13 @@ struct Walked {
 }
 
 /// [`reading_lines`] of `p`, or with `glyphs` the lines of [`form_glyph_lines`].
-fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::Hidden, glyphs: bool) -> Result<Walked, EditError> {
+fn walk_page(
+    doc: &Document,
+    p: &pdfcraft_model::Page,
+    hidden: &crate::layers::Hidden,
+    walls: &super::cells::Walls,
+    glyphs: bool,
+) -> Result<Walked, EditError> {
     struct Walk<'a> {
         doc: &'a Document,
         lines: Vec<TextLine>,
@@ -938,6 +951,8 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
         path: Vec<pdfcraft_cos::ObjRef>,
         budget: FormBudget,
         hidden: &'a crate::layers::Hidden,
+        /// The page's upright rules: text on both sides of one is not a line.
+        walls: &'a super::cells::Walls,
         /// Read the glyphs of the forms only, and note where each line is drawn.
         places: Option<Vec<Vec<usize>>>,
     }
@@ -974,6 +989,9 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
             let si = stream(s.op);
             // Text from another stream starts a new line, as when each stream was read alone.
             if last_stream.replace(si).is_some_and(|prev| prev != si) {
+                last = None;
+            }
+            if w.lines.last().is_some_and(|l| w.walls.part(l.rect[2], s.rect[0], s.baseline, s.size)) {
                 last = None;
             }
             add_shown(&mut w.lines, &mut last, s, si);
@@ -1036,7 +1054,7 @@ fn walk_page(doc: &Document, p: &pdfcraft_model::Page, hidden: &crate::layers::H
     let mut decode = DecodeBudget::page();
     let streams = content_streams_within(doc, &p.dict, &mut decode)?;
     let places = glyphs.then(Vec::new);
-    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), budget: FormBudget::new(decode), hidden, places };
+    let mut w = Walk { doc, lines: Vec::new(), next_stream: streams.len(), path: Vec::new(), budget: FormBudget::new(decode), hidden, walls, places };
     let mut carry = Carry::new();
     // Read the page's streams as the one stream they are, in one pass, as rendering and editing
     // do: a comment, an operator's operands or a marked-content sequence (its /ActualText too)

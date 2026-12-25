@@ -15,6 +15,10 @@
 
 ### Fixed
 
+- **Export to Word, PowerPoint, HTML and RTF:** a paragraph with bold, italic or coloured words that takes several rows stays one paragraph,
+  with its words in order. It came out in pieces, some of them out of place.
+- **Tables exported to Word and HTML:** cells that stand close together, long cells and cells with a link in them keep their text. Cells were
+  merged, or their text was put after the table.
 - **Edit text in Hindi, Marathi and Nepali:** existing text can be edited. Its letters join into syllables as they should, in the document's
   own font when the page already shows them and in the bundled Devanagari one otherwise. It was refused.
 - **Edit text in Arabic, Persian, Urdu and Hindi:** coloured and bold words keep their look when the paragraph is edited, a selected part

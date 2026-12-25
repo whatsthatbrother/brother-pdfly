@@ -16,6 +16,8 @@ mod grouping;
 mod joined;
 #[path = "text_regions/ocr_words.rs"]
 mod ocr_words;
+#[path = "text_regions/reading.rs"]
+mod reading;
 #[path = "text_regions/styled.rs"]
 mod styled;
 #[path = "text_regions/syllables.rs"]
@@ -26,4 +28,5 @@ pub(super) use flow::with_source_rows;
 pub(super) use grouping::{alignment_frame, group_blocks, group_reading_blocks, is_centred, opens_with_marker};
 pub use joined::{arabic_from_right, has_arabic, joins_letters};
 pub(super) use ocr_words::rewrite_changed_words;
+pub(super) use reading::in_paragraphs;
 pub(super) use styled::{existing_gap, rewrite_styled_block, row_sources, source_row_step};

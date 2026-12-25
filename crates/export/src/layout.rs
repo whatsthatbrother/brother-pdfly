@@ -18,6 +18,28 @@ pub struct Block {
     /// which `text` leaves out. A block that continues this one on its line is a run of the same
     /// paragraph, and these say whether a space separates them (#4158).
     pub space_around: [bool; 2],
+    /// The paragraph of the page this is a run of, when that goes on over a line's end in a changed style. Its
+    /// runs stand together, in reading order.
+    pub paragraph: Option<usize>,
+}
+
+/// The blocks of `blocks` that are runs of one paragraph ([`Block::paragraph`]), as ranges of their indices.
+pub(crate) fn run_groups(blocks: &[Block]) -> Vec<std::ops::Range<usize>> {
+    let mut at = 0;
+    let groups = blocks.chunk_by(|a, b| a.paragraph.is_some() && a.paragraph == b.paragraph);
+    groups
+        .map(|group| {
+            at += group.len();
+            at - group.len()..at
+        })
+        .filter(|range| range.len() > 1)
+        .collect()
+}
+
+/// The box of all of a paragraph's runs.
+pub(crate) fn runs_rect(runs: &[Block]) -> [f64; 4] {
+    runs.iter()
+        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |r, b| [r[0].min(b.rect[0]), r[1].min(b.rect[1]), r[2].max(b.rect[2]), r[3].max(b.rect[3])])
 }
 
 /// An image of a page.
@@ -159,14 +181,21 @@ fn overhang(size: f64) -> f64 {
 /// [`INLINE_GAP`] later, or up to [`overhang`] earlier, as a slanted italic leans into the word
 /// after it), so it is the same line of text running on (a link inside a sentence, a
 /// superscript), not a cell of its own.
-fn continuations(blocks: &[Block]) -> Vec<bool> {
-    continued_from(blocks).into_iter().map(|from| from.is_some()).collect()
+fn continuations(blocks: &[Block], rules: &[[f64; 4]]) -> Vec<bool> {
+    continued_from(blocks, rules).into_iter().map(|from| from.is_some()).collect()
 }
 
 /// Per block, the block it continues on the same line (see [`continuations`]): of those it could
 /// continue, the one that ends nearest to where it starts. A list item's text continues its
-/// bullet, a tab stop before it (`flow::bullet_items`).
-fn continued_from(blocks: &[Block]) -> Vec<Option<usize>> {
+/// bullet, a tab stop before it (`flow::bullet_items`). An upright one of `rules` between two blocks parts them.
+fn continued_from(blocks: &[Block], rules: &[[f64; 4]]) -> Vec<Option<usize>> {
+    let mut walls: Vec<&[f64; 4]> = rules.iter().filter(|r| r[2] - r[0] <= RULE_THICK && r[3] - r[1] > RULE_THICK).collect();
+    walls.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let walled = |a: &Block, b: &Block| {
+        let middle = (b.rect[1] + b.rect[3]) / 2.0;
+        let between = walls.iter().skip(walls.partition_point(|w| w[0] < a.rect[2] - 1.0)).take_while(|w| w[0] <= b.rect[0] + 0.5);
+        between.into_iter().any(|w| w[1] < middle && middle < w[3])
+    };
     let mut by_end: Vec<(f64, usize)> = blocks.iter().enumerate().map(|(i, b)| (b.rect[2], i)).collect();
     by_end.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut from: Vec<Option<usize>> = blocks
@@ -187,6 +216,7 @@ fn continued_from(blocks: &[Block]) -> Vec<Option<usize>> {
                 .filter(|(_, a)| {
                     a.rotation.abs() <= 0.1
                         && a.rect[3].min(b.rect[3]) - a.rect[1].max(b.rect[1]) > 0.5 * (a.rect[3] - a.rect[1]).min(b.rect[3] - b.rect[1])
+                        && !walled(a, b)
                 })
                 .min_by(|(_, a), (_, c)| (a.rect[2] - b.rect[0]).abs().total_cmp(&(c.rect[2] - b.rect[0]).abs()))
                 .map(|(ai, _)| ai)
@@ -231,10 +261,22 @@ fn is_rtl(b: &Block) -> bool {
 /// continues another on the same line ([`continued_from`]: an italic case name, a link, a
 /// superscript) is a run in its own style inside that block's paragraph, not a paragraph of its
 /// own (#4158). Blocks marked in `skip` (table cells, a slide title) are left out and join
-/// nothing. Paragraphs come in the order of their first runs in `blocks`.
-pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<'a>>> {
+/// nothing, and blocks an upright one of `rules` parts stay apart. Paragraphs come in the order of their first runs in `blocks`.
+pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool], rules: &[[f64; 4]]) -> Vec<Vec<Run<'a>>> {
     let skipped = |i: usize| skip.get(i).copied().unwrap_or(false);
-    let from = continued_from(blocks);
+    let from = continued_from(blocks, rules);
+    // The runs of one paragraph stand in order already, whichever rows they cover: only the first of them can
+    // follow something else (a bullet), and only the last can be followed.
+    let mut follows: Vec<Option<usize>> = vec![None; blocks.len()];
+    let mut inner = vec![false; blocks.len()];
+    for group in run_groups(blocks) {
+        for at in group.clone().skip(1) {
+            if let Some(slot) = follows.get_mut(at) {
+                *slot = Some(group.start);
+            }
+        }
+        inner.get_mut(group.start..group.end - 1).unwrap_or_default().fill(true);
+    }
     // Left to right. A block joins only one that starts strictly further left (in `total_cmp`'s
     // order, NaN included), so that one is visited first and has its paragraph already, and the
     // links cannot form a cycle.
@@ -245,11 +287,14 @@ pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); blocks.len()];
     for &(x0, bi) in &order {
         let Some(b) = blocks.get(bi) else { continue };
+        if follows.get(bi).copied().flatten().is_some_and(|first| !skipped(first)) {
+            continue;
+        }
         let joined = from
             .get(bi)
             .copied()
             .flatten()
-            .filter(|ai| !skipped(*ai))
+            .filter(|ai| !skipped(*ai) && !inner.get(*ai).copied().unwrap_or(false))
             .filter(|ai| blocks.get(*ai).is_some_and(|a| a.rect[0].total_cmp(&x0).is_lt() && (a.rotation - b.rotation).abs() <= 0.1))
             .and_then(|ai| head.get(ai).copied());
         let h = joined.unwrap_or(bi);
@@ -258,6 +303,12 @@ pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<
         }
         if let Some(m) = members.get_mut(h) {
             m.push(bi);
+            m.extend((bi + 1..blocks.len()).take_while(|at| follows.get(*at).copied().flatten() == Some(bi)).filter(|at| !skipped(*at)));
+        }
+        for at in (bi + 1..blocks.len()).take_while(|at| follows.get(*at).copied().flatten() == Some(bi)) {
+            if let Some(slot) = head.get_mut(at) {
+                *slot = h;
+            }
         }
     }
     members
@@ -266,7 +317,7 @@ pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<
         .map(|m| {
             let mut line: Vec<&'a Block> = m.into_iter().filter_map(|bi| blocks.get(bi)).collect();
             let right_to_left = runs_right_to_left(line.iter().map(|b| b.text.as_str()));
-            if right_to_left {
+            if right_to_left && line.iter().all(|b| b.paragraph.is_none()) {
                 // Read from the right, but what is written from left to right in it (a name, a number) is not.
                 line.reverse();
                 line.chunk_by_mut(|a, b| !is_rtl(a) && !is_rtl(b)).for_each(<[&Block]>::reverse);
@@ -276,7 +327,9 @@ pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<
                 if let Some(prev) = runs.last_mut()
                     && !prev.text.ends_with(char::is_whitespace)
                     && !b.text.starts_with(char::is_whitespace)
-                    && if b.rect[0] >= prev.block.rect[0] {
+                    && if b.paragraph.is_some() && b.paragraph == prev.block.paragraph {
+                        prev.block.space_around[1] || b.space_around[0]
+                    } else if b.rect[0] >= prev.block.rect[0] {
                         prev.block.space_around[1] || b.space_around[0] || b.rect[0] - prev.block.rect[2] > b.size * WORD_GAP
                     } else {
                         prev.block.space_around[0] || b.space_around[1] || prev.block.rect[0] - b.rect[2] > b.size * WORD_GAP
@@ -294,7 +347,7 @@ pub(crate) fn paragraphs<'a>(blocks: &'a [Block], skip: &[bool]) -> Vec<Vec<Run<
 /// [`paragraphs`] as the flowing writers lay them out, top to bottom: a paragraph that wraps onto
 /// the next line is joined to it (`flow::join_wrapped`). `body` is the body text size.
 pub(crate) fn flowing_paragraphs<'a>(blocks: &'a [Block], skip: &[bool], body: f64) -> Vec<Vec<Run<'a>>> {
-    super::flow::join_wrapped(paragraphs(blocks, skip), |runs| para_level(runs, body))
+    super::flow::join_wrapped(paragraphs(blocks, skip, &[]), |runs| para_level(runs, body))
 }
 
 /// A paragraph's heading level: the lowest of its runs', so body text that runs on after a bold
@@ -309,6 +362,14 @@ fn para_level(runs: &[Run], body: f64) -> u8 {
 /// A cell is short: taller blocks are body text (or a multi-column layout), not table cells.
 fn is_cell_like(b: &Block) -> bool {
     (b.rect[3] - b.rect[1]) <= b.size * 5.0 && !b.text.trim().is_empty()
+}
+
+/// Whether upright rules stand on both sides of a block, near its start: a cell, however many lines it has.
+fn in_cell(b: &Block, rules: &[[f64; 4]]) -> bool {
+    let beside = |r: &&[f64; 4]| r[2] - r[0] <= RULE_THICK && r[1] <= b.rect[1] + b.size && r[3] >= b.rect[3] - b.size;
+    let mut walls = rules.iter().filter(beside);
+    let left = |r: &[f64; 4]| (b.rect[0] - 2.0 * b.size..=b.rect[0] + 1.0).contains(&r[0]);
+    !b.text.trim().is_empty() && walls.clone().any(left) && walls.any(|r| r[0] >= b.rect[2] - 1.0)
 }
 
 /// A rule at most this thick (points) is a line, not a filled area.
@@ -409,6 +470,46 @@ fn ruled(blocks: &[Block], rules: &[[f64; 4]], rows: &[Vec<usize>], edges: &[f64
 /// are a table only when `rules` (the page's ruled lines) draw its grid. Returns the tables and,
 /// per block, whether a table consumed it (so `items` can drop it from the paragraph flow).
 pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
+    // A paragraph in more than one style is one cell or none: it counts as one block, in its first look. So do the
+    // runs of one line that upright rules stand around; without rules a run set off can be a column's.
+    let index: HashMap<*const Block, usize> = blocks.iter().enumerate().map(|(i, b)| (std::ptr::from_ref(b), i)).collect();
+    // Each block's first run, and what stands for the runs there.
+    let mut first: Vec<usize> = (0..blocks.len()).collect();
+    let mut joined: Vec<Option<Block>> = vec![None; blocks.len()];
+    for runs in paragraphs(blocks, &[], rules).into_iter().filter(|runs| runs.len() > 1) {
+        let at: Vec<usize> = runs.iter().filter_map(|run| index.get(&std::ptr::from_ref(run.block)).copied()).collect();
+        let (Some(head), Some(like)) = (at.first().copied(), runs.first().map(|run| run.block)) else { continue };
+        let rect = runs.iter().map(|r| r.block.rect).fold(like.rect, |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        let one = Block { text: text.trim().to_owned(), rect, ..like.clone() };
+        if like.paragraph.is_none() && !in_cell(&one, rules) {
+            continue;
+        }
+        for i in at {
+            if let Some(slot) = first.get_mut(i) {
+                *slot = head;
+            }
+        }
+        if let Some(slot) = joined.get_mut(head) {
+            *slot = Some(one);
+        }
+    }
+    let mut whole: Vec<Block> = Vec::with_capacity(blocks.len());
+    let mut place: Vec<usize> = vec![0; blocks.len()];
+    for ((i, b), one) in blocks.iter().enumerate().zip(joined) {
+        if first.get(i) == Some(&i) {
+            if let Some(slot) = place.get_mut(i) {
+                *slot = whole.len();
+            }
+            whole.push(one.unwrap_or_else(|| b.clone()));
+        }
+    }
+    let (tables, consumed) = tables_of(&whole, rules);
+    let taken = |head: &usize| place.get(*head).and_then(|at| consumed.get(*at)).copied().unwrap_or(false);
+    (tables, first.iter().map(taken).collect())
+}
+
+fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
     let mut budget = RULE_BUDGET;
     let mut consumed = vec![false; blocks.len()];
     // A list's bullets are not cells: beside their items' text they read as a two-column table.
@@ -418,7 +519,7 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
             *b = true;
         }
     }
-    let cell_like = |i: usize, b: &Block| is_cell_like(b) && !bullet.get(i).copied().unwrap_or(false);
+    let cell_like = |i: usize, b: &Block| (is_cell_like(b) || in_cell(b, rules)) && !bullet.get(i).copied().unwrap_or(false);
     // Candidate columns: cluster the left edges of cell-like blocks.
     let mut xs: Vec<(f64, usize)> = blocks.iter().enumerate().filter(|(i, b)| cell_like(*i, b)).map(|(i, b)| (b.rect[0], i)).collect();
     xs.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -477,6 +578,13 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
             rows.push(vec![(ci, bi)]);
         }
     }
+    // The runs that go on after a cell's text on its line, in another colour or face, and are no column's.
+    let mut goes_on: Vec<Option<usize>> = vec![None; blocks.len()];
+    for (i, from) in continued_from(blocks, rules).into_iter().enumerate() {
+        if let Some(slot) = from.filter(|_| col_of.get(i).copied().flatten().is_none()).and_then(|from| goes_on.get_mut(from)) {
+            *slot = slot.or(Some(i));
+        }
+    }
     // Runs of consecutive rows that have two or more distinct columns are tables.
     let mut out = Vec::new();
     let flush = |run: &mut Vec<Vec<(usize, usize)>>, out: &mut Vec<Table>, consumed: &mut Vec<bool>, budget: &mut usize| {
@@ -513,14 +621,28 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
                 let b = &blocks[bi];
                 let Some(slot) = edges.iter().position(|e| (*e - b.rect[0]).abs() <= COL_TOL) else { continue };
                 let span = edges[slot + 1..].iter().filter(|e| **e > b.rect[0] + COL_TOL && **e < b.rect[2] - COL_TOL).count() + 1;
-                let cell = Cell { text: b.text.trim().to_string(), size: b.size, bold: b.bold, italic: b.italic, color: b.color, span };
+                let mut text = b.text.trim().to_string();
+                let mut own = vec![bi];
+                // Bounded: each block goes on after one that starts further left.
+                while let Some((i, next)) = own.last().and_then(|i| goes_on.get(*i).copied().flatten()).and_then(|i| Some((i, blocks.get(i)?))) {
+                    let before = own.last().and_then(|i| blocks.get(*i)).map_or(next, |b| b);
+                    if own.contains(&i) || next.rect[0] <= before.rect[0] {
+                        break;
+                    }
+                    if before.space_around[1] || next.space_around[0] || next.rect[0] - before.rect[2] > next.size * WORD_GAP {
+                        text.push(' ');
+                    }
+                    text.push_str(next.text.trim());
+                    own.push(i);
+                }
+                let cell = Cell { text, size: b.size, bold: b.bold, italic: b.italic, color: b.color, span };
                 match slots.get_mut(slot) {
                     Some(Some((c, sources))) => {
                         c.text.push(' ');
                         c.text.push_str(&cell.text);
-                        sources.push(bi);
+                        sources.extend(own);
                     }
-                    Some(empty @ None) => *empty = Some((cell, vec![bi])),
+                    Some(empty @ None) => *empty = Some((cell, own)),
                     None => continue,
                 }
             }
@@ -566,6 +688,16 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
         let b = &blocks[bi];
         edges.iter().any(|e| (*e - b.rect[0]).abs() <= COL_TOL) && edges.iter().any(|e| *e > b.rect[0] + COL_TOL && *e < b.rect[2] - COL_TOL)
     };
+    // A paragraph that goes on over its rows in more than one style is text over or under the table.
+    // So is one that a rule parts from the table, with none on its other side.
+    let level: Vec<&[f64; 4]> = rules.iter().filter(|r| r[3] - r[1] <= RULE_THICK && r[2] - r[0] > RULE_THICK).collect();
+    let band = |row: &[(usize, usize)], above: bool| {
+        let Some(b) = row.first().and_then(|(_, bi)| blocks.get(*bi)).filter(|b| row.len() == 1 && b.paragraph.is_none()) else { return false };
+        let reach = b.size * 1.5;
+        let ruled = |low: f64, high: f64| level.iter().any(|r| r[0] < b.rect[2] && r[2] > b.rect[0] && low <= r[1] && r[1] <= high);
+        let (over, under) = (ruled(b.rect[3] - 1.0, b.rect[3] + reach), ruled(b.rect[1] - reach, b.rect[1] + 1.0));
+        over == under || if above { over } else { under }
+    };
     let run_edges = |run: &[Vec<(usize, usize)>]| -> Vec<f64> {
         let mut es: Vec<f64> =
             run.iter().flatten().filter_map(|(_, i)| col_of.get(*i).copied().flatten()).filter_map(|ci| cols.get(ci)).map(|c| c.0).collect();
@@ -573,7 +705,7 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
         es.dedup_by(|a, b| (*a - *b).abs() <= COL_TOL);
         es
     };
-    let cont = continuations(blocks);
+    let cont = continuations(blocks, rules);
     let qual: Vec<bool> = rows
         .iter()
         .map(|row| {
@@ -614,12 +746,15 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
         let height = rows[start..end].iter().filter_map(|r| span(r)).map(|(low, high)| high - low).fold(0.0, f64::max);
         let near = (start + 1..end).map(|r| gap(r - 1, r)).fold(0.0, f64::max) + height;
         let mut pieces: Vec<Vec<(usize, usize)>> = Vec::new();
-        if start > 0 && rows[start - 1].len() == 1 && gap(start - 1, start) <= near && spans_run(&run_edges(&rows[start..end]), rows[start - 1][0].1)
+        if start > 0
+            && band(&rows[start - 1], true)
+            && gap(start - 1, start) <= near
+            && spans_run(&run_edges(&rows[start..end]), rows[start - 1][0].1)
         {
             pieces.push(rows[start - 1].clone());
         }
         pieces.extend(rows[start..end].iter().cloned());
-        if end < rows.len() && rows[end].len() == 1 && gap(end - 1, end) <= near && spans_run(&run_edges(&rows[start..end]), rows[end][0].1) {
+        if end < rows.len() && band(&rows[end], false) && gap(end - 1, end) <= near && spans_run(&run_edges(&rows[start..end]), rows[end][0].1) {
             pieces.push(rows[end].clone());
         }
         flush(&mut pieces, &mut out, &mut consumed, &mut budget);
@@ -735,6 +870,15 @@ pub(crate) fn reading_order<T>(page: &Page, parts: Vec<([f64; 4], f64, T)>) -> V
     order.into_iter().filter_map(|i| slots.get_mut(i).and_then(Option::take)).collect()
 }
 
+/// Where a paragraph sits: where its first run does, up to `right`, and as far down as its own rows go when it
+/// is one of runs that wrap.
+pub(crate) fn paragraph_rect(runs: &[Run], right: f64) -> [f64; 4] {
+    let Some(first) = runs.first().map(|r| r.block) else { return [0.0; 4] };
+    let own = runs.iter().map(|r| r.block).take_while(|b| b.paragraph.is_some() && b.paragraph == first.paragraph);
+    let (left, bottom) = own.fold((first.rect[0], first.rect[1]), |(l, y), b| (l.min(b.rect[0]), y.min(b.rect[1])));
+    [left, bottom, right, first.rect[3]]
+}
+
 pub(crate) fn items(pages: &[Page]) -> Vec<Item<'_>> {
     let body = body_size(pages);
     let mut out = Vec::new();
@@ -751,7 +895,7 @@ pub(crate) fn items(pages: &[Page]) -> Vec<Item<'_>> {
                 let first = runs.first()?.block;
                 let x1 = runs.iter().map(|r| r.block.rect[2]).fold(first.rect[2], f64::max);
                 let lvl = para_level(&runs, body);
-                Some(([first.rect[0], first.rect[1], x1, first.rect[3]], first.size, Item::Para(runs, lvl)))
+                Some((paragraph_rect(&runs, x1), first.size, Item::Para(runs, lvl)))
             })
             .collect();
         parts.extend(tables.into_iter().map(|t| (t.rect, body, Item::Table(t))));

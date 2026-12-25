@@ -6,6 +6,26 @@
 
 use super::interp::Shown;
 
+/// The upright rules a page draws, from left to right: a table's cells can stand closer than words do in a
+/// stretched line, but a rule between two is never inside a sentence.
+#[derive(Default)]
+pub(super) struct Walls(Vec<[f64; 4]>);
+
+impl Walls {
+    pub(super) fn of(doc: &pdfcraft_cos::Document, page: usize) -> Self {
+        let mut walls = crate::page_rules(doc, page).unwrap_or_default();
+        walls.retain(|r| r[3] - r[1] > r[2] - r[0]);
+        walls.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        Self(walls)
+    }
+
+    /// Whether one stands between text that ends at `left` and text of `size` on `baseline` that starts at `right`.
+    pub(super) fn part(&self, left: f64, right: f64, baseline: f64, size: f64) -> bool {
+        let from = self.0.partition_point(|w| w[0] < left - 1.0);
+        self.0.iter().skip(from).take_while(|w| w[0] <= right + 0.5).any(|w| w[1] < baseline && w[3] > baseline + size * 0.5)
+    }
+}
+
 /// The narrowest gap before a cell, in font sizes.
 const GAP: f64 = 0.6;
 /// How far apart two rows of one table may be, in font sizes, and how many rows down one is looked for.

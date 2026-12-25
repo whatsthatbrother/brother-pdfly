@@ -378,8 +378,14 @@ fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page) {
     let body = body_size(std::slice::from_ref(page)).max(1.0);
     // The text boxes in reading order, which a screen reader follows; the file's block order isn't
     // the reading order.
-    let blocks = reading_order(page, page.blocks.iter().map(|bl| (bl.rect, bl.size, bl)).collect());
-    for (i, bl) in blocks.into_iter().enumerate() {
+    // The runs of one paragraph share a box.
+    let mut boxes: Vec<(Vec<&crate::Block>, crate::Block)> = Vec::new();
+    for runs in page.blocks.chunk_by(|a, b| a.paragraph.is_some() && a.paragraph == b.paragraph) {
+        let Some(first) = runs.first() else { continue };
+        boxes.push((runs.iter().collect(), crate::Block { rect: crate::layout::runs_rect(runs), ..first.clone() }));
+    }
+    let blocks = reading_order(page, boxes.iter().map(|(runs, bl)| (bl.rect, bl.size, (runs, bl))).collect());
+    for (i, (runs, bl)) in blocks.into_iter().enumerate() {
         let rotation = layout_number(-bl.rotation).rem_euclid(360.0);
         let (sin, cos) = rotation.to_radians().sin_cos();
         let (bw, bh) = (layout_number(bl.rect[2] - bl.rect[0]).max(1.0), layout_number(bl.rect[3] - bl.rect[1]).max(1.0));
@@ -397,8 +403,12 @@ fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page) {
         let (x, y) = (layout_number(bl.rect[0] + (bw - w) / 2.0), layout_number(page.height - bl.rect[3] + (bh - h) / 2.0));
         let mut p = Paragraph::new();
         p.props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..ParaProps::default() };
-        p.props.bidi = runs_right_to_left([bl.text.as_str()]).then_some(true);
-        push_text(&mut p, &bl.text, chr(bl.size, bl.bold, bl.italic, bl.color));
+        p.props.bidi = runs_right_to_left(runs.iter().map(|run| run.text.as_str())).then_some(true);
+        for (at, run) in runs.iter().enumerate() {
+            let next = runs.get(at + 1).is_some_and(|next| run.space_around[1] || next.space_around[0]);
+            let text = if next { std::borrow::Cow::Owned(format!("{} ", run.text)) } else { std::borrow::Cow::Borrowed(run.text.as_str()) };
+            push_text(&mut p, &text, chr(run.size, run.bold, run.italic, run.color));
+        }
         let story = b.doc.add_part(PartKind::TextBox, vec![craft_wordmodel::para_block(p)]);
         if let Some(part) = b.doc.parts.get_mut(&story) {
             // No inset, and the box grows to fit its text.

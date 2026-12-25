@@ -12,6 +12,7 @@ fn varied_page(n: usize) -> Page {
             color: [(i % 256) as f64 / 255.0, (i / 256 % 256) as f64 / 255.0, 0.5],
             rotation: 0.0,
             space_around: [false; 2],
+            paragraph: None,
         })
         .collect();
     Page { width: 612.0, height: 792.0, blocks, images: Vec::new(), background: None, rules: Vec::new() }
@@ -53,6 +54,7 @@ fn page() -> Page {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     };
     Page {
         width: 612.0,
@@ -224,6 +226,7 @@ fn word_overlap_does_not_consume_invoice_body_space() {
         color: [0.8; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     });
     p.images = page().images;
     let d = docx(&[p], "Invoice");
@@ -382,6 +385,7 @@ fn word_opens_text_with_control_characters_and_long_pages() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     });
     let d = docx(&[p.clone()], "Receipt\u{1}");
     let xml = part(&d, "word/document.xml");
@@ -452,6 +456,7 @@ fn rtf_escapes_and_sizes() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     });
     let r = rtf(&[p]);
     assert!(r.starts_with("{\\rtf1") && r.trim_end().ends_with('}'));
@@ -547,6 +552,7 @@ fn table_page() -> Page {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     };
     Page {
         width: 612.0,
@@ -571,6 +577,7 @@ fn table_page() -> Page {
                 color: [0.0; 3],
                 rotation: 0.0,
                 space_around: [false; 2],
+                paragraph: None,
             },
         ],
         images: Vec::new(),
@@ -645,6 +652,7 @@ fn a_staircase_of_blocks_is_not_a_huge_table() {
                 color: [0.0; 3],
                 rotation: 0.0,
                 space_around: [false; 2],
+                paragraph: None,
             }
         })
         .collect();
@@ -673,6 +681,7 @@ fn word_opens_tables_up_to_its_column_limit() {
                         color: [0.0; 3],
                         rotation: 0.0,
                         space_around: [false; 2],
+                        paragraph: None,
                     }
                 })
             })
@@ -688,7 +697,17 @@ fn word_opens_tables_up_to_its_column_limit() {
 }
 
 fn block(t: &str, x0: f64, y0: f64, x1: f64, y1: f64) -> Block {
-    Block { text: t.into(), rect: [x0, y0, x1, y1], size: 12.0, bold: false, italic: false, color: [0.0; 3], rotation: 0.0, space_around: [false; 2] }
+    Block {
+        text: t.into(),
+        rect: [x0, y0, x1, y1],
+        size: 12.0,
+        bold: false,
+        italic: false,
+        color: [0.0; 3],
+        rotation: 0.0,
+        space_around: [false; 2],
+        paragraph: None,
+    }
 }
 
 /// #2806: a sentence whose link is set in another colour or font runs on as separate blocks
@@ -809,6 +828,7 @@ fn two_column_body_text_is_not_mistaken_for_a_table() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     };
     let p = Page {
         width: 612.0,
@@ -975,6 +995,92 @@ fn runs_keep_the_spaces_the_source_had_between_them() {
         "{xml}"
     );
 }
+
+/// A paragraph whose text goes on over its lines' ends in changed styles: its runs cover each other's lines, and
+/// keep the order they are given in, in flowing text, in a box of its own on a page that can't flow, and
+/// above a table, whose header it isn't.
+#[test]
+fn a_wrapped_paragraph_in_two_styles_keeps_its_order() {
+    let run = |space_around, b: Block| Block { space_around, paragraph: Some(0), ..b };
+    let mut blocks = vec![
+        run([false, true], block("It starts here", 72.0, 700.0, 150.0, 712.0)),
+        Block { italic: true, ..run([false, true], block("in italic that wraps", 72.0, 686.0, 540.0, 712.0)) },
+        run([false, true], block("and goes on and wraps", 72.0, 672.0, 540.0, 698.0)),
+        Block { italic: true, ..run([false, false], block("to its end", 90.0, 672.0, 140.0, 684.0)) },
+        block("The next one.", 72.0, 650.0, 150.0, 662.0),
+    ];
+    let expected = vec![
+        runs(&[("It starts here ", false), ("in italic that wraps ", true), ("and goes on and wraps ", false), ("to its end", true)]),
+        runs(&[("The next one.", false)]),
+    ];
+    let page =
+        |blocks: &[Block]| Page { width: 612.0, height: 792.0, blocks: blocks.to_vec(), images: Vec::new(), background: None, rules: Vec::new() };
+    let word = |p: Page| part(&docx(std::slice::from_ref(&p), "Runs"), "word/document.xml");
+    let xml = word(page(&blocks));
+    assert_eq!(word_paragraphs(&xml), expected, "{xml}");
+
+    // Beside turned text the page keeps its layout, each paragraph in one box.
+    let turned = Block { rotation: 90.0, ..block("Margin", 20.0, 300.0, 32.0, 350.0) };
+    let xml = word(page(&[blocks.as_slice(), &[turned]].concat()));
+    assert!(word_paragraphs(&xml).contains(&expected[0]), "{xml}");
+
+    blocks.truncate(4);
+    for (row, y) in [640.0, 620.0, 600.0].into_iter().enumerate() {
+        for (column, x) in [72.0, 200.0, 330.0].into_iter().enumerate() {
+            blocks.push(block(&format!("{row}{column}"), x, y, x + 20.0, y + 12.0));
+        }
+    }
+    let xml = word(page(&blocks));
+    assert_eq!(word_paragraphs(&xml), expected[..1], "{xml}");
+    assert_eq!(xml.matches("<w:tr>").count(), 3, "{xml}");
+}
+
+/// The rules around a table's cells say what is in each: a cell of many lines, one with a run in another colour,
+/// and cells set close together. Text over the table that its top rule parts from it isn't a header.
+#[test]
+fn ruled_cells_keep_their_text() {
+    let edges = [70.0, 120.0, 260.0, 300.0];
+    let levels = [690.0, 670.0, 590.0, 570.0];
+    let mut rules: Vec<[f64; 4]> = levels.iter().map(|y| [70.0, *y, 300.0, y + 0.5]).collect();
+    rules.extend(edges.iter().map(|x| [*x, 570.0, x + 0.5, 690.0]));
+    let blocks = vec![
+        block("Text over the table, as wide as two of its columns", 72.0, 694.0, 280.0, 706.0),
+        block("A name", 72.0, 674.0, 119.0, 686.0),
+        block("What", 122.0, 674.0, 150.0, 686.0),
+        block("120", 262.0, 674.0, 280.0, 686.0),
+        block("Tall", 72.0, 654.0, 100.0, 666.0),
+        block("a cell of six lines", 122.0, 592.0, 258.0, 666.0),
+        block("75", 262.0, 654.0, 274.0, 666.0),
+        block("Last", 72.0, 574.0, 100.0, 586.0),
+        Block { color: [0.0, 0.0, 1.0], ..block("a link", 122.0, 574.0, 150.0, 586.0) },
+        block("and more", 153.0, 574.0, 200.0, 586.0),
+        block("9", 262.0, 574.0, 268.0, 586.0),
+    ];
+    let p = Page { width: 612.0, height: 792.0, blocks, images: Vec::new(), background: None, rules };
+    let xml = part(&docx(std::slice::from_ref(&p), "Cells"), "word/document.xml");
+    let inside = |xml: &str, tag: &str| -> Vec<String> {
+        xml.split(&format!("<{tag}>")).skip(1).map(|part| part.split(&format!("</{tag}>")).next().unwrap().to_owned()).collect()
+    };
+    let text = |cell: &String| -> String { inside(&cell.replace(" xml:space=\"preserve\"", ""), "w:t").concat() };
+    let texts: Vec<Vec<String>> = inside(&xml, "w:tr").iter().map(|row| inside(row, "w:tc").iter().map(text).collect()).collect();
+    assert_eq!(texts, [["A name", "What", "120"], ["Tall", "a cell of six lines", "75"], ["Last", "a link and more", "9"]]);
+}
+
+/// Without rules too, a run in another colour goes on in the cell it follows.
+#[test]
+fn a_cell_keeps_the_run_that_goes_on_after_it() {
+    let mut blocks = Vec::new();
+    for (row, y) in [640.0, 620.0, 600.0].into_iter().enumerate() {
+        for (column, x) in [72.0, 200.0, 330.0].into_iter().enumerate() {
+            blocks.push(block(&format!("{row}{column}"), x, y, x + 20.0, y + 12.0));
+        }
+    }
+    blocks.push(Block { color: [1.0, 0.0, 0.0], ..block("more", 223.0, 620.0, 250.0, 632.0) });
+    let p = Page { width: 612.0, height: 792.0, blocks, images: Vec::new(), background: None, rules: Vec::new() };
+    let xml = part(&docx(std::slice::from_ref(&p), "Cells"), "word/document.xml");
+    assert!(xml.contains(">11 more<") && xml.matches("more").count() == 1, "{xml}");
+}
+
 /// Text turned another way (a label up the margin) is not a run of the line it touches.
 #[test]
 fn turned_text_is_not_a_run_of_the_line_beside_it() {
@@ -1063,6 +1169,7 @@ fn markdown_escapes_markup_and_keeps_emphasis_and_tables() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     };
     let p = Page {
         width: 612.0,
@@ -1121,6 +1228,7 @@ fn two_column_and_turned_text_export_in_reading_order() {
         color: [0.0; 3],
         rotation: 0.0,
         space_around: [false; 2],
+        paragraph: None,
     };
     let columns = Page {
         width: 595.0,
@@ -1159,6 +1267,7 @@ fn two_column_and_turned_text_export_in_reading_order() {
         color: [0.0; 3],
         rotation: -90.0,
         space_around: [false; 2],
+        paragraph: None,
     };
     let rotated = Page {
         width: 792.0,
@@ -1694,6 +1803,7 @@ fn word_rotated_text_is_a_turned_line() {
         color: [0.0; 3],
         rotation: 90.0,
         space_around: [false; 2],
+        paragraph: None,
     });
     let doc = craft_docx::read(&docx(&[p], "Draft")).unwrap();
     let objects = body_objects(&doc);
