@@ -2309,6 +2309,14 @@ fn push_whole_paragraph_marker(block_ops: &mut Vec<Op>, marked: bool, op: &str) 
     block_ops.push(Op::new(op, operands));
 }
 
+/// Whether `row` is the first text the page still draws after the operator `at`, once those in `drop` are gone, and
+/// no marker of its own names it.
+fn drawn_next(row: &[usize], lines: &[TextLine], at: usize, drop: &std::collections::HashSet<usize>) -> bool {
+    let first = |line: &TextLine| line.ops.iter().copied().filter(|op| *op > at && !drop.contains(op)).min();
+    let next = lines.iter().enumerate().filter_map(|(i, line)| Some((first(line)?, i))).min();
+    next.is_some_and(|(_, i)| row.contains(&i) && lines.get(i).is_some_and(|line| !line.soft_break && !line.hard_break))
+}
+
 /// An empty marker between two rows of one rewrite. `/PCHard` is a newline that was already in
 /// the text. `/PCSoft` is a wrap and rejoins when the box widens, with `/N` the exact number of
 /// separator characters it consumed (0 for a Chinese, Japanese or Thai word split), so a rejoin restores
@@ -2910,6 +2918,13 @@ pub(crate) fn rewrite_styled_block(
         }
         drawn[2] = drawn[2].max(x);
         baseline -= row_step(style, anchor.size, source_leading);
+    }
+    // The unchanged row under the last rewritten one goes on from it, and has to say so too.
+    if let Some(row) = kept.iter().rposition(|row| !row).map(|row| row + 1)
+        && kept.get(row).copied().unwrap_or(false)
+        && drawn_next(source_block.rows.get(row).map(Vec::as_slice).unwrap_or_default(), source_lines, at, &drop)
+    {
+        push_row_break_marker(&mut block_ops, &row_soft, &row_gap, row);
     }
     push_whole_paragraph_marker(&mut block_ops, marked, "EMC");
     block_ops.push(Op::new("Q", vec![]));

@@ -214,6 +214,12 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 23 (2026-12-25), the sweep on other pages:** the second, the middle and the last page of the same files, with a word added, twelve
+  words added and a word taken out (822 pages); no crash. Fixed, each with a test: word gaps of 0.15 to 0.2 of the size in a row without
+  space glyphs were read as no gap, so an edit wrote the words together (`word_gap_in` in `crates/edit/src/text/interp.rs`); a wrapped
+  row is told by its own marker, whatever it starts with (`continues_wrap`), and the unchanged row under the last rewritten one gets one.
+- **Limits of day 23:** a paragraph can still read back as two when its unchanged rows are drawn elsewhere in the file than the edited
+  ones, when it grows out of the shape it stood on, or when it was two texts taken for one.
 - **Day 22 (2026-12-25), a sweep over real files:** `text_edit` put one word into up to four paragraphs of the first page of about 670
   files of the pdf.js corpus, and the page was read back: no crash, the other paragraphs as they were, no unannounced overlap but in the cases
   under the limits. Export to Word of the same files lost no visible text. What it found is fixed, each with a test: tight paragraphs

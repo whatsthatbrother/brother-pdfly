@@ -341,3 +341,37 @@ fn a_longer_paragraph_does_not_run_into_an_indented_row() {
     let lines = edit(&mut doc, &draft, &BlockStyle::default());
     assert!(lines.iter().any(|l| l.text.starts_with("Another")), "{lines:?}");
 }
+
+/// A paragraph stays one after an edit when a wrapped row starts like a list item, and when the row under the
+/// edited one was left as it was and is drawn a little wider.
+#[test]
+fn an_edited_paragraph_stays_one_whatever_its_rows_start_with() {
+    let source = "BT /F1 12 Tf 14.4 TL 72 700 Td (The paper ends with conclusions in the section after this one,) Tj T* (and future work is presented in the last one, Section 10.) Tj ET";
+    // A word just long enough to leave only the number for the next row.
+    let wrapped = (1..20).find_map(|letters| {
+        let mut doc = page(source);
+        let draft = text_blocks(&doc, 0).unwrap()[0].editor_text.replace("future", &format!("{} future", "i".repeat(letters)));
+        let lines = edit(&mut doc, &draft, &BlockStyle::default());
+        lines.iter().any(|l| l.text.trim() == "10.").then_some(doc)
+    });
+    let blocks = text_blocks(&wrapped.unwrap(), 0).unwrap();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+
+    // The second row is left as it was, in the text object the first one is taken out of.
+    let spread = "[(The) -900 ( quick) -900 ( brown) -900 ( fox) -900 ( jumps) -900 ( over) -900 ( the) -900 ( dog)] TJ";
+    let mut doc = page(&format!("BT /F1 12 Tf 72 700 Td {spread} 0 -14.4 Td (and keeps running through the field until it reaches it.) Tj ET"));
+    let draft = text_blocks(&doc, 0).unwrap()[0].editor_text.replace("brown ", "");
+    edit(&mut doc, &draft, &BlockStyle::default());
+    let blocks = text_blocks(&doc, 0).unwrap();
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+}
+
+/// A row TeX draws together has word gaps under a fifth of the size, and no space glyphs. Kerns are not words.
+#[test]
+fn the_narrow_gaps_of_a_tight_row_are_spaces() {
+    let row = |gap: i32| {
+        page(&format!("BT /F1 12 Tf 72 700 Td [(with) {gap} (nested) {gap} (loops.) {gap} (The) {gap} (narra) 1 (ti) 25 (v) 15 (e)] TJ ET"))
+    };
+    assert_eq!(text_lines(&row(-180), 0).unwrap()[0].text, "with nested loops. The narrative");
+    assert_eq!(text_lines(&row(-90), 0).unwrap()[0].text, "withnestedloops.Thenarrative");
+}

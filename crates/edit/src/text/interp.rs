@@ -614,6 +614,20 @@ fn typical_tracking(gaps: &mut [f64], limit: f64) -> f64 {
     gaps.get(at).copied().filter(|n| n.is_finite() && *n <= limit).unwrap_or(0.0).max(0.0)
 }
 
+/// The gap, in sizes, that parts two words of one show: a fifth, or less in a TJ array without space glyphs. A full
+/// row that TeX draws together has word gaps of 0.17 to 0.2, all of one width, where a kern is far less; read as one
+/// word, `with nested loops` lost its spaces when it was edited.
+fn word_gap_in(pieces: &[Object], metrics: &Metrics, ts: &Ts) -> f64 {
+    let has_space = |s: &pdfcraft_cos::PdfString| metrics.codes(&s.bytes).iter().any(|(code, len)| metrics.is_space(*code, *len));
+    if ts.vertical.is_some() || ts.char_spacing != 0.0 || pieces.iter().filter_map(Object::as_string).any(has_space) {
+        return 0.2;
+    }
+    let gaps: Vec<f64> = pieces.iter().filter_map(Object::as_f64).map(|n| -n / 1000.0).filter(|gap| *gap > 0.08).collect();
+    let (low, high) = gaps.iter().fold((f64::INFINITY, 0.0_f64), |(low, high), gap| (low.min(*gap), high.max(*gap)));
+    // After a full stop the gap is a little wider.
+    if gaps.len() > 2 && low > 0.15 && high < 0.3 && high - low < 0.1 { 0.15 } else { 0.2 }
+}
+
 /// The tracking of one string or TJ array: its letter gaps are `spacing` (the positive `Tc`, see
 /// [`show_text`]) plus the TJ adjustments. `Tc` alone is tracking however wide it is or however
 /// few letters it spaces; only adjustments that take it back show a gap of `Tc` as a word space.
@@ -919,7 +933,7 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
     // A gap before the first glyph or after the last has no `Tc` in it, so only the
     // adjustments' part of the tracking comes off it.
     let edge_tracking = (tracking - char_gap).max(0.0);
-    let word_gap = (ts.size * ts.scale).abs() * 0.2;
+    let word_gap = (ts.size * ts.scale).abs() * word_gap_in(&pieces, &m, ts);
     let trm0 = tm.then(&ts.ctm);
     let start = trm0.apply(0.0, ts.rise);
     let mut text = String::new();

@@ -289,6 +289,17 @@ pub(in crate::text) fn opens_with_marker(text: &str) -> bool {
     matches!(after.next(), Some('.' | ')')) && after.next().is_none_or(char::is_whitespace)
 }
 
+/// Whether an edit wrapped `row` off the last row of `block`: it says so itself, and stands right under it. Such a
+/// row can start with `10.` or in another font and still be no item and no heading.
+fn continues_wrap(block: &TextBlock, row: &[usize], lines: &[TextLine]) -> bool {
+    let line = |row: &[usize]| row.first().and_then(|i| lines.get(*i));
+    let Some((prev_row, (prev, first))) = block.rows.last().and_then(|prev| Some((prev, line(prev).zip(line(row))?))) else { return false };
+    let Some((above, below)) = frame_row_rect(prev_row, lines).zip(frame_row_rect(row, lines)) else { return false };
+    let size = prev.size.max(first.size).max(1.0);
+    let step = prev.frame_origin().1 - first.frame_origin().1;
+    first.soft_break && same_plane(prev, first) && (size * 0.5..size * 2.5).contains(&step) && above[0] < below[2] && below[0] < above[2]
+}
+
 /// A row that opens with a list marker opens its own item: joining it to the row above is what
 /// let an edit of one paragraph delete every item after it (#2564). The other error, splitting
 /// an ordinary paragraph, costs one more paragraph to click and never any text — so err this way.
@@ -426,6 +437,9 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
         let Some(first) = row.first().and_then(|i| lines.get(*i)) else { continue };
         let (Some(rect), Some(frame)) = (row_rect(row, lines), frame_row_rect(row, lines)) else { continue };
         let joins = blocks.last().is_some_and(|block| {
+            if continues_wrap(block, row, lines) {
+                return true;
+            }
             // A bullet of its own opens a list item (#2564): such a row is a new paragraph, and
             // letting it join is what made an edit of the row above delete this item and the ones
             // after it.

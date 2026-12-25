@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Brother Pdfly 0.24.0 (2026-12-25)
 
 ### New
 
@@ -20,6 +20,9 @@
 - **Edit text:** a longer entry of a contents page, a list item or a paragraph over an indented one no longer runs its last words into
   the next. A short heading beside another column wraps in its own column, and text set to the right stays there.
 - **Edit text:** condensed text (PowerPoint) keeps the shape of its letters. The edited rows were drawn in narrower ones.
+- **Edit text:** a tightly set row of a LaTeX document keeps the spaces between its words. Editing it wrote them as one word.
+- **Edit text:** an edited paragraph stays one paragraph when a new row starts with a number such as "10.", or when the row under the
+  change was left as it was. It came apart in two for the next edit.
 - **Edit text:** when a longer row covers text beside it, the app says so.
 - **Edit text:** Romanian, Polish and other accented letters a sans font lacks are drawn in a Latin font, not a Japanese one.
 - **Edit text** in files whose fonts have codes of several lengths (made with libHaru) writes the letters that were typed. It wrote
