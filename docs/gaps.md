@@ -214,7 +214,7 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
-- **Day 27 (2026-12-25), what days 21 to 26 left, each with a test:** #5516 (moving, colour, opacity, width, line endings and fill act on the
+- **Day 27 (2026-12-25), what days 21 to 26 left, each with a test but for #5216:** #5516 (moving, colour, opacity, width, line endings and fill act on the
   whole group: `crates/annot/src/group.rs`), #8029 (`put_rtl_marks_on_letters` in `crates/render/src/text/order.rs`), #5641 (`LAID_OVER`
   in the same file), the rest of #5216 (Edit text greyed out) and of #7277 (text boxes and callouts drawn in the window), and new: #7045
   and #7759. Two limits did not come back when tried again: Hindi with bold words from LibreOffice comes out in order in Word (two fonts,
