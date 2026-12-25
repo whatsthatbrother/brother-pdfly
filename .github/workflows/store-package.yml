@@ -1,0 +1,61 @@
+name: Microsoft Store package
+
+# Makes the Store package (MSIX) from a finished "Windows build" run or a release, without building again, then installs,
+# starts and removes it on a clean Windows. The package and the report are attached to the run. It publishes nothing:
+# the owner uploads the package in Partner Center (docs/microsoft-store.md).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The Windows build run to package
+        required: false
+      tag:
+        description: Or a release to package, such as v0.24.1
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.run_id
+        with:
+          name: brother-pdfly-windows-x64
+          path: build
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Download the release's portable zip
+        if: inputs.tag
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download $env:TAG --pattern '*-windows-x64-portable.zip' --dir build
+      - name: Package
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
+          pwsh -NoProfile -File packaging/windows/msix.ps1 -Portable $zip.FullName -Out store
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: store/*.msix
+          if-no-files-found: error
+      - name: Install, start and remove
+        shell: pwsh
+        run: |
+          $msix = Get-ChildItem store -Filter '*.msix' | Select-Object -First 1
+          pwsh -NoProfile -File packaging/windows/check-store-package.ps1 -Package $msix.FullName -Out check
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-check
+          path: check
