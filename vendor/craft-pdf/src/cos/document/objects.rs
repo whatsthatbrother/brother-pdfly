@@ -249,7 +249,7 @@ impl Document {
         self.try_get_reference(r).unwrap_or_else(|_| Arc::new(Object::Null))
     }
 
-    pub(super) fn reference_matches(&self, r: ObjRef) -> bool {
+    pub fn reference_matches(&self, r: ObjRef) -> bool {
         match self.overlay.get(&r.num) {
             Some(Slot::Set(generation, _)) => r.generation == *generation || self.names_a_reset_generation(r, *generation),
             Some(Slot::RepairedSet(generation, alias, _)) => {

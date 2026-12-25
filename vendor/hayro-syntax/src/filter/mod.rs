@@ -137,8 +137,8 @@ impl Filter {
             Self::CcittFaxDecode => ccitt::decode(data, params, image_params, limit, max_pixels).ok_or(DecodeFailure::ImageDecode),
             #[cfg(feature = "images")]
             // Brother Pdfly patch (#7790): its bounds on symbols and patterns, and on a page's work, follow
-            // the pixels allowed, so a higher bound on pictures doesn't raise them.
-            Self::Jbig2Decode => jbig2::decode(data, params, image_params, limit, max_pixels.min(MAX_IMAGE_PIXELS)).ok_or(DecodeFailure::ImageDecode),
+            // the pixels allowed, so only a picture that says it is larger has the higher bound.
+            Self::Jbig2Decode => jbig2::decode(data, params, image_params, limit, max_pixels.min(MAX_IMAGE_PIXELS.max(image_params.pixels()))).ok_or(DecodeFailure::ImageDecode),
             #[cfg(feature = "images")]
             Self::JpxDecode => jpx::decode(data, image_params, limit, max_pixels).ok_or(DecodeFailure::ImageDecode),
             #[cfg(not(feature = "images"))]

@@ -778,12 +778,18 @@ impl Document {
             if trailer.as_ref().is_some_and(|((catalog, p), _)| *catalog && *p > at) {
                 continue;
             }
-            if let Ok((_, Object::Stream(s))) = parse_indirect_shared(&data, at, &|_| None, &self.endstreams)
-                && s.dict.name(b"Type") == Some(b"XRef")
-                && let Some(r) = rank(at, &s.dict)
+            // Brother Pdfly patch: of one cut off inside its data, the dictionary, which is whole.
+            let dict = match parse_indirect_shared(&data, at, &|_| None, &self.endstreams) {
+                Ok((_, Object::Stream(s))) => Some(s.dict),
+                Ok(_) => None,
+                Err(_) => indirect_dict(&data, at),
+            };
+            if let Some(dict) = dict
+                && dict.name(b"Type") == Some(b"XRef")
+                && let Some(r) = rank(at, &dict)
                 && trailer.as_ref().is_none_or(|(best, _)| r > *best)
             {
-                trailer = Some((r, s.dict));
+                trailer = Some((r, dict));
             }
         }
         let trailer = match trailer {
@@ -1158,3 +1164,20 @@ fn valid_xref_range(start: i64, count: i64) -> bool {
 /// The most indirect objects a document can have (the classic implementation limit, ISO
 /// 32000-1 Annex C): it bounds how much data a cross-reference stream can hold.
 const MAX_XREF_OBJECTS: usize = 8_388_607;
+
+/// Brother Pdfly patch: the dictionary right after the object header at `at`, whatever follows it.
+fn indirect_dict(data: &[u8], at: usize) -> Option<Dict> {
+    let mut lexer = Lexer::new(data, at);
+    for _ in 0..2 {
+        lexer.skip_ws();
+        lexer.token();
+    }
+    lexer.skip_ws();
+    if !lexer.eat_keyword(b"obj") {
+        return None;
+    }
+    match lexer.object() {
+        Ok(Object::Dict(dict)) => Some(dict),
+        _ => None,
+    }
+}

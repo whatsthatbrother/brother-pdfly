@@ -28,6 +28,8 @@ workspace dependencies are written out. Changes of ours, marked `Brother Pdfly p
 - a font without `/Widths` takes the letters' own advances, and those of the spare letters (`font::set_spare_widths`);
 - offsets are read in 64 bits, or a file over 2 GB is taken for a damaged one (#3976);
 - a text string that starts with a little-endian byte order mark is read as UTF-16LE (#5503, craft-pdf);
+- a file rebuilt from its object headers takes its trailer from a cross-reference stream that is itself cut off, and
+  `reference_matches` is public (#7790, craft-pdf);
 - the headers of objects a table misplaces are found in one pass over the file, not one for each (#3414, craft-pdf);
 - a word such as `1e400`, `+inf` or `-nan` in a dictionary or array is read as null, and a box with a number past any
   value is no box (#6477);
@@ -35,7 +37,7 @@ workspace dependencies are written out. Changes of ours, marked `Brother Pdfly p
 - images decode out of one memory allowance for the whole program (`src/memory.rs`, #7790; its tests run by hand). It
   counts bytes, before decoding and again by what the decoder gave; samples are converted a part at a time (`Samples`,
   `rgb_of_samples`), gray stays one byte a pixel, and a JPEG 2000 picture's working memory is read from its header
-  (`jpx_working_bytes`). The pixel bound is 2^29 (#4071); JBIG2 keeps 2^28, which its other bounds follow;
+  (`jpx_working_bytes`). The pixel bound is 2^29 (#4071); JBIG2 keeps 2^28, which its other bounds follow, unless the image's dictionary gives a larger size;
 - the sections of a cross-reference chain share one allowance of entries and decoded bytes (`XrefChain`, hayro-syntax);
   lopdf takes no more entries from a stream than a document may have objects, and parses an object once however many
   numbers lead to it (#7790).

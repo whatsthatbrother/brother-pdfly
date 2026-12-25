@@ -65,6 +65,13 @@ pub struct ImageDecodeParams {
     pub height: u32,
 }
 
+impl ImageDecodeParams {
+    /// Brother Pdfly patch: the pixels the image's dictionary gives it.
+    pub(crate) fn pixels(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+}
+
 impl<'a> Stream<'a> {
     pub(crate) fn new(data: &'a [u8], dict: Dict<'a>) -> Self {
         Self { dict, data }

@@ -82,9 +82,10 @@ fn pdf_with_objects(objects: Vec<Vec<u8>>) -> Vec<u8> {
 
 /// Misplace startxref to exercise compatibility inspection and its diagnostic budget.
 fn compatibility_fixture() -> Vec<u8> {
-    // A known producer mistake: startxref points just after "xref", so COS records a repair
-    // and inspect uses the eager compatibility reader. The ordinary parser repairs it too.
-    let pdf = String::from_utf8(fixture(1250, 0)).unwrap();
+    // A known producer mistake: startxref points just after "xref", so COS records a repair; the
+    // ordinary parser repairs it too. The catalog's /Names never ends, so COS can't read an object
+    // inspect asks for, and the eager compatibility reader takes over.
+    let pdf = String::from_utf8(fixture(1250, 0)).unwrap().replacen("not-a-pdf-object", "<< /Dests (nope ", 1);
     let xref = pdf.find("xref\n").unwrap();
     let start = pdf.rfind("startxref\n").unwrap();
     format!("{}startxref\n{}\n%%EOF\n", &pdf[..start], xref + 4).into_bytes()

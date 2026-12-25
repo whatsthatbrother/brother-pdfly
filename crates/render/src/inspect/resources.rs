@@ -427,7 +427,7 @@ pub fn attachment_data(bytes: &[u8], password: Option<&str>, att: &Attachment) -
             return Err("the attachment is encrypted: open the document with its password to read it".into());
         }
         // The reader the attachments are listed by, which reads only what is asked for; the one that loads
-        // every object, for a file that has to be repaired.
+        // every object, when that doesn't find it.
         let lazy = LazyStructure::new(bytes.clone(), password).ok().and_then(|doc| {
             let found = embedded_bytes(&doc, att);
             (found.is_ok() && !doc.failed()).then_some(found)

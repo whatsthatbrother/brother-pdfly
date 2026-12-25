@@ -144,14 +144,14 @@ pub(crate) struct LazyStructure {
 impl LazyStructure {
     pub(crate) fn new(bytes: Arc<Vec<u8>>, password: Option<&str>) -> std::result::Result<Self, String> {
         let source = Document::open_with_stream_limit(bytes, password, 256 << 20).map_err(|e| e.to_string())?;
-        // A file rebuilt because its last update has no `/Prev` is read here as rebuilt: the
-        // renderer rebuilds it too, and the fallback reader would follow the cut-off chain.
-        if source.structure_repaired() && !source.rebuilt_unlinked_update() {
-            return Err("the structure requires compatibility repair".into());
-        }
         let trailer = convert_dict(source.trailer(), 0).map_err(|e| e.to_string())?;
         let objects = source.object_numbers().into_iter().map(|n| (n, OnceLock::new())).collect();
         Ok(Self { source, trailer, objects, failed: AtomicBool::new(false) })
+    }
+
+    /// Whether the file's objects had to be found again.
+    pub(crate) fn repaired(&self) -> bool {
+        self.source.structure_repaired()
     }
 
     pub(crate) fn failed(&self) -> bool {
@@ -171,7 +171,7 @@ impl Structure for LazyStructure {
     fn get_object(&self, id: ObjectId) -> Result<&Object> {
         let missing = || Error::ObjectNotFound(id);
         let slot = self.objects.binary_search_by_key(&id.0, |(n, _)| *n).ok().and_then(|i| self.objects.get(i)).ok_or_else(missing)?;
-        if self.source.generation(id.0) != id.1 {
+        if !self.source.reference_matches(pdfcraft_cos::ObjRef::new(id.0, id.1)) {
             return Err(missing());
         }
         slot.1
