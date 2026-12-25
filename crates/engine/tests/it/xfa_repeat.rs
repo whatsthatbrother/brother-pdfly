@@ -8,6 +8,11 @@ use pdfcraft_engine::Session;
 /// A list whose `item` row (20pt, 36 to a page) repeats without bound, `data` rows in its
 /// datasets, and a button that adds `add` rows in one click.
 fn form(add: usize, data_rows: usize) -> Vec<u8> {
+    form_adding(&add.to_string(), data_rows)
+}
+
+/// [`form`] with a script expression for how many rows a click adds.
+fn form_adding(add: &str, data_rows: usize) -> Vec<u8> {
     let data: String = (1..=data_rows).map(|i| format!("<item><qty>row {i}</qty></item>")).collect();
     let datasets = if data_rows == 0 {
         String::new()
@@ -51,6 +56,20 @@ fn a_button_adding_rows_past_fifty_lays_them_all_out() {
     assert_eq!(s.get(id).map(|d| d.info.pages.len()), Some(2));
     let out = s.take_js_output(id);
     assert!(!out.console.iter().any(|l| l.contains("only the first")), "no row is cut: {:?}", out.console);
+}
+
+/// #6159: the button's script is told whether Shift was held for the click.
+#[test]
+fn a_click_with_shift_tells_the_script_so() {
+    let added = |shift: bool| {
+        let mut s = Session::new();
+        let id = s.open("rows.pdf", None, Arc::new(form_adding("(xfa.event.shift ? 5 : 1)", 0)), None).expect("opens");
+        s.set_click_shift(shift);
+        let o = s.run_javascript(id, "", Some("more")).expect("the click runs");
+        assert_eq!(o.error, None);
+        rows(&s, id) - 1
+    };
+    assert_eq!((added(false), added(true)), (1, 5));
 }
 
 /// A table (`layout="table"`) placed at its own position in a positioned subform, its `item` row

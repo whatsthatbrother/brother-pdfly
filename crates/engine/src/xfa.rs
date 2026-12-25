@@ -170,6 +170,8 @@ pub(crate) struct XfaRun<'a> {
 pub(crate) struct XfaAnswers {
     /// The answers, in order (`None`: closed without picking a button).
     pub given: Vec<Option<String>>,
+    /// Shift was held for the click.
+    pub shift: bool,
     /// Message boxes the event's scripts have shown so far.
     pub used: usize,
     /// Where the scripts' questions go, for the viewer to ask.
@@ -1300,6 +1302,7 @@ impl<'a, 'b> Runner<'a, 'b> {
             target: ev.som.clone(),
             new_text: new_text.to_string(),
             prev_text: String::new(),
+            shift: self.run.answers.shift,
             answers: self.run.answers.given.get(used..).unwrap_or_default().to_vec(),
         };
         let tpl = self.tpl;

@@ -662,16 +662,19 @@ impl Automation {
             let edit = image.edit(page, &info, at, kind == "initials", &author).ok_or_else(|| ToolError::InvalidArgs("at must be finite".into()))?;
             return self.apply(a, edit);
         }
+        // Sizes are in points as displayed, and kept in the page's units (#7277).
+        let unit = self.doc(a)?.page_user_unit(page);
         // A circle goes around the text, so its box is no wider than the text needs.
         let min_width = if border_shape == Some(BorderShape::Circle) { 0.0 } else { 20.0 };
         let text_at = |t: &str| {
             let longest = t.lines().map(|line| pdfcraft_engine::annot_text::text_width(line, size)).fold(0.0, f64::max);
             let w = (longest + 8.0).clamp(min_width, 600.0);
             let rows = pdfcraft_engine::annot_text::wrap(t, size, w - 4.0).len().max(1);
-            let h = rows as f64 * size * 1.2 + 6.0;
+            let (w, h) = (w / unit, (rows as f64 * size * 1.2 + 6.0) / unit);
+            let border = border / unit;
             let [x0, y0, x1, y1] = pdfcraft_engine::text_box_at(i64::from(info.rotation), at, w, h).unwrap_or([at[0], at[1] - h, at[0] + w, at[1]]);
             // A border goes around the box, so the text sits where it would without one.
-            Shape::Typewriter { rect: [x0 - border, y0 - border, x1 + border, y1 + border], font_size: size }
+            Shape::Typewriter { rect: [x0 - border, y0 - border, x1 + border, y1 + border], font_size: size / unit }
         };
         let (shape, contents) = match kind {
             "text" => {
@@ -697,7 +700,7 @@ impl Automation {
                         u32::from(c)
                     )));
                 }
-                let h = if kind == "initials" { 24.0 } else { 32.0 };
+                let h = if kind == "initials" { 24.0 } else { 32.0 } / unit;
                 let shape = pdfcraft_engine::typed_signature_shape(at, t, h, i64::from(info.rotation))
                     .ok_or_else(|| ToolError::InvalidArgs("text has nothing to draw".into()))?;
                 (shape, String::new())
@@ -718,7 +721,7 @@ impl Automation {
             style.color = color;
         }
         if matches!(shape, Shape::Typewriter { .. }) {
-            style.width = border;
+            style.width = border / unit;
             style.border_color = border_color;
             style.border_shape = border_shape.unwrap_or_default();
         }

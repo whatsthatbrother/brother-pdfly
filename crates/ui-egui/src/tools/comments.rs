@@ -371,6 +371,8 @@ pub struct CommentPrefs {
     styles: Vec<(CommentTool, Style)>,
     /// The font size of new text boxes and callouts (Make Properties Default).
     font_sizes: Vec<(CommentTool, f64)>,
+    /// The look of new measurements (Make Current Properties Default).
+    measure: Style,
     /// Keep the tool selected after use (the pin).
     pub pinned: bool,
     /// The tool each flyout group shows (the last one used).
@@ -385,6 +387,7 @@ impl Default for CommentPrefs {
             author: login_name(),
             styles: ALL.iter().map(|t| (*t, Style::default_for(&t.sample()))).collect(),
             font_sizes: ALL.iter().filter_map(|t| t.default_font_size().map(|s| (*t, s))).collect(),
+            measure: Style { color: [0.0, 0.47, 0.84], ..Style::default() },
             pinned: false,
             group_tool: [CommentTool::Note, CommentTool::Highlight, CommentTool::Ink],
             hide_empty_highlight_hover: false,
@@ -395,6 +398,25 @@ impl Default for CommentPrefs {
 impl CommentPrefs {
     pub fn style(&self, tool: CommentTool) -> Style {
         self.styles.iter().find(|(t, _)| *t == tool).map(|(_, s)| s.clone()).unwrap_or_default()
+    }
+
+    /// The look of new measurements.
+    pub fn measure_style(&self) -> &Style {
+        &self.measure
+    }
+
+    /// Gives new measurements what is set of a colour, an opacity and a line width, each within the limits
+    /// of the Line tool's.
+    pub fn set_measure_look(&mut self, color: Option<Rgb>, opacity: Option<f64>, width: Option<f64>) {
+        if let Some(c) = color.filter(|c| c.iter().all(|v| v.is_finite())) {
+            self.measure.color = c.map(|v| v.clamp(0.0, 1.0));
+        }
+        if let Some(o) = opacity.filter(|o| o.is_finite()) {
+            self.measure.opacity = o.clamp(0.1, 1.0);
+        }
+        if let Some(w) = width.filter(|w| w.is_finite()) {
+            self.measure.width = w.clamp(CommentTool::Line.min_width(), MAX_LINE_WIDTH);
+        }
     }
 
     /// Every tool with its current default style (the persisted settings read this).
@@ -517,6 +539,12 @@ fn arrow_ending(ending: LineEnding) -> bool {
 /// Properties Default sets what Fill & Sign gives new text.
 pub(crate) fn typed_text(a: &Annotation) -> bool {
     a.subtype == "FreeText" && a.intent.as_deref() == Some("FreeTextTypeWriter")
+}
+
+/// A measurement: the Measure tool makes it, not the Line, Polygon or PolyLine tool, so Make Current
+/// Properties Default sets the look of new measurements (#6847).
+pub(crate) fn measured(a: &Annotation) -> bool {
+    matches!(a.intent.as_deref(), Some("LineDimension" | "PolygonDimension" | "PolyLineDimension"))
 }
 
 /// Whether Make Current Properties Default has defaults to set from `a`.

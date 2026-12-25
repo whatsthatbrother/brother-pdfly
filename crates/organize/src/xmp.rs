@@ -415,6 +415,8 @@ fn set_property(xmp: &str, name: &str, ns: &str, shape: Shape, value: &str) -> O
         let mut out = String::with_capacity(xmp.len());
         if shape == Shape::Text && !value.is_empty() {
             let escaped = if quote == '"' { esc(value) } else { esc(value).replace('\'', "&apos;") };
+            // A parser reads a bare break or tab in an attribute as a space (XML 1.0 §3.3.3; #7683).
+            let escaped = escaped.replace('\n', "&#xA;").replace('\r', "&#xD;").replace('\t', "&#x9;");
             out.push_str(xmp.get(..value_start)?);
             out.push_str(&escaped);
             out.push_str(xmp.get(value_end..)?);
@@ -599,6 +601,9 @@ mod tests {
                       xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmp:CreatorTool='Old \"tool\"' dc:title=\"Odd\"/></rdf:RDF></x:xmpmeta>";
         let out = set_property(packet, "xmp:CreatorTool", XMP, Shape::Text, "Writer's tool").unwrap();
         assert!(out.contains("xmp:CreatorTool='Writer&apos;s tool'"), "{out}");
+        let out = set_property(packet, "xmp:CreatorTool", XMP, Shape::Text, "North\nSouth\tEast").unwrap();
+        assert!(out.contains("xmp:CreatorTool='North&#xA;South&#x9;East'"), "{out}");
+        assert_eq!(get_property(&out, "xmp:CreatorTool", Shape::Text).as_deref(), Some("North\nSouth\tEast"));
         // A title can't be an attribute: it moves to an element, in a description for the same resource.
         let out = set_property(packet, "dc:title", DC, Shape::LangAlt, "Guide").unwrap();
         assert!(!out.contains("dc:title=\"Odd\""), "{out}");

@@ -1,10 +1,11 @@
 //! Replacement text given on a structure element (`/ActualText`, ISO 32000-2 §14.9.4), such as the
 //! corrected words of an OCR layer (upstream #3660). Marked content that carries its own replacement
 //! is the interpreter's to report; here is the text of the elements that hold one marked-content
-//! sequence of a page.
+//! sequence of a page or a form.
 
 use std::collections::{HashMap, HashSet};
 
+use super::MarkScope;
 use craft_pdf::syntax::Pdf;
 use craft_pdf::syntax::object::{Array, Dict, MaybeRef, Name, Number, Object, ObjectIdentifier, Stream, String as PdfText};
 use craft_pdf::syntax::page::Page;
@@ -15,30 +16,30 @@ const MAX_DEPTH: usize = 32;
 /// Most forms looked at for marked content of their own.
 const MAX_FORMS: usize = 256;
 
-/// The replacement text of the page's marked content, by its number. Only an element whose whole
-/// content is one sequence has one here: the words of a longer replacement can't be shared out. Empty
-/// for a page that draws a form with numbers of its own, which the two would be mixed up by.
-pub(super) fn replacements(pdf: &Pdf, page: &Page<'_>) -> HashMap<i32, Vec<u8>> {
+/// The replacement text of the marked content of the page and of the forms it draws, by the stream that
+/// numbers it and its number. Only an element whose whole content is one sequence has one here: the
+/// words of a longer replacement can't be shared out.
+pub(super) fn replacements(pdf: &Pdf, page: &Page<'_>) -> HashMap<(MarkScope, i32), Vec<u8>> {
     let mut out = HashMap::new();
-    let Some(key) = page.raw().get::<i32>("StructParents") else { return out };
     let xref = pdf.xref();
-    let parents = xref
-        .get::<Dict<'_>>(xref.root_id())
-        .and_then(|c| c.get::<Dict<'_>>("StructTreeRoot"))
-        .and_then(|t| t.get::<Dict<'_>>("ParentTree"))
-        .and_then(|t| in_tree(&t, key, 0, &mut MAX_NODES.clone()));
-    let Some(parents) = parents else { return out };
-    for (number, element) in parents.iter::<Object<'_>>().enumerate() {
-        let (Object::Dict(element), Ok(number)) = (element, i32::try_from(number)) else { continue };
-        if let Some(text) = element.get::<PdfText<'_>>("ActualText")
-            && holds_only(&element, number)
-        {
-            out.insert(number, text.as_bytes().to_vec());
-        }
+    let tree = xref.get::<Dict<'_>>(xref.root_id()).and_then(|c| c.get::<Dict<'_>>("StructTreeRoot")).and_then(|t| t.get::<Dict<'_>>("ParentTree"));
+    let Some(tree) = tree else { return out };
+    let mut forms = HashSet::new();
+    if let Some(resources) = page.raw().get::<Dict<'_>>("Resources") {
+        form_keys(&resources, &mut HashSet::new(), &mut forms);
     }
-    let forms = page.raw().get::<Dict<'_>>("Resources");
-    if !out.is_empty() && forms.is_some_and(|r| marks_in_forms(&r, &mut HashSet::new())) {
-        out.clear();
+    let page_key = page.raw().get::<i32>("StructParents").map(|key| (MarkScope::Page, key));
+    let mut left = MAX_NODES;
+    for (scope, key) in page_key.into_iter().chain(forms.into_iter().map(|key| (MarkScope::Form(key), key))) {
+        let Some(parents) = in_tree(&tree, key, 0, &mut left) else { continue };
+        for (number, element) in parents.iter::<Object<'_>>().enumerate() {
+            let (Object::Dict(element), Ok(number)) = (element, i32::try_from(number)) else { continue };
+            if let Some(text) = element.get::<PdfText<'_>>("ActualText")
+                && holds_only(&element, number, scope != MarkScope::Page)
+            {
+                out.insert((scope, number), text.as_bytes().to_vec());
+            }
+        }
     }
     out
 }
@@ -72,11 +73,12 @@ fn as_int(n: &Number) -> i32 {
     n.as_f64() as i32
 }
 
-/// Whether the marked content `number` is all the element holds.
-fn holds_only(element: &Dict<'_>, number: i32) -> bool {
+/// Whether the marked content `number` is all the element holds: of a form (`/Stm`) when `in_form`, else
+/// of the page.
+fn holds_only(element: &Dict<'_>, number: i32, in_form: bool) -> bool {
     let is_it = |o: &Object<'_>| match o {
-        Object::Number(n) => as_int(n) == number,
-        Object::Dict(d) => d.get::<i32>("MCID") == Some(number) && !d.contains_key("Stm"),
+        Object::Number(n) => !in_form && as_int(n) == number,
+        Object::Dict(d) => d.get::<i32>("MCID") == Some(number) && d.contains_key("Stm") == in_form,
         _ => false,
     };
     match element.get::<Object<'_>>("K") {
@@ -89,22 +91,21 @@ fn holds_only(element: &Dict<'_>, number: i32) -> bool {
     }
 }
 
-/// Whether a form these resources name, or one it draws, numbers its own marked content. `true` when
-/// there are too many to tell.
-fn marks_in_forms(resources: &Dict<'_>, seen: &mut HashSet<ObjectIdentifier>) -> bool {
-    let Some(xobjects) = resources.get::<Dict<'_>>("XObject") else { return false };
-    xobjects.entries().any(|(name, value)| {
-        if let MaybeRef::Ref(r) = value
-            && !seen.insert(r.into())
-        {
-            return false;
+/// Adds to `out` the `/StructParents` of the forms these resources name, and of those they draw.
+fn form_keys(resources: &Dict<'_>, seen: &mut HashSet<ObjectIdentifier>, out: &mut HashSet<i32>) {
+    let Some(xobjects) = resources.get::<Dict<'_>>("XObject") else { return };
+    for (name, value) in xobjects.entries() {
+        if seen.len() > MAX_FORMS || matches!(value, MaybeRef::Ref(r) if !seen.insert(r.into())) {
+            continue;
         }
-        if seen.len() > MAX_FORMS {
-            return true;
-        }
-        let Some(form) = xobjects.get::<Stream<'_>>(&name) else { return false };
+        let Some(form) = xobjects.get::<Stream<'_>>(&name) else { continue };
         let form = form.dict();
-        form.get::<Name<'_>>("Subtype").as_deref() == Some(b"Form")
-            && (form.contains_key("StructParents") || form.get::<Dict<'_>>("Resources").is_some_and(|r| marks_in_forms(&r, seen)))
-    })
+        if form.get::<Name<'_>>("Subtype").as_deref() != Some(b"Form") {
+            continue;
+        }
+        out.extend(form.get::<i32>("StructParents"));
+        if let Some(own) = form.get::<Dict<'_>>("Resources") {
+            form_keys(&own, seen, out);
+        }
+    }
 }

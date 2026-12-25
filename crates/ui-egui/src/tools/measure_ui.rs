@@ -317,6 +317,8 @@ pub(crate) struct MeasureTool<'a> {
     tool: Tool,
     units: crate::units::Unit,
     author: String,
+    /// The look of the measurements it makes.
+    style: Style,
     edit: Option<Edit>,
     /// The window's pointer this pass, on the canvas or not. A key's own context never has a pointer.
     pointer_at: Option<egui::Pos2>,
@@ -332,7 +334,7 @@ impl<'a> MeasureTool<'a> {
         pages: &'a PageMap<'a>,
         tool: Tool,
         units: crate::units::Unit,
-        author: &str,
+        prefs: &crate::comments::CommentPrefs,
         host: &Host,
         wake: Wake,
     ) -> Self {
@@ -343,7 +345,7 @@ impl<'a> MeasureTool<'a> {
         }
         view.reads
             .get_or_insert_with(|| JobQueue::new(host.jobs_shared().clone(), wake, QueueOptions { name: "measure-snap", ..QueueOptions::default() }));
-        Self { view, doc, pages, tool, units, author: author.into(), edit: None, pointer_at: None }
+        Self { view, doc, pages, tool, units, author: prefs.author.clone(), style: prefs.measure_style().clone(), edit: None, pointer_at: None }
     }
 
     /// The measurement the tool finished this pass, for the page body to apply.
@@ -412,7 +414,7 @@ impl<'a> MeasureTool<'a> {
     }
 
     fn finish(&mut self, page: usize) {
-        finish(self.view, &mut self.edit, self.doc, page, self.tool, &self.author, self.units);
+        finish(self.view, &mut self.edit, self.doc, page, self.tool, (&self.author, &self.style), self.units);
     }
 }
 
@@ -572,7 +574,15 @@ impl CanvasTool for MeasureTool<'_> {
     }
 }
 
-fn finish(state: &mut MeasureView, pending: &mut Option<Edit>, doc: &Document, page: usize, tool: Tool, author: &str, units: crate::units::Unit) {
+fn finish(
+    state: &mut MeasureView,
+    pending: &mut Option<Edit>,
+    doc: &Document,
+    page: usize,
+    tool: Tool,
+    (author, style): (&str, &Style),
+    units: crate::units::Unit,
+) {
     if tool == Tool::Calibrate {
         if let [a, b] = state.points.as_slice() {
             let a = doc.measurement_to_view(page, *a);
@@ -595,7 +605,7 @@ fn finish(state: &mut MeasureView, pending: &mut Option<Edit>, doc: &Document, p
             kind: tool.kind(),
             points: state.points.clone(),
             scale,
-            style: Style { color: [0.0, 0.47, 0.84], ..Style::default() },
+            style: style.clone(),
             label: state.label.clone(),
             author: author.into(),
         }));

@@ -1,7 +1,7 @@
 use super::layout::{Flow, along_baseline, arrange_flow, compatible, continues, from_upright, to_upright, union, unrolled};
 use super::{
     Affine, BezPath, BlendMode, ClipPath, Context, Device, Glyph, GlyphDrawMode, HashMap, Image, InterpreterCache, InterpreterSettings,
-    InterpreterWarning, PageText, Paint, PathDrawMode, Pdf, Rect, Shape, SoftMask, TextFilter, TextGlyph, TransformExt, interpret_page,
+    InterpreterWarning, MarkScope, PageText, Paint, PathDrawMode, Pdf, Rect, Shape, SoftMask, TextFilter, TextGlyph, TransformExt, interpret_page,
 };
 
 /// Largest sine of the angle between a glyph's writing direction and a flow's for the glyph to be
@@ -51,7 +51,9 @@ pub(super) struct TextDevice {
     /// What is left of [`MAX_ACTUAL_TEXT`] for this page.
     actual_budget: usize,
     /// The replacement text of structure elements, by marked-content number ([`super::tagged`]).
-    pub(super) tagged: HashMap<i32, Vec<u8>>,
+    pub(super) tagged: HashMap<(MarkScope, i32), Vec<u8>>,
+    /// The forms being drawn, outermost first, by what their marked content is numbered under.
+    forms: Vec<MarkScope>,
     /// The open replacement is one of those: the content's own may take its place.
     actual_tagged: bool,
 }
@@ -341,6 +343,7 @@ impl TextDevice {
             partial_replacement: false,
             actual_budget: MAX_ACTUAL_TEXT,
             tagged: HashMap::new(),
+            forms: Vec::new(),
             actual_tagged: false,
         }
     }
@@ -695,6 +698,7 @@ impl<'a> Device<'a> for TextDevice {
     fn pop_transparency_group(&mut self) {}
     fn begin_marked_content(&mut self, tag: &[u8], mcid: Option<i32>) {
         self.depth = self.depth.saturating_add(1);
+        let mcid = mcid.map(|id| (self.forms.last().copied().unwrap_or_default(), id));
         if self.excluded_depth.is_none() && self.filter.excludes(tag, mcid) {
             self.excluded_depth = Some(self.depth);
         }
@@ -736,6 +740,12 @@ impl<'a> Device<'a> for TextDevice {
             self.excluded_depth = None;
         }
         self.depth = self.depth.saturating_sub(1);
+    }
+    fn begin_form(&mut self, struct_parents: Option<i32>) {
+        self.forms.push(struct_parents.map_or(MarkScope::Unnumbered, MarkScope::Form));
+    }
+    fn end_form(&mut self) {
+        self.forms.pop();
     }
     fn begin_annotations(&mut self) {
         // A replacement the page content never closed ends with it: the annotations drawn next

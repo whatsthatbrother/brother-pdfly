@@ -9,7 +9,7 @@
 
 use crate::Session;
 
-/// The format until the user picks one (Acrobat's: US month/day/year).
+/// The format until the user picks one, where the system's isn't known (Acrobat's: US month/day/year).
 pub const DEFAULT_DATE_FORMAT: &str = "m/d/yyyy";
 
 /// Ready-made formats for Preferences ▸ Date format. Any other valid pattern works too.
@@ -728,12 +728,28 @@ impl Session {
     /// (see [`check_date_format`]) and keeps the previous one.
     pub fn set_date_format(&mut self, fmt: &str) -> Result<(), String> {
         let fmt = check_date_format(fmt)?;
-        self.date_format = (fmt != DEFAULT_DATE_FORMAT).then(|| fmt.to_string());
+        self.date_format = (fmt != self.default_date_format()).then(|| fmt.to_string());
         Ok(())
     }
 
     pub fn date_format(&self) -> &str {
-        self.date_format.as_deref().unwrap_or(DEFAULT_DATE_FORMAT)
+        self.date_format.as_deref().unwrap_or(self.default_date_format())
+    }
+
+    /// The format picked in place of the default, if one was.
+    pub fn picked_date_format(&self) -> Option<&str> {
+        self.date_format.as_deref()
+    }
+
+    /// The format until the user picks one: [`DEFAULT_DATE_FORMAT`], or the system region's, which the
+    /// app gives (#2664).
+    pub fn default_date_format(&self) -> &str {
+        self.default_date_format.as_deref().unwrap_or(DEFAULT_DATE_FORMAT)
+    }
+
+    /// Sets [`Self::default_date_format`]; an unusable pattern is left out.
+    pub fn set_default_date_format(&mut self, fmt: &str) {
+        self.default_date_format = check_date_format(fmt).ok().map(str::to_string);
     }
 
     /// Preferences ▸ Date format ▸ Language: the language of month and weekday names, or

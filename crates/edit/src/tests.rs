@@ -111,6 +111,19 @@ fn an_added_image_crop_keeps_some_of_each_axis() {
     assert!((l - 0.95).abs() < 1e-12 && r == 0.0, "one side alone is capped at the limit");
 }
 
+/// #6839: a header, footer or watermark with accents typed apart from their letters was refused.
+#[test]
+fn accents_typed_apart_are_drawn_in_headers_and_watermarks() {
+    let mut doc = fixture();
+    let hf = HeaderFooter {
+        text: ["Cafe\u{301} <<1>>".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
+        ..HeaderFooter::default()
+    };
+    add_header_footer(&mut doc, &[0], &hf, false, &cx()).unwrap();
+    add_watermark(&mut doc, &[0], &Watermark { text: "Mu\u{308}ller".into(), ..Watermark::default() }, false).unwrap();
+    assert_eq!(expand(&hf.text[0], 1, 1, 0, &cx()), "Caf\u{e9} 1");
+}
+
 #[test]
 fn tokens_expand() {
     let c = cx();

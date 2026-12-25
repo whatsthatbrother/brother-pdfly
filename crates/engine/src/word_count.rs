@@ -3,7 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use pdfcraft_cos::{Dict, ObjRef, Object};
-use pdfcraft_render::{PageRenderer, text::TextFilter};
+use pdfcraft_render::{
+    PageRenderer,
+    text::{MarkScope, TextFilter},
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::export::ExportSource;
@@ -111,22 +114,10 @@ fn standard_role(doc: &pdfcraft_cos::Document, map: &Dict, role: &[u8]) -> Vec<u
     role
 }
 
-/// Whether the page's resources hold a Form XObject, whose MCIDs are a separate namespace.
-fn page_has_form_xobject(doc: &pdfcraft_cos::Document, page: &pdfcraft_cos::Dict) -> bool {
-    let resources = page.get(b"Resources").map(|o| doc.resolve(o));
-    let objects = resources.as_ref().and_then(|o| o.as_dict()).and_then(|d| d.get(b"XObject")).map(|o| doc.resolve(o));
-    objects
-        .as_ref()
-        .and_then(|o| o.as_dict())
-        .is_some_and(|d| d.iter().any(|(_, value)| matches!(&*doc.resolve(value), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Form"))))
-}
+type Exclusions = HashMap<usize, HashSet<(MarkScope, i32)>>;
 
-type Exclusions = HashMap<usize, HashSet<i32>>;
-
-/// Resolve page-local MCIDs through the structure hierarchy, including inherited roles and
-/// RoleMap aliases. Form XObjects have a separate MCID namespace that the text device does not
-/// expose: retain their page's MCID-tagged text instead of excluding an unrelated same-numbered
-/// span. Explicit Table/Code/Figure marked-content tags still work on those pages.
+/// Resolve MCIDs through the structure hierarchy, including inherited roles and RoleMap aliases, each
+/// in the stream that numbers it: the page, or a form with a `/StructParents` (upstream #4228).
 fn exclusions(source: &ExportSource, options: Options) -> Result<(Exclusions, bool), String> {
     let doc = pdfcraft_cos::Document::open_with_password(source.bytes.clone(), source.config.password.as_deref()).map_err(|e| e.to_string())?;
     let catalog = doc.root().and_then(|id| doc.get(id).as_dict().cloned()).unwrap_or_default();
@@ -154,17 +145,17 @@ fn exclusions(source: &ExportSource, options: Options) -> Result<(Exclusions, bo
             continue;
         }
         let object = doc.resolve(&object);
-        let mut keep = |id: i64, page: Option<ObjRef>| {
+        let mut keep = |scope: MarkScope, id: i64, page: Option<ObjRef>| {
             if excluded {
                 if let Some((page, id)) = page.and_then(|p| page_index.get(&p).copied()).zip(i32::try_from(id).ok().filter(|id| *id >= 0)) {
-                    out.entry(page).or_default().insert(id);
+                    out.entry(page).or_default().insert((scope, id));
                 } else {
                     unclassified = true;
                 }
             }
         };
         match &*object {
-            Object::Int(id) => keep(*id, page),
+            Object::Int(id) => keep(MarkScope::Page, *id, page),
             Object::Array(items) => {
                 if stack.len().saturating_add(items.len()) > 100_000 {
                     unclassified = true;
@@ -174,26 +165,22 @@ fn exclusions(source: &ExportSource, options: Options) -> Result<(Exclusions, bo
             }
             Object::Dict(dict) => {
                 let page = dict.get(b"Pg").and_then(Object::as_ref).or(page);
-                if dict.contains(b"Stm") {
-                    unclassified = true;
-                } else if let Some(id) = dict.get(b"MCID").and_then(Object::as_int) {
-                    keep(id, page);
+                if let Some(id) = dict.get(b"MCID").and_then(Object::as_int) {
+                    let form = dict.get(b"Stm").map(|stm| match &*doc.resolve(stm) {
+                        Object::Stream(s) => s.dict.int(b"StructParents").and_then(|key| i32::try_from(key).ok()),
+                        _ => None,
+                    });
+                    match form {
+                        None => keep(MarkScope::Page, id, page),
+                        Some(Some(key)) => keep(MarkScope::Form(key), id, page),
+                        Some(None) => unclassified |= excluded,
+                    }
                 } else if let Some(kids) = dict.get(b"K") {
                     let excluded = excluded || dict.name(b"S").is_some_and(|role| excluded_role(&standard_role(&doc, &roles, role), options));
                     stack.push((kids.clone(), page, excluded, depth + 1));
                 }
             }
             _ => {}
-        }
-    }
-    for (index, page) in pages.iter().enumerate() {
-        if !out.contains_key(&index) {
-            continue;
-        }
-        let has_form = page_has_form_xobject(&doc, &page.dict);
-        if has_form {
-            out.remove(&index);
-            unclassified = true;
         }
     }
     Ok((out, unclassified))
@@ -305,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn word_count_retains_form_namespaces_and_reports_the_limitation() {
+    fn word_count_keeps_a_forms_words_apart_from_the_pages() {
         let body = "/Span << /MCID 0 >> BDC BT /F1 12 Tf 10 220 Td (Page words) Tj ET EMC /Fm Do";
         let mut src = source(&[body], "/StructTreeRoot << /K << /S /Table /Pg 4 0 R /K 0 >> >>");
         let mut doc = pdfcraft_cos::Document::open(src.bytes.clone()).unwrap();
@@ -328,8 +315,8 @@ mod tests {
         doc.update_dict(ObjRef::new(2, 0), |d| d.set(b"Resources".to_vec(), resources)).unwrap();
         src.bytes = std::sync::Arc::new(pdfcraft_cos::write_full(&doc, &Default::default()).unwrap());
         let report = count(src, &[0], Options { exclude_tables: true, ..Options::default() }, |_| true).unwrap();
-        assert_eq!(report.total.words, 4, "the unrelated form's MCID must not be excluded");
-        assert!(report.unclassified_structure);
+        assert_eq!(report.total.words, 2, "the unrelated form's MCID must not be excluded, the page's must");
+        assert!(!report.unclassified_structure);
     }
 
     #[test]

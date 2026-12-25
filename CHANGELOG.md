@@ -29,6 +29,18 @@
 - **Accessibility check:** a title kept in the document's metadata, as PDF 2.0 asks, counts as its title.
 - **Command line and AI tools:** `text_edit` makes part of a text bold or italic without a font being named, and `form_detect_fields`
   measures from the top of the page, as the other tools do. A comment's font size is in points also on pages with a larger unit.
+- **Fill & Sign:** the date is written the way the system's region writes it, until another format is picked in Preferences. Text and
+  dates keep their size in points on pages with a larger unit.
+- **Copy image and Save Image As** take JPEG 2000 pictures. They were refused; one with a mask or special colours still is.
+- **Accents typed apart from their letters,** as macOS file names have them, are drawn on the letters in headers, footers, watermarks, text
+  boxes and redaction overlay text. They were refused or came out as question marks.
+- **Measure:** Make Current Properties Default on a measurement gives its colour, opacity and line width to new ones.
+- **Signatures:** a trusted root is recognized also in the copy of it another root signed.
+- **Text in reused artwork** is no longer mixed up with the page's own tags, so words are not lost or replaced when copied or counted.
+- **Text copied from some older fonts** that name only standard letters is right. It came out as other letters.
+- **Images** in JPEG 2000 with premultiplied transparency are drawn in their full colour. They were too dark.
+- **Document properties** with line breaks keep them when saved.
+- **XFA forms:** a button's script is told whether Shift was held.
 
 ## Brother Pdfly 0.24.0 (2026-12-25)
 

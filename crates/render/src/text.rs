@@ -27,12 +27,26 @@ pub struct TextFilter {
     /// Exclude `/ActualText` that marks no glyph, whose words are drawn as outlines or pictures:
     /// a page's own text, for deciding whether it still needs reading from its pixels.
     pub painted: bool,
-    /// Page-local MCIDs whose structure ancestors match the selected exclusions.
-    pub mcids: HashSet<i32>,
+    /// The marked content whose structure ancestors match the selected exclusions, by the stream that
+    /// numbers it.
+    pub mcids: HashSet<(MarkScope, i32)>,
+}
+
+/// The content stream a marked-content number (MCID) counts in: each stream numbers its own
+/// (ISO 32000-2 §14.7.5.4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MarkScope {
+    /// The page's own content.
+    #[default]
+    Page,
+    /// A form with this `/StructParents`.
+    Form(i32),
+    /// A form without one, or an annotation's appearance: no tag holds its content.
+    Unnumbered,
 }
 
 impl TextFilter {
-    fn excludes(&self, tag: &[u8], mcid: Option<i32>) -> bool {
+    fn excludes(&self, tag: &[u8], mcid: Option<(MarkScope, i32)>) -> bool {
         (self.tables && matches!(tag, b"Table" | b"TR" | b"TH" | b"TD" | b"THead" | b"TBody" | b"TFoot"))
             || (self.code && tag == b"Code")
             || (self.images && tag == b"Figure")

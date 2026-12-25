@@ -714,7 +714,7 @@ pub(crate) fn event_object(ctx: &mut Context, e: &Event) -> JsResult<(JsObject, 
         .property(js_string!("selEnd"), 0, Attribute::all())
         .property(js_string!("commitKey"), 0, Attribute::all())
         .property(js_string!("modifier"), false, Attribute::all())
-        .property(js_string!("shift"), false, Attribute::all())
+        .property(js_string!("shift"), e.shift, Attribute::all())
         .build();
     Ok((event, store))
 }

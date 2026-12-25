@@ -49,6 +49,11 @@ pub fn typed(text: &str, source: &str) -> Option<Typed> {
     written(text, source, true)
 }
 
+/// `text` as it is drawn: [`typed`] for text with no older one.
+pub fn drawn(text: &str) -> std::borrow::Cow<'_, str> {
+    typed(text, "").map_or(text.into(), |typed| typed.text.into())
+}
+
 /// [`typed`] without joining accents to their letters, for a font that may place them itself.
 pub fn without_invisible(text: &str, source: &str) -> Option<Typed> {
     written(text, source, false)

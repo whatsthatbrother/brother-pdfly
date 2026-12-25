@@ -1195,6 +1195,17 @@ fn shapes_can_be_filled_and_unfilled() {
     assert!(set_fill(&mut doc, 0, 99, None, &meta("")).is_err());
 }
 
+/// #6839: accents typed apart from their letters were drawn as `?` (refused in a redaction's overlay).
+#[test]
+fn accents_typed_apart_are_drawn_on_their_letters() {
+    let mut doc = fixture();
+    let shape = Shape::TextBox { rect: [0.0, 0.0, 300.0, 100.0], font_size: 12.0 };
+    let i = add_annotation(&mut doc, &NewAnnotation { contents: "Cafe\u{301}".into(), ..new(0, shape) }, &meta("t")).unwrap();
+    assert_eq!(text(&list(&doc, 0)[i], b"Contents"), "Caf\u{e9}");
+    set_contents(&mut doc, 0, i, "Mu\u{308}ller", &meta("")).unwrap();
+    assert_eq!(text(&list(&doc, 0)[i], b"Contents"), "M\u{fc}ller");
+}
+
 #[test]
 fn text_box_text_and_colour_changes_are_drawn() {
     let mut doc = fixture();

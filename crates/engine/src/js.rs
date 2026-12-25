@@ -1214,7 +1214,7 @@ impl Session {
         if event_name.is_none_or(|n| n == "Mouse Up")
             && let Some(som) = xfa_click_som(doc, &cos, target, target_id)
         {
-            self.xfa_answers = Some(crate::xfa::XfaAnswers { given: answers.to_vec(), ..Default::default() });
+            self.xfa_answers = Some(crate::xfa::XfaAnswers { given: answers.to_vec(), shift: self.click_shift, ..Default::default() });
             // The click returns only the output of its own edit; output from opening or from earlier edits stays.
             let ran = self.with_own_js_output(id, |s| s.apply(id, Edit::XfaEvent { som, activity: "click".into() }));
             // Not taken when the edit stopped before it ran the event: no later edit takes it.
@@ -1958,7 +1958,7 @@ impl Session {
             script: script.into(),
             event: target.map_or_else(
                 || pdfcraft_js::Event::doc("Console"),
-                |t| pdfcraft_js::Event { will_commit: false, target_id, ..pdfcraft_js::Event::field("Mouse Up", t, "") },
+                |t| pdfcraft_js::Event { will_commit: false, target_id, shift: self.click_shift, ..pdfcraft_js::Event::field("Mouse Up", t, "") },
             ),
             doc: runner.doc,
             fields: states.clone(),
@@ -1981,6 +1981,12 @@ impl Session {
         })
     }
 
+    /// Whether Shift is held for the button clicks run from here on, which their scripts can ask (#6159).
+    /// The caller clears it once its click has started, so that no later run inherits it.
+    pub fn set_click_shift(&mut self, held: bool) {
+        self.click_shift = held;
+    }
+
     /// Start XFA button `som`'s click on a worker, so the app goes on drawing while it runs and
     /// can ask its message boxes' questions: each comes through the pending script's receiver
     /// as a prompt, and the script waits for the answer with its clock stopped. Once the worker
@@ -1988,7 +1994,7 @@ impl Session {
     /// [`Session::apply`] would, unless the document changed meanwhile.
     fn start_xfa_click(&mut self, id: DocId, som: String) -> Result<PendingScript, EditError> {
         let (prompts, receiver) = std::sync::mpsc::channel();
-        self.xfa_answers = Some(crate::xfa::XfaAnswers { prompts: Some(prompts.clone()), ..Default::default() });
+        self.xfa_answers = Some(crate::xfa::XfaAnswers { prompts: Some(prompts.clone()), shift: self.click_shift, ..Default::default() });
         let begun = self.begin_edit(id, Edit::XfaEvent { som, activity: "click".into() });
         // Not taken when the edit stopped before it began.
         self.xfa_answers = None;

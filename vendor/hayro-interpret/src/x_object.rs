@@ -335,12 +335,14 @@ pub(crate) fn interpret_form_contents<'a>(
         fill: FillRule::NonZero,
     });
 
+    device.begin_form(x_object.dict.get::<i32>("StructParents"));
     interpret(
         TypedIter::new(x_object.decoded.as_ref()),
         &Resources::from_scope(x_object.resources.clone(), resources.clone()),
         context,
         device,
     );
+    device.end_form();
 
     device.pop_clip_path();
 }
@@ -889,10 +891,10 @@ impl<'a> ImageXObject<'a> {
     }
 
     /// PdfCraft patch (review on #3884): whether `resolve_alpha` takes this image's alpha from
-    /// a colour-key `/Mask` array: no `/SMaskInData 1` and no `/SMask` stream before it.
+    /// a colour-key `/Mask` array: no `/SMaskInData` 1 or 2 and no `/SMask` stream before it.
     fn has_colour_key_mask(&self) -> bool {
         let dict = self.stream.dict();
-        dict.get::<u8>(SMASK_IN_DATA) != Some(1)
+        !matches!(dict.get::<u8>(SMASK_IN_DATA), Some(1 | 2))
             && dict.get::<Stream<'_>>(SMASK).is_none()
             && dict.get::<SmallVec<[u16; 4]>>(MASK).is_some()
     }
@@ -1397,6 +1399,7 @@ fn decode_raster(
 
         Some(alpha)
     } else {
+        let premultiplied = obj.stream.dict().get::<u8>(SMASK_IN_DATA) == Some(2);
         // Use flatten here, so in case the alpha channel is invalid we can still
         // return the main image (see PDFJS-19611).
         resolve_alpha(
@@ -1412,6 +1415,12 @@ fn decode_raster(
             target_dimension,
         )
         .flatten()
+        // PdfCraft patch (#7250): `/SMaskInData 2` samples are already multiplied by the opacity.
+        .inspect(|alpha| {
+            if premultiplied && alpha.width == ctx.width && alpha.height == height {
+                unpremultiply(&mut image, &alpha.data, &[0; 3]);
+            }
+        })
     };
 
     // PdfCraft patch (73): a bad mask leaves the image as it is, but one left out for the page's
@@ -1605,7 +1614,7 @@ fn resolve_alpha(
 ) -> Option<Option<LumaData>> {
     let dict = obj.stream.dict();
 
-    let alpha = if let Some(1) = dict.get::<u8>(SMASK_IN_DATA) {
+    let alpha = if let Some(1 | 2) = dict.get::<u8>(SMASK_IN_DATA) {
         let smask_data = decoded.image_data.as_mut().and_then(|i| i.alpha.take());
 
         if let Some(mut data) = smask_data {

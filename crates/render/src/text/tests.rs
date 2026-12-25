@@ -4555,6 +4555,43 @@ trailer << /Root 1 0 R >>
     assert_eq!(read(&line("", "0 -20 Td (second) Tj")), "an appointroP.nt online\nsecond\nPlain");
 }
 
+/// #3732, #4228: a form's marked content is numbered by the form, not by the page: its tag's replacement is
+/// read, the page's is not taken for it, and leaving out the page's leaves the form's.
+#[test]
+fn a_forms_marked_content_has_numbers_of_its_own() {
+    let read = |key: &str, filter: TextFilter| {
+        let line = |y: u8, text: &str| format!("/P << /MCID 0 >> BDC BT /F 12 Tf 20 {y} Td ({text}) Tj ET EMC");
+        let (page, form) = (format!("{} /Fm Do", line(150, "p4ge")), line(100, "f0rm"));
+        let font = "/Resources << /Font << /F 6 0 R >>";
+        let pdf = format!(
+            "%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R /StructTreeRoot 7 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Contents 4 0 R /StructParents 3 {font} /XObject << /Fm 5 0 R >> >> >> endobj
+4 0 obj << /Length {} >> stream
+{page}
+endstream endobj
+5 0 obj << /Type /XObject /Subtype /Form /BBox [0 0 600 200] {key} {font} >> /Length {} >> stream
+{form}
+endstream endobj
+6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+7 0 obj << /Type /StructTreeRoot /K [8 0 R 9 0 R] /ParentTree << /Nums [3 [8 0 R] 4 [9 0 R]] >> >> endobj
+8 0 obj << /Type /StructElem /S /P /P 7 0 R /Pg 3 0 R /K 0 /ActualText (page) >> endobj
+9 0 obj << /Type /StructElem /S /P /P 7 0 R /Pg 3 0 R /K << /Type /MCR /Stm 5 0 R /MCID 0 >> /ActualText (form) >> endobj
+trailer << /Root 1 0 R >>
+%%EOF",
+            page.len(),
+            form.len()
+        );
+        extract_page_filtered(&Pdf::new(pdf.into_bytes()).unwrap(), 0, &InterpreterSettings::default(), filter).unwrap().plain_text()
+    };
+    assert_eq!(read("/StructParents 4", TextFilter::default()), "page\nform");
+    assert_eq!(read("", TextFilter::default()), "page\nf0rm");
+    let without = |scope| TextFilter { mcids: [(scope, 0)].into(), ..Default::default() };
+    assert_eq!(read("/StructParents 4", without(MarkScope::Page)).trim(), "form");
+    assert_eq!(read("/StructParents 4", without(MarkScope::Form(4))).trim(), "page");
+}
+
 /// Two columns of prose read one after the other even when their paragraphs start at the same heights,
 /// or one has a hole (#3682); a table's rows of short cells still read across.
 #[test]

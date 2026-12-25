@@ -867,7 +867,7 @@ impl PreferencesModel for Prefs<'_> {
             "fill" => {
                 d.flatten_fill_sign_on_save = fresh.flatten_fill_sign_on_save;
                 d.ask_to_lock_signatures = fresh.ask_to_lock_signatures;
-                d.date_format = fresh.date_format;
+                d.date_format = self.app.session.default_date_format().to_string();
                 d.date_language = fresh.date_language;
             }
             "javascript" => d.javascript = fresh.javascript,

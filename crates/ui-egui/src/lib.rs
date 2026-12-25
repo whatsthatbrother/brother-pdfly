@@ -113,6 +113,8 @@ pub(crate) mod notices;
 mod persist;
 mod platform;
 #[cfg(not(target_arch = "wasm32"))]
+mod region_dates;
+#[cfg(not(target_arch = "wasm32"))]
 mod script_dialog;
 mod state;
 mod tools;

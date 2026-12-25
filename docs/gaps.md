@@ -214,14 +214,22 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 26 (2026-12-25), more medium-priority reports, each with a test:** about 20 more read. Fixed: #2664, #6159, #7683, #7250, #3732,
+  #4228, #7406, #6847, #6221, #6121, #6839, and #7277 for Fill & Sign. Right already: #3169 (has tests), #7249 (read, not run), #4950.
+  None of the reporters' own files were tried.
+- **Limits of day 26:** text boxes and callouts drawn in the window, and Fill & Sign marks and picture signatures, are still sized in the
+  page's own unit (#7277). A JPEG 2000 picture with a mask, a `/Decode` or a colour space other than gray and RGB can't be copied or
+  exported, and Word, PowerPoint and HTML exports still leave JPEG 2000 pictures out. A saved US date format from an earlier version counts
+  as not picked, since those versions saved it unasked. Shift is known to a script only for clicks in the window. Read and left:
+  #5516 (a group of comments moves and changes one at a time), #8029 (Hebrew points drawn before their letter), #5641 (text of another
+  size drawn over a line).
 - **Day 25 (2026-12-25), more medium-priority reports, each with a test:** about 35 more read. Fixed: #3885, #5484, the `/Next` chains of
   #4524, #7731, #7741, #3659, #6902, #7277, #7408, #7412, #7457, #5016, #5503, #8014. Right already: #7301 and #7565 (now with a test: a
   font name typed in Format text filters the list), #5531, #3118, #3148, #3503, #7452. None of the reporters' own files were tried.
 - **Limits of day 25:** a link that runs a script does not run the actions chained after it, and a script chained after another action is
   named as unsupported. A heading only tagged `H`, and text tagged as a paragraph, are still told by their look. Global XFA fields are
   bound when the form is opened, not again when other data is imported. A left-to-right line that starts and ends with Hebrew or Arabic
-  words is read from the right. Fill & Sign and the text boxes drawn in the window still size text in the page's own unit (#7277). The
-  date format of Fill & Sign does not follow the system's (#2664), and scripts of XFA buttons don't see the Shift key (#6159).
+  words is read from the right.
 - **Day 24 (2026-12-25), medium-priority reports, each with a test:** the 665 open ones were listed and about 45 read. Fixed: #8064, #8012,
   #7865, #7679, #7275, #7140, #6677, #5216, #5008, #4997, #4712, #3672, and #4524 but for its `/Next` chains. #6327 is fixed by
   sorting the picked files by name on Windows; the Windows dialog itself was not tried. #3214 was right already. Turned text that grows

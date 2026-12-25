@@ -136,6 +136,8 @@ pub struct Event {
     pub value: String,
     pub change: String,
     pub will_commit: bool,
+    /// Shift was held (`event.shift`).
+    pub shift: bool,
 }
 
 impl Event {
@@ -149,6 +151,7 @@ impl Event {
             value: value.into(),
             change: String::new(),
             will_commit: true,
+            shift: false,
         }
     }
 
@@ -162,6 +165,7 @@ impl Event {
             value: String::new(),
             change: String::new(),
             will_commit: false,
+            shift: false,
         }
     }
 }

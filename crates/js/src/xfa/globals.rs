@@ -359,7 +359,7 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
             .property(js_string!("selEnd"), JsValue::from(0.0), Attribute::all())
             .property(js_string!("cancelAction"), JsValue::from(false), Attribute::all())
             .property(js_string!("reenter"), JsValue::from(false), Attribute::all())
-            .property(js_string!("shift"), JsValue::from(false), Attribute::all())
+            .property(js_string!("shift"), JsValue::from(event.shift), Attribute::all())
             .property(js_string!("modifier"), JsValue::from(false), Attribute::all())
             .property(js_string!("keyDown"), JsValue::from(false), Attribute::all())
             .property(js_string!("commitKey"), JsValue::from(0.0), Attribute::all())

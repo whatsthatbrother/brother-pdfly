@@ -67,6 +67,11 @@ pub trait Device<'a> {
     fn actual_text(&mut self, _text: &[u8]) {}
     /// Called at the end of a marked content sequence (EMC).
     fn end_marked_content(&mut self) {}
+    /// PdfCraft patch (#3732, #4228): the content of a form follows, until `end_form`: its marked
+    /// content is numbered by itself, under its `/StructParents` if it has one.
+    fn begin_form(&mut self, _struct_parents: Option<i32>) {}
+    /// PdfCraft patch: the end of the content `begin_form` started.
+    fn end_form(&mut self) {}
     /// PdfCraft patch (29): the page's annotations are about to be drawn (until
     /// `end_annotations`), as page content finishes. Devices can use this to treat their
     /// paints as annotation colours rather than document colours — the reading-colours

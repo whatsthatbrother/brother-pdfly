@@ -50,6 +50,8 @@ pub struct Session {
     pub(crate) js_off: bool,
     /// Preferences ▸ Date format, when not the default (see [`dates`]).
     pub(crate) date_format: Option<String>,
+    /// The system region's date format, in place of [`dates::DEFAULT_DATE_FORMAT`].
+    pub(crate) default_date_format: Option<String>,
     /// Preferences ▸ Date format ▸ Language, when not following the interface language.
     pub(crate) date_language: Option<String>,
     /// Highlight fields, as the viewer shows it: what forms' scripts read as
@@ -61,4 +63,6 @@ pub struct Session {
     /// The answers the next XFA event takes for its message boxes, set by the caller running it
     /// (`js_run`'s answers, an app's button click) and taken by that event's edit.
     pub(crate) xfa_answers: Option<crate::xfa::XfaAnswers>,
+    /// See [`Session::set_click_shift`].
+    pub(crate) click_shift: bool,
 }

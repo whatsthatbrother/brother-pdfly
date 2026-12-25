@@ -507,9 +507,13 @@ impl PdfCraftApp {
         if !self.commit_form_typing(ctx) {
             return;
         }
+        self.session.set_click_shift(ctx.input(|i| i.modifiers.shift));
         // On a worker, so its questions can be asked: an XFA button's click too (#4291).
         #[cfg(not(target_arch = "wasm32"))]
-        self.start_ui_script(id, script, Some(field), identity);
+        {
+            self.start_ui_script(id, script, Some(field), identity);
+            self.session.set_click_shift(false);
+        }
         // The web build has no worker: the script runs here, and nobody can be asked.
         #[cfg(target_arch = "wasm32")]
         match self.session.run_javascript_target(id, script, Some(field), identity) {

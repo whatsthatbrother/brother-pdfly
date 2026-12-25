@@ -373,7 +373,9 @@ pub(crate) fn page_tool<'a>(
             session.marquee_zoom.options = options;
             Arm::MarqueeZoom(&mut session.marquee_zoom)
         }
-        QuickTool::Measure(t) => Arm::Measure(MeasureTool::new(&mut session.measure, cx.doc, map, t, cx.units, cx.author, cx.host, cx.wake.clone())),
+        QuickTool::Measure(t) => {
+            Arm::Measure(MeasureTool::new(&mut session.measure, cx.doc, map, t, cx.units, cx.comment_prefs, cx.host, cx.wake.clone()))
+        }
         QuickTool::Crop => Arm::Crop(CropTool::new(cx.can_crop, &mut session.box_drag, cx.pages, cx.rotation, size)),
         QuickTool::EnhanceCamera => Arm::Camera(CameraTool::new(cx.can_modify, cx.pages, press)),
         // A Fill & Sign tool runs the comments tool over its placing: its own marks already placed are picked up,

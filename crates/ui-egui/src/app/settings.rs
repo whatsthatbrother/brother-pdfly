@@ -129,7 +129,10 @@ pub struct View {
     pub custom_reading_colors: Option<pdfcraft_render::ReadingParams>,
     /// Absent follows the system: TOML has no null.
     pub ui_scale: Option<f64>,
+    /// The date format picked; absent follows the system's region.
     pub date_format: Option<String>,
+    /// Whether `date_format` was picked: versions up to 0.24.0 saved the US default they started with too.
+    pub date_format_picked: Option<bool>,
     pub date_language: Option<String>,
     pub author: Option<String>,
     pub hide_empty_highlight_hover: Option<bool>,
@@ -712,6 +715,7 @@ pub fn import_json(text: &str) -> (PdfCraftSettings, Vec<SectionError>) {
             custom_reading_colors: r.typed("custom_reading_colors"),
             ui_scale: r.f64("ui_scale"),
             date_format: r.string("date_format"),
+            date_format_picked: r.bool("date_format_picked"),
             date_language: r.string("date_language"),
             author: r.string("author"),
             hide_empty_highlight_hover: r.bool("hide_empty_highlight_hover"),

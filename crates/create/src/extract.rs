@@ -92,7 +92,7 @@ pub(crate) fn extract_images_within(doc: &Document, pages: &[usize], min_side: u
                 out.skipped.push((p, r, "more images than one export can hold".into()));
                 continue;
             }
-            match image(doc, &s, budget, &mut masks) {
+            match jpeg_2000_file(doc, &s).map_or_else(|| image(doc, &s, budget, &mut masks), Ok) {
                 Ok((extension, data)) => {
                     held = held.saturating_add(data.len());
                     out.images.push(ExtractedImage { page: p, object: r, width: w as u32, height: h as u32, extension, data });
@@ -104,12 +104,48 @@ pub(crate) fn extract_images_within(doc: &Document, pages: &[usize], min_side: u
     out
 }
 
-/// One image XObject as a file: JPEG as is, else PNG ("Save image as").
+/// One image XObject as a file: JPEG, and JPEG 2000 that is whole by itself, as is, else PNG ("Save image as").
 pub fn image_file(doc: &Document, image: ObjRef) -> Result<(&'static str, Vec<u8>), String> {
+    if let Object::Stream(s) = &*doc.get(image)
+        && let Some(file) = jpeg_2000_file(doc, s)
+    {
+        return Ok(file);
+    }
     image_file_within(doc, image, &mut ImageBudget::new(doc))
 }
 
-/// [`image_file`] within `budget`, for a caller making a file of many images.
+/// The file JPEG 2000 image `s` holds, when it shows what the page does (#6121): nothing beside it says how
+/// it is masked, inverted or coloured, but for a gray or RGB colour space, which its samples then have.
+fn jpeg_2000_file(doc: &Document, s: &Stream) -> Option<(&'static str, Vec<u8>)> {
+    if dict_name(doc, &s.dict, b"Subtype").as_deref() != Some(b"Image") || filters(doc, s).ok()? != [b"JPXDecode"] {
+        return None;
+    }
+    let given = |key: &[u8]| s.dict.get(key).is_some_and(|v| *doc.resolve(v) != Object::Null);
+    if given(b"SMask") || given(b"Mask") || given(b"Decode") || dict_int(doc, &s.dict, b"SMaskInData").is_some_and(|n| n != 0) {
+        return None;
+    }
+    let plain = match s.dict.get(b"ColorSpace").map(|c| doc.resolve(c)).as_deref() {
+        None | Some(Object::Null) => true,
+        Some(Object::Name(n)) => matches!(&n[..], b"DeviceRGB" | b"DeviceGray"),
+        Some(Object::Array(a)) => {
+            let family = a.first().map(|f| doc.resolve(f));
+            family.as_deref().and_then(Object::as_name) == Some(b"ICCBased")
+                && a.get(1).is_some_and(|p| matches!(&*doc.resolve(p), Object::Stream(p) if matches!(dict_int(doc, &p.dict, b"N"), Some(1 | 3))))
+        }
+        _ => false,
+    };
+    let extension = if s.raw.starts_with(craft_image_codecs::jp2_probe::JP2_SIGNATURE) {
+        "jp2"
+    } else if s.raw.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]) {
+        "j2k"
+    } else {
+        return None;
+    };
+    plain.then(|| (extension, s.raw.to_vec()))
+}
+
+/// [`image_file`] within `budget`, for a caller making a file of many images. JPEG 2000 is refused here: the
+/// callers put the pictures in documents, which take JPEG and PNG.
 pub fn image_file_within(doc: &Document, image: ObjRef, budget: &mut ImageBudget) -> Result<(&'static str, Vec<u8>), String> {
     image_file_reusing(doc, image, budget, &mut Masks::default())
 }
@@ -215,7 +251,7 @@ fn image(doc: &Document, s: &Stream, budget: &mut ImageBudget, masks: &mut Masks
     let f = filters(doc, s)?;
     let jpeg = matches!(f.last().map(Vec::as_slice), Some(b"DCTDecode" | b"DCT"));
     if matches!(f.last().map(Vec::as_slice), Some(b"JPXDecode")) {
-        return Err("JPEG 2000 images can't be exported yet".into());
+        return Err("This JPEG 2000 image has a mask or colors that its file alone would lose, so it can't be exported yet".into());
     }
     // Decode only the stages before DCT, within the same work budget as other image filters.
     // The JPEG decoder and as-is export below both need the unwrapped JPEG bytes.

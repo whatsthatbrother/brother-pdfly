@@ -277,6 +277,18 @@ resampled with its mask like any other image. Covered by
 `raster::tests::jpx_with_a_colour_key_mask_is_decoded_at_full_size` (the decoded size) and
 `raster::tests::jpx_colour_key_mask_keeps_its_transparency_when_drawn_small` (the pixels drawn).
 
+Glyph names of a `post` table without strings (#7406): `hayro-interpret` `font/blob.rs` reads the
+standard names of a version 2.0 table that has no names of its own. Covered by
+`raster::tests::a_symbolic_truetype_font_without_an_encoding_reads_its_glyph_names`.
+
+JPEG 2000 with premultiplied opacity (#7250): `hayro-interpret` `x_object.rs` takes the alpha of an
+`/SMaskInData 2` image as it does for 1, and divides the samples by it. Covered by
+`raster::tests::jpx_premultiplied_opacity_is_kept`.
+
+Marked content by content stream (#3732, #4228): `Device::begin_form` and `end_form` tell a device
+which form's content it is given, with its `/StructParents`. Covered by
+`text::tests::a_forms_marked_content_has_numbers_of_its_own`.
+
 ## KenM76 integration patches
 
 | PR | Vendored change | Regression coverage |

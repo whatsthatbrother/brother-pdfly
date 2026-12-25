@@ -40,6 +40,9 @@ fn from_name<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
 }
 
+/// The entry of the saved comment styles that holds the look of new measurements.
+const MEASURE_STYLE: &str = "measure";
+
 impl PdfCraftApp {
     pub(crate) fn set_selection_footer_percent(&mut self, percent: u8) {
         self.selection_footer_percent = percent.min(100);
@@ -216,13 +219,14 @@ impl PdfCraftApp {
             reading_colors: Some(self.reading_colors),
             custom_reading_colors: self.custom_reading_colors,
             ui_scale: self.ui_scale.map(f64::from),
-            date_format: Some(self.session.date_format().to_string()),
+            date_format: self.session.picked_date_format().map(str::to_string),
+            date_format_picked: self.session.picked_date_format().map(|_| true),
             date_language: self.session.date_language().map(str::to_string),
             author: Some(self.comment_prefs.author.clone()),
             hide_empty_highlight_hover: Some(self.comment_prefs.hide_empty_highlight_hover),
             comment_tool_pinned: Some(self.comment_prefs.pinned),
         };
-        let styles: Vec<serde_json::Value> = self
+        let mut styles: Vec<serde_json::Value> = self
             .comment_prefs
             .styles()
             .map(|(t, s)| {
@@ -239,6 +243,8 @@ impl PdfCraftApp {
                 })
             })
             .collect();
+        let measure = self.comment_prefs.measure_style();
+        styles.push(serde_json::json!({ "tool": MEASURE_STYLE, "color": measure.color, "opacity": measure.opacity, "width": measure.width }));
         let font_sizes: Vec<serde_json::Value> =
             self.comment_prefs.font_sizes().map(|(t, size)| serde_json::json!({ "tool": t.command(), "font_size": size })).collect();
         let comment = settings::Comment { comment_styles: json_text(&styles), comment_font_sizes: json_text(&font_sizes) };
@@ -598,8 +604,11 @@ impl PdfCraftApp {
         }
         // A size out of range follows the system, and so does none: TOML has no null to save it as.
         self.ui_scale = v.ui_scale.and_then(ui_scale::valid);
-        // Settings are untrusted: an unusable pattern keeps the default.
-        if let Some(f) = v.date_format.as_deref() {
+        // Settings are untrusted: an unusable pattern keeps the default. The US format of an earlier version was
+        // most likely never picked (see `settings::View::date_format_picked`), and gives way to the system's.
+        if let Some(f) = v.date_format.as_deref()
+            && (v.date_format_picked == Some(true) || f != pdfcraft_engine::dates::DEFAULT_DATE_FORMAT)
+        {
             let _ = self.session.set_date_format(f);
         }
         if let Some(l) = v.date_language.as_deref() {
@@ -625,6 +634,10 @@ impl PdfCraftApp {
         // malformed or hostile entry is clamped or ignored rather than trusted.
         if let Some(styles) = parsed(&c.comment_styles).as_ref().and_then(serde_json::Value::as_array) {
             for e in styles {
+                if e["tool"] == MEASURE_STYLE {
+                    self.comment_prefs.set_measure_look(settings::rgb_triple(&e["color"]), e["opacity"].as_f64(), e["width"].as_f64());
+                    continue;
+                }
                 let Some(tool) = e["tool"].as_str().and_then(crate::comments::CommentTool::from_command) else { continue };
                 if let Some(c) = settings::rgb_triple(&e["color"]) {
                     self.comment_prefs.set_color(tool, c);

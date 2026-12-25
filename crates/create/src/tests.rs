@@ -580,7 +580,15 @@ fn jpeg_2000_images_are_embedded_as_is() {
     let m = media(p);
     assert!((m[2] - 30.0 * 72.0 / 150.0).abs() < 0.2 && (m[3] - 20.0 * 72.0 / 150.0).abs() < 0.2, "{m:?}");
     let out = extract_images(&doc, &[0], 0);
-    assert!(out.images.is_empty() && out.skipped.len() == 1, "JPX can't be exported yet: {:?}", out.skipped);
+    assert_eq!((out.images[0].extension, &out.images[0].data), ("jp2", &file), "the file as it was");
+    let object = out.images[0].object;
+    assert_eq!(image_file(&doc, object).unwrap(), ("jp2", file.clone()));
+    // With a mask beside it the file alone would show something else.
+    let mut masked = image_of(&doc, 0);
+    masked.set(b"SMaskInData".to_vec(), Object::Int(1));
+    let mut other = Document::new_empty();
+    let masked = other.add(Object::Stream(pdfcraft_cos::Stream::from_raw(masked, file)));
+    assert!(image_file(&other, masked).is_err());
     // A raw codestream: the size comes from SIZ.
     let mut siz = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
     for v in [64u32, 48, 0, 0] {

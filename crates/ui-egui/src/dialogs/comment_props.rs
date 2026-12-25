@@ -402,6 +402,11 @@ impl PdfCraftApp {
             self.notify_fmt("New {tool} comments will look like this one", &[("tool", &kind)]);
             return;
         }
+        if crate::comments::measured(a) {
+            self.comment_prefs.set_measure_look(p.color, Some(p.opacity), p.width);
+            self.notify_tr("New measurements will look like this one");
+            return;
+        }
         let Some(tool) = crate::comments::tool_for_default(&doc.info.annotations, a, p.endings.as_deref()) else { return };
         let mut style = self.comment_prefs.style(tool);
         if let Some(c) = p.color {

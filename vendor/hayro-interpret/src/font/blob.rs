@@ -384,11 +384,11 @@ impl OpenTypeFontBlob {
                 let Some(name_indices) = post.glyph_name_index() else {
                     return glyph_names;
                 };
-                let Some(string_data) = post.string_data() else {
-                    return glyph_names;
-                };
-                let custom_names = string_data
-                    .iter()
+                // PdfCraft patch (#7406): a table that names only standard glyphs has no strings.
+                let custom_names = post
+                    .string_data()
+                    .into_iter()
+                    .flat_map(|strings| strings.iter())
                     .map(|entry| entry.ok().map(|name| name.as_str()))
                     .collect::<Vec<_>>();
 
@@ -396,7 +396,7 @@ impl OpenTypeFontBlob {
                     let idx = idx.get() as usize;
                     if let Some(name) = DEFAULT_GLYPH_NAMES.get(idx).copied().or_else(|| {
                         custom_names
-                            .get(idx.saturating_sub(DEFAULT_GLYPH_NAMES.len()))
+                            .get(idx.checked_sub(DEFAULT_GLYPH_NAMES.len())?)
                             .copied()
                             .flatten()
                     }) {

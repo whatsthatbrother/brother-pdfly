@@ -66,6 +66,8 @@ pub struct XfaEvent {
     pub target: String,
     pub new_text: String,
     pub prev_text: String,
+    /// Shift was held (`xfa.event.shift`).
+    pub shift: bool,
     /// Answers to the script's message boxes, in order: each `xfa.host.messageBox`,
     /// `$host.messageBox` or `app.alert` takes the next (`None`: closed without picking a
     /// button), checked against its buttons by [`crate::MessageButtons::reply`]. Past the end,

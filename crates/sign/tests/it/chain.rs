@@ -47,8 +47,14 @@ struct Party {
 /// A certificate for a fresh key, signed by `issuer` (or by itself).
 fn issue(cn: &str, issuer: Option<&Party>, valid: (u32, u32), extensions: &[Vec<u8>]) -> Party {
     let key = PrivateKey::generate_p256().unwrap();
+    let cert = certify(&key, cn, issuer, valid, extensions);
+    Party { name: Name::build(cn, "", "Chain Tests", "", "US"), key, cert }
+}
+
+/// The certificate [`issue`] makes, for `key`.
+fn certify(key: &PrivateKey, cn: &str, issuer: Option<&Party>, valid: (u32, u32), extensions: &[Vec<u8>]) -> Certificate {
     let name = Name::build(cn, "", "Chain Tests", "", "US");
-    let signer = issuer.map_or(&key, |i| &i.key);
+    let signer = issuer.map_or(key, |i| &i.key);
     let issuer_name = issuer.map_or(&name, |i| &i.name);
     let alg = signer.preferred_digest();
     let sig_alg = signer.signature_algorithm(alg);
@@ -72,8 +78,7 @@ fn issue(cn: &str, issuer: Option<&Party>, valid: (u32, u32), extensions: &[Vec<
     let refs: Vec<&[u8]> = fields.iter().map(Vec::as_slice).collect();
     let tbs = der::seq(&refs);
     let signature = signer.sign(alg, &tbs).unwrap();
-    let cert = Certificate::parse(&der::seq(&[&tbs, &sig_alg, &der::bit_string(&signature)])).unwrap();
-    Party { name, key, cert }
+    Certificate::parse(&der::seq(&[&tbs, &sig_alg, &der::bit_string(&signature)])).unwrap()
 }
 
 const FOREVER: (u32, u32) = (2020, 2040);
@@ -92,6 +97,20 @@ fn end_entity(cn: &str, under: &Party) -> Party {
 
 fn names(chain: &[&Certificate]) -> Vec<String> {
     chain.iter().map(|c| c.subject.common_name().unwrap_or_default().to_string()).collect()
+}
+
+/// #6221: a trusted root is also recognized by the copy of it another root signed; a certificate of its name
+/// with another key, or of its key without being a CA, is not.
+#[test]
+fn a_cross_signed_copy_of_a_trusted_root_is_trusted() {
+    let (trusted, other) = (root(), issue("Other Root", None, FOREVER, &[basic_constraints(true, None), key_usage(KEY_CERT_SIGN)]));
+    let ca_extensions = [basic_constraints(true, None), key_usage(KEY_CERT_SIGN)];
+    let copy = certify(&trusted.key, "Test Root", Some(&other), FOREVER, &ca_extensions);
+    let store = TrustStore { certs: vec![trusted.cert.clone()], ..TrustStore::default() };
+    assert!(copy.raw != trusted.cert.raw && store.source_of(&copy).is_some());
+    let namesake = issue("Test Root", Some(&other), FOREVER, &ca_extensions);
+    let not_a_ca = certify(&trusted.key, "Test Root", Some(&other), FOREVER, &[basic_constraints(false, None)]);
+    assert!(store.source_of(&namesake.cert).is_none() && store.source_of(&not_a_ca).is_none());
 }
 
 #[test]

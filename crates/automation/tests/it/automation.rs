@@ -12657,16 +12657,18 @@ fn comment_font_sizes_follow_the_pages_user_unit() {
     // The page's user space is as it was, and each unit of it two points.
     for (path, unit) in [("plain.pdf", 1.0), ("doubled.pdf", 2.0)] {
         let doc = ok(&mut a, "doc_open", json!({ "path": path }))["doc"].as_u64().unwrap();
-        let size = |a: &Automation| {
+        let size = |a: &Automation, text: &str| {
             let doc = a.session().get(pdfcraft_engine::DocId(doc)).unwrap();
-            let comment = doc.info.annotations.last().unwrap();
+            let comment = doc.info.annotations.iter().find(|a| a.contents.as_deref() == Some(text)).unwrap();
             doc.comment_props(0, comment.index).unwrap().font_size.unwrap() * unit
         };
         let args = json!({ "doc": doc, "page": 1, "type": "textbox", "rect": [10, 200, 190, 240], "contents": "Hello", "font_size": 16 });
         let id = ok(&mut a, "comment_add", args)["comment"]["id"].clone();
-        assert_eq!(size(&a), 16.0, "{path}");
+        assert_eq!(size(&a, "Hello"), 16.0, "{path}");
         ok(&mut a, "comment_edit", json!({ "doc": doc, "id": id, "font_size": 24 }));
-        assert_eq!(size(&a), 24.0, "{path}");
+        assert_eq!(size(&a, "Hello"), 24.0, "{path}");
+        ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "text", "at": [20, 60], "text": "Filled", "font_size": 14 }));
+        assert_eq!(size(&a, "Filled"), 14.0, "{path}");
     }
     let _ = std::fs::remove_dir_all(dir);
 }

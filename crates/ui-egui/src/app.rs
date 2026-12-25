@@ -195,6 +195,10 @@ impl PdfCraftApp {
         let host = Host::builder(APP_INFO).files(Arc::new(files)).i18n(i18n::host_catalogs()).build();
         let mut app = Self::with_host(Arc::new(host), services);
         app.file_panels = Some(panels);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(format) = crate::region_dates::system_short_date() {
+            app.session.set_default_date_format(&format);
+        }
         app
     }
 

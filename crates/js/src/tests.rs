@@ -2946,6 +2946,14 @@ mod session {
         // `this` and `event` follow each script's target.
         let o = s.run(script("this.name + ':' + xfa.event.name", false, "form1[0].page1[0].price[0]", "change"));
         assert_eq!(o.result.as_deref(), Some("price:change"));
+        // Shift held for the click (#6159), in either language.
+        for (source, formcalc) in [("xfa.event.shift ? 1 : 0", false), ("xfa.event.shift", true)] {
+            for shift in [false, true] {
+                let mut click = script(source, formcalc, "form1[0].page1[0].go[0]", "click");
+                click.event.shift = shift;
+                assert_eq!(s.run(click).result.as_deref(), Some(if shift { "1" } else { "0" }), "{source}");
+            }
+        }
         // A failing script doesn't end the session.
         let o = s.run(script("throw new Error('no')", false, "form1[0].page1[0].go[0]", "click"));
         assert!(o.error.is_some() && !o.abandoned);

@@ -1832,8 +1832,8 @@ impl PdfCraftApp {
         }
         let author = self.comment_prefs.author.clone();
         let rotation = self.session.get(id).map_or(0, |doc| crate::comments::page_rotation(&doc.info, tb.page));
-        let look = crate::fill_sign::TypedLook { color: tb.color, border: tb.border };
-        let edit = crate::fill_sign::typed_with(tb.page, tb.at, &tb.text, tb.size, rotation, &author, look);
+        let unit = self.session.get(id).and_then(|doc| doc.info.pages.get(tb.page)).map_or(1.0, pdfcraft_render::PageInfo::user_unit);
+        let edit = crate::fill_sign::typed_box(&tb, unit, rotation, &author);
         if self.apply_edit(ctx, edit) {
             if let Some(view) = self.views.get_mut(i) {
                 view.session.fill_text = None;

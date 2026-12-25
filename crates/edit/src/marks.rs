@@ -1,6 +1,7 @@
 use pdfcraft_fonts::shaped_text::{Faces, Piece, ShapedFonts, clusters, first_undrawable_with_latin_in_line, needs_fallback, thai_message};
 
 use super::{Dict, Document, EditError, Object, Rgb, added};
+use pdfcraft_fonts::typed::drawn;
 
 /// The text of a header, footer or text watermark that the standard fonts lack, drawn as Add text
 /// draws it, from the bundled face of its script: Type 3 fonts added to the document once and to each page the
@@ -159,7 +160,7 @@ impl HeaderFooter {
     /// `expand`'s output is, covers every page (and a `\r` that would be drawn is refused too).
     /// The dialog asks this too, so its preview never offers text that applying refuses (#2013).
     pub fn first_undrawable(&self) -> Option<char> {
-        self.text.iter().flat_map(|t| t.lines()).find_map(first_undrawable_with_latin_in_line)
+        self.text.iter().find_map(|t| drawn(t).lines().find_map(first_undrawable_with_latin_in_line))
     }
 
     /// The room the header and the footer take at the top and the bottom of a page, in points:
@@ -393,7 +394,7 @@ impl Watermark {
     pub fn first_undrawable(&self) -> Option<char> {
         match self.source {
             Some(_) => None,
-            None => self.text.trim().lines().find_map(first_undrawable_with_latin_in_line),
+            None => drawn(self.text.trim()).lines().find_map(first_undrawable_with_latin_in_line),
         }
     }
 }
@@ -492,8 +493,10 @@ pub(crate) fn rgb(c: Rgb) -> String {
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/// Expand `<<…>>` tokens for page `index` (0-based within the range) of `count`.
+/// Expand `<<…>>` tokens for page `index` (0-based within the range) of `count`. Letters written with separate
+/// accents come out in one piece, as they are drawn (#6839).
 pub fn expand(template: &str, page_number: u32, count: usize, bates: u64, cx: &Context) -> String {
+    let template = &*drawn(template);
     let (y, m, d) = cx.date;
     let mut out = String::new();
     let mut rest = template;

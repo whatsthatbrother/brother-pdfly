@@ -317,6 +317,11 @@ pub(crate) fn on_side(rect: [f64; 4], side: Side, end: [f64; 2]) -> bool {
 
 /// Add a comment; returns its index in the page's `/Annots`.
 pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> Result<usize, AnnotError> {
+    // Text drawn on the page has its letters and their accents in one piece (#6839).
+    let shown = matches!(new.shape, Shape::TextBox { .. } | Shape::Typewriter { .. } | Shape::Callout { .. });
+    if let Some(typed) = shown.then(|| pdfcraft_fonts::typed::typed(&new.contents, "")).flatten() {
+        return add_annotation(doc, &NewAnnotation { contents: typed.text, ..new.clone() }, meta);
+    }
     let page = page_ref(doc, new.page)?;
     let style = &new.style;
     validate_style(style)?;
@@ -349,7 +354,7 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             d.set(b"C".to_vec(), rgb(style.color));
             d.set(b"QuadPoints".to_vec(), num_array(&quads.concat()));
         }
-        Shape::Redact { quads, overlay, look } => set_redaction_properties(&mut d, style, quads, overlay, look),
+        Shape::Redact { quads, overlay, look } => set_redaction_properties(&mut d, style, quads, &pdfcraft_fonts::typed::drawn(overlay), look),
         Shape::Rectangle { .. } | Shape::Oval { .. } => {
             d.set(b"C".to_vec(), rgb(style.color));
             if let Some(f) = style.fill {

@@ -108,6 +108,14 @@ pub struct PageInfo {
 }
 
 impl PageInfo {
+    /// Points per unit of the page's user space, its `/UserUnit`, as [`Self::width`] counts it.
+    pub fn user_unit(&self) -> f64 {
+        let [x0, y0, x1, y1] = self.crop.map(f64::from);
+        let across = if self.rotation.is_multiple_of(180) { x1 - x0 } else { y1 - y0 };
+        let unit = f64::from(self.width) / across;
+        if unit.is_finite() && unit > 0.0 { unit } else { 1.0 }
+    }
+
     /// A point in view space (points, y down, after `/Rotate`; what the text layer uses) →
     /// PDF user space.
     pub fn view_to_user(&self, x: f32, y: f32) -> [f32; 2] {

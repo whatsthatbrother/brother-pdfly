@@ -2184,7 +2184,7 @@ fn a_symbolic_truetype_font_without_an_encoding_reads_its_glyph_names() {
     assert_eq!(program.windows(spelt.len()).filter(|w| w == spelt).count(), 1);
     program[spot..spot + spelt.len()].copy_from_slice(b"\x07uni01cd");
 
-    let text_of = |encoding: &str| -> String {
+    let text_with = |program: &[u8], encoding: &str| -> String {
         let codes: String = TEXT.chars().map(|c| format!("{:02X}", c as u8 - 29)).collect::<String>()
             + &format!("{SUFFIXED:02X}{UNI:02X}{UNNAMED:02X}{LIGATURE:02X}{LOWERCASE:02X}");
         let content = format!("BT /F1 14 Tf 10 40 Td <{codes}> Tj ET");
@@ -2195,7 +2195,7 @@ fn a_symbolic_truetype_font_without_an_encoding_reads_its_glyph_names() {
             format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()).into_bytes(),
             format!("<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+JetBrainsMono-Regular /FirstChar 0 /LastChar 255 /Widths [{}] /FontDescriptor 6 0 R {encoding}>>", vec!["600"; 256].join(" ")).into_bytes(),
             b"<< /Type /FontDescriptor /FontName /ABCDEF+JetBrainsMono-Regular /Flags 4 /FontBBox [-500 -300 1200 1000] /ItalicAngle 0 /Ascent 1020 /Descent -300 /CapHeight 730 /StemV 80 /FontFile2 7 0 R >>".to_vec(),
-            [format!("<< /Length {} >>\nstream\n", program.len()).into_bytes(), program.clone(), b"\nendstream".to_vec()].concat(),
+            [format!("<< /Length {} >>\nstream\n", program.len()).into_bytes(), program.to_vec(), b"\nendstream".to_vec()].concat(),
         ];
         let mut pdf = b"%PDF-1.3\n".to_vec();
         let mut offsets = Vec::new();
@@ -2215,11 +2215,33 @@ fn a_symbolic_truetype_font_without_an_encoding_reads_its_glyph_names() {
         let page = r.filtered_text(0, crate::text::TextFilter::default()).expect("the page has text");
         page.glyphs.iter().map(|g| g.text.as_str()).collect()
     };
+    let text_of = |encoding: &str| text_with(&program, encoding);
     assert_eq!(text_of(""), format!("Solid stateW{uni_char}?<=A"));
     // An encoding says what the codes are, so they read through it.
     assert_eq!(text_of("/Encoding /WinAnsiEncoding "), "6ROLGVWDWH=>?@A");
     // `/Differences` still names its code: 0x36 reads `A`, not the glyph's `S`.
     assert_eq!(text_of("/Encoding << /Differences [54 /A] >> "), format!("Aolid stateW{uni_char}?<=A"));
+
+    // #7406: a `post` table that names standard glyphs only holds no strings of its own.
+    let mut names = vec![0u16; usize::from(glyphs)];
+    for c in TEXT.chars() {
+        names[charmap.map(c).expect("the test font has the letter").to_u32() as usize] = c as u16 - 29;
+    }
+    let mut table = 0x0002_0000u32.to_be_bytes().to_vec();
+    table.resize(32, 0);
+    words(&mut table, &[glyphs]);
+    words(&mut table, &names);
+    let mut standard = program.clone();
+    while !standard.len().is_multiple_of(4) {
+        standard.push(0);
+    }
+    let at = standard.len();
+    standard.extend(&table);
+    let entry = (0..tables).map(|i| 12 + 16 * i).find(|&e| &font[e..e + 4] == b"post").expect("the test font has a post table");
+    standard[entry + 8..entry + 12].copy_from_slice(&(at as u32).to_be_bytes());
+    standard[entry + 12..entry + 16].copy_from_slice(&(table.len() as u32).to_be_bytes());
+    let read = text_with(&standard, "");
+    assert!(read.starts_with(TEXT), "{read}");
 }
 
 /// Issue #102: an A4 page (595.28×841.89 pt) rendered 595×841 at 72 dpi, dropping the last
@@ -3634,6 +3656,22 @@ fn jpx_gray_rgb_and_alpha_keep_eight_bit_samples() {
         let alpha = decoded.image_data.unwrap().alpha;
         assert_eq!(alpha, (components == 4).then(|| vec![128]));
     }
+}
+
+/// #7250: the opacity of `/SMaskInData 2` counts as that of 1 does, over samples already multiplied by it:
+/// half-grey at half opacity is white, on white paper too.
+#[test]
+fn jpx_premultiplied_opacity_is_kept() {
+    let drawn = |in_data: &str| {
+        let mut pdf = jpx_midpoint_pdf(8, 4);
+        let at = pdf.windows(17).position(|w| w == b"/Subtype /Image /").unwrap();
+        pdf.splice(at..at, format!("/SMaskInData {in_data} /ColorSpace /DeviceRGB ").into_bytes());
+        let request = RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0, ..Default::default() };
+        PageRenderer::new(Arc::new(pdf), RenderConfig::default()).render(request).rgba[(25 * 40 + 15) * 4]
+    };
+    let (none, straight, premultiplied) = (drawn("0"), drawn("1"), drawn("2"));
+    assert!(none < straight && straight < premultiplied, "{none} {straight} {premultiplied}");
+    assert!(premultiplied > 250, "{premultiplied}");
 }
 
 #[test]

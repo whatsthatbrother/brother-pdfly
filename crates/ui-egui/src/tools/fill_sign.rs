@@ -153,10 +153,17 @@ fn submit_text(
         *fill_text = next;
         return None;
     };
-    let look = TypedLook { color: tb.color, border: tb.border };
-    let edit = typed_with(tb.page, tb.at, &tb.text, tb.size, crate::comments::page_rotation(info, tb.page), author, look);
+    let unit = info.pages.get(tb.page).map_or(1.0, pdfcraft_render::PageInfo::user_unit);
+    let edit = typed_box(tb, unit, crate::comments::page_rotation(info, tb.page), author);
     *placement = Some(TextPlacement { next });
     Some(edit)
+}
+
+/// The text of `tb` as an edit. Its size and border are chosen in points as displayed, and kept in the
+/// page's units of `unit` points (#7277).
+pub(crate) fn typed_box(tb: &TypeBox, unit: f64, rotation: i64, author: &str) -> Edit {
+    let look = TypedLook { color: tb.color, border: TextBorder { width: tb.border.width / unit, ..tb.border } };
+    typed_with(tb.page, tb.at, &tb.text, tb.size / unit, rotation, author, look)
 }
 
 /// The border around typed text: its width in points (0: none), its own colour (`None`: the

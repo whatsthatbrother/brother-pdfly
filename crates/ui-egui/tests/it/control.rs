@@ -1520,6 +1520,36 @@ fn measurement_tools_draw_live_calibrate_save_and_export() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// #6847: Make Current Properties Default on a measurement gives its look to the measurements drawn next.
+#[test]
+fn a_measurements_look_becomes_the_measure_tools_default() {
+    let (mut h, c) = harness();
+    let doc = h.state().views[0].id;
+    let draw = |h: &mut Harness<'static, PdfCraftApp>, c: &ControlClient, y: f32| {
+        ok(h, c, "ui.command", json!({"id":"measure.distance"}));
+        for x in [20.0, 80.0] {
+            let r = h.state().views[0].page_screen_rect(0).unwrap();
+            ok(h, c, "ui.click", json!({"x":r.left()+x*r.width()/200.0,"y":r.top()+y*r.height()/300.0}));
+            h.run_steps(2);
+        }
+    };
+    let looks = |h: &Harness<'static, PdfCraftApp>| {
+        let doc = h.state().session.get(doc).unwrap();
+        let measured = doc.info.annotations.iter().filter(|a| a.intent.as_deref() == Some("LineDimension"));
+        measured.map(|a| (a.index, doc.comment_props(a.page, a.index).unwrap())).collect::<Vec<_>>()
+    };
+    draw(&mut h, &c, 60.0);
+    let (index, mut props) = looks(&h).pop().expect("the measurement was drawn");
+    let (color, width) = (Some([0.8, 0.0, 0.0]), Some(props.width.unwrap() + 2.0));
+    (props.color, props.width) = (color, width);
+    h.state_mut().make_props_default(0, index, &props);
+    draw(&mut h, &c, 120.0);
+    let all = looks(&h);
+    assert_eq!(all.len(), 2);
+    let (_, drawn) = all.iter().find(|(i, _)| *i != index).unwrap();
+    assert_eq!((drawn.width, drawn.color.map(|c| c[0] > 0.7 && c[2] < 0.1)), (width, Some(true)));
+}
+
 #[test]
 fn saved_measurements_leave_room_for_the_scrollable_csv_export() {
     use pdfcraft_engine::{

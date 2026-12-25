@@ -42,14 +42,21 @@ impl TrustStore {
         if self.trusts(c) {
             Some(TrustSource::User)
         } else {
-            self.lists.iter().find(|l| l.certs.iter().any(|t| t.raw == c.raw)).map(|l| TrustSource::List(l.name.clone()))
+            self.lists.iter().find(|l| l.certs.iter().any(|t| same_anchor(t, c))).map(|l| TrustSource::List(l.name.clone()))
         }
     }
 
     /// Whether the user's own list holds `c`. Only that vouches for a time-stamp authority.
     pub(super) fn trusts(&self, c: &Certificate) -> bool {
-        self.certs.iter().any(|t| t.raw == c.raw)
+        self.certs.iter().any(|t| same_anchor(t, c))
     }
+}
+
+/// Whether the trusted `t` vouches for what `c` does: it is `c`, or both are CA certificates of one name
+/// and key, as a root and a copy of it signed by another root are. A trust anchor is a name and a key
+/// (RFC 5280 §6.1.1), whichever certificate carries them (#6221).
+fn same_anchor(t: &Certificate, c: &Certificate) -> bool {
+    t.raw == c.raw || (t.is_ca && c.is_ca && t.subject.raw == c.subject.raw && t.public_key == c.public_key)
 }
 
 /// Acrobat's three verdicts.

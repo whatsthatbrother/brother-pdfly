@@ -322,6 +322,9 @@ pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, m
     }
     let before = annot_dict(doc, r);
     let free_text = before.name(b"Subtype") == Some(b"FreeText");
+    let old = before.get(b"Contents").and_then(Object::as_string).map(PdfString::to_text).unwrap_or_default();
+    let typed = free_text.then(|| pdfcraft_fonts::typed::typed(text, &old)).flatten();
+    let text = typed.as_ref().map_or(text, |typed| typed.text.as_str());
     refuse_undrawable_thai(free_text, text)?;
     let snug = free_text && is_snug(doc, &before);
     // The text keeps the look it is drawn with (`/DA`, or `/DS` where it sets one).
