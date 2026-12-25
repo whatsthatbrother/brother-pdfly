@@ -15,6 +15,11 @@
 
 ### Fixed
 
+- **Edit text in Hindi, Marathi and Nepali:** existing text can be edited. Its letters join into syllables as they should, in the document's
+  own font when the page already shows them and in the bundled Devanagari one otherwise. It was refused.
+- **Edit text in Arabic, Persian, Urdu and Hindi:** coloured and bold words keep their look when the paragraph is edited, a selected part
+  can be given a colour or made bold, and a justified paragraph stays justified.
+- **Edit text:** text made larger on a page that frames it is no longer cut off at the top.
 - **Edit text in Arabic, Persian and Urdu:** existing text can be edited. Its letters join and it runs from the right, with numbers and
   English words in their place, on the page and in the box while you type. Words keep the document's own font when the page already shows the
   shapes they need; others are drawn in the bundled Arabic one. It was refused, or came out in separate letters.

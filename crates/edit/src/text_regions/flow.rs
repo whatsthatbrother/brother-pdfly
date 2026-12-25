@@ -18,11 +18,21 @@ fn row_ink(row: &[usize], lines: &[TextLine]) -> Option<RowInk> {
     words.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let left = words.first()?[0];
     let right = words.iter().map(|w| w[2]).fold(f64::NEG_INFINITY, f64::max);
-    let gaps = words.windows(2).map(|pair| pair[1][0] - pair[0][2]).fold(None, |range: Option<[f64; 2]>, gap| {
+    // Boxes that touch are pieces of one word, as joined letters and the full stop after them.
+    let height = words.first().map_or(0.0, |w| w[3] - w[1]);
+    let gaps = words.windows(2).map(|pair| pair[1][0] - pair[0][2]).filter(|gap| *gap > height * 0.12).fold(None, |range: Option<[f64; 2]>, gap| {
         let [low, high] = range.unwrap_or([gap, gap]);
         Some([low.min(gap), high.max(gap)])
     });
     Some(RowInk { left, right, gaps })
+}
+
+/// The rows of the paragraph as they run: mirrored when they run from the right, so that every row starts at
+/// its `left`.
+fn rows_ink(block: &TextBlock, lines: &[TextLine]) -> Vec<Option<RowInk>> {
+    let mirrored = crate::bidi::rtl_base(&block.editor_text);
+    let along = |r: RowInk| if mirrored { RowInk { left: -r.right, right: -r.left, gaps: r.gaps } } else { r };
+    block.rows.iter().map(|row| row_ink(row, lines).map(along)).collect()
 }
 
 /// Whether the paragraph's rows are justified (#2515): every row a wrap ended reaches the same
@@ -34,10 +44,7 @@ pub(super) fn is_justified(block: &TextBlock, lines: &[TextLine]) -> bool {
     if block.rows.len() < 2 || block.invisible || block.clips || block.rotation.abs() > 0.01 || !size.is_finite() || size <= 0.0 {
         return false;
     }
-    let rows: Vec<RowInk> = block.rows.iter().filter_map(|row| row_ink(row, lines)).collect();
-    if rows.len() != block.rows.len() {
-        return false;
-    }
+    let Some(rows) = rows_ink(block, lines).into_iter().collect::<Option<Vec<RowInk>>>() else { return false };
     let right = rows.iter().map(|r| r.right).fold(f64::NEG_INFINITY, f64::max);
     let near = |a: f64, b: f64| (a - b).abs() <= size * 0.1;
     let (Some((last, wrapped)), Some(second)) = (rows.split_last(), rows.get(1)) else { return false };
@@ -76,9 +83,9 @@ fn measured_space(block: &TextBlock, lines: &[TextLine]) -> Option<f64> {
     (block.rotation.abs() < 0.01 && !block.invisible && (0.15..=0.6).contains(&gap)).then_some(gap)
 }
 
-/// The rows of a justified paragraph that are stretched to its right edge, by index.
+/// The rows of a justified paragraph that are stretched to its far edge, by index.
 fn stretched_rows(block: &TextBlock, lines: &[TextLine]) -> Vec<bool> {
-    let rows: Vec<Option<RowInk>> = block.rows.iter().map(|row| row_ink(row, lines)).collect();
+    let rows = rows_ink(block, lines);
     let right = rows.iter().flatten().map(|r| r.right).fold(f64::NEG_INFINITY, f64::max);
     let last = rows.len().saturating_sub(1);
     rows.iter().enumerate().map(|(i, row)| i < last && row.as_ref().is_some_and(|r| right - r.right <= block.size * 0.1)).collect()

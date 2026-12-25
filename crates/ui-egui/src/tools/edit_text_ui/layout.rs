@@ -214,8 +214,8 @@ pub(super) fn editor_job(
             let mut font = editor_font(&look, (look.size as f32 * scale).clamp(1.0, 300.0));
             let original_face =
                 ed.look.family == ed.look0.family && !ed.family_chosen && ed.look.bold == ed.look0.bold && ed.look.italic == ed.look0.italic;
-            // A subset's program has no tables to join Arabic letters by: the interface's face draws them.
-            let joined = pdfcraft_engine::has_arabic(text.get(range.clone()).unwrap_or_default());
+            // A subset's program has no tables to join Arabic or Hindi letters by: the interface's face draws them.
+            let joined = pdfcraft_engine::joins_letters(text.get(range.clone()).unwrap_or_default());
             let source_face = faces.get(&line.font).filter(|_| original_face && !joined);
             let embedded = source_face.is_some();
             if let Some(face) = source_face {

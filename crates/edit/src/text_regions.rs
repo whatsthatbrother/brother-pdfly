@@ -8,20 +8,22 @@ use super::{
     source_space, source_width, splice, strip_subset_tag, type3_faces, type3_glyph, union, word_lines, write_type3_glyphs,
 };
 
-#[path = "text_regions/arabic.rs"]
-mod arabic;
 #[path = "text_regions/flow.rs"]
 mod flow;
 #[path = "text_regions/grouping.rs"]
 mod grouping;
+#[path = "text_regions/joined.rs"]
+mod joined;
 #[path = "text_regions/ocr_words.rs"]
 mod ocr_words;
 #[path = "text_regions/styled.rs"]
 mod styled;
+#[path = "text_regions/syllables.rs"]
+mod syllables;
 
-pub use arabic::{arabic_from_right, has_arabic};
 pub use flow::draft_wraps;
 pub(super) use flow::with_source_rows;
 pub(super) use grouping::{alignment_frame, group_blocks, group_reading_blocks, is_centred, opens_with_marker};
+pub use joined::{arabic_from_right, has_arabic, joins_letters};
 pub(super) use ocr_words::rewrite_changed_words;
 pub(super) use styled::{existing_gap, rewrite_styled_block, row_sources, source_row_step};

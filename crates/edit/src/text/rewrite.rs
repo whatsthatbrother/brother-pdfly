@@ -11,7 +11,7 @@ use super::lines::{
 };
 use super::{
     Dict, Document, EditError, HashMap, HashSet, Matrix, Metrics, Object, Op, PdfString, TextLine, TextSession, alignment_frame, existing_gap,
-    group_blocks, has_arabic, is_centred, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step, with_source_rows,
+    group_blocks, is_centred, joins_letters, parse, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step, with_source_rows,
 };
 
 /// What replacing a line did.
@@ -48,8 +48,8 @@ fn refuse_clipping_text(lines: &[TextLine], dropped: &std::collections::HashSet<
 pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
     let lines = text_lines(doc, page)?;
     let source = lines.get(line).map(|l| l.text.clone()).unwrap_or_default();
-    // Arabic letters join and run from the right: the line is laid out as a row of its paragraph.
-    if (has_arabic(text) || has_arabic(&source)) && !text.trim().is_empty() && lines.get(line).is_some_and(TextLine::upright) {
+    // Its letters join: the line is laid out as a row of its paragraph.
+    if (joins_letters(text) || joins_letters(&source)) && !text.trim().is_empty() && lines.get(line).is_some_and(|l| l.upright() && !l.visual_order) {
         let blocks = group_blocks(&lines);
         let paragraph = blocks.iter().enumerate().find_map(|(i, b)| Some((i, b, b.spans.iter().find(|(_, own)| *own == line)?.0.clone())));
         if let Some((block, b, at)) = paragraph {
@@ -424,8 +424,8 @@ fn choose_rewrite_path(
     }
     let upright = members.iter().all(|line| line.upright());
     // Its letters join, which only the styled path's rows lay out, whatever is asked of their look.
-    let arabic = !hebrew && upright && has_arabic(text.unwrap_or(&block.text));
     let visual_indic = members.iter().any(|line| line.visual_order);
+    let joined = !hebrew && upright && !visual_indic && joins_letters(text.unwrap_or(&block.text));
     // A whole-paragraph face can use styled layout in the displayed page's axes.
     // Individually styled ranges on turned text still need their own layout.
     if !upright && (!style.ranges.is_empty() || (visual_indic && style.resource.is_some())) {
@@ -451,7 +451,7 @@ fn choose_rewrite_path(
     let explicit_styled_text = !style.ranges.is_empty() || style.resource.is_some();
     Ok(RewriteDispatch {
         upright,
-        use_styled_path: arabic
+        use_styled_path: joined
             || (upright || style.resource.is_some())
                 && !hebrew
                 && !visual_indic
@@ -1278,9 +1278,9 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
     }
     // A justified or indented paragraph's text without its line breaks (as the tools give it) goes
     // back into the rows it had, so only the rows the edit reaches move (#2515).
-    let arabic = has_arabic(&b.text);
-    let shaped = b.justified || arabic || first_row_indented(b, lines);
-    let rows = if shaped && style.width.is_none() && (arabic || style.family.is_none() && style.bold.is_none()) {
+    let joins = joins_letters(&b.text);
+    let shaped = b.justified || joins || first_row_indented(b, lines);
+    let rows = if shaped && style.width.is_none() && (joins || style.family.is_none() && style.bold.is_none()) {
         with_source_rows(b, text.unwrap_or(&b.text))
     } else {
         None

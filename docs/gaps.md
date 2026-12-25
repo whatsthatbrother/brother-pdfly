@@ -214,15 +214,25 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Round 3, day 19 (2026-12-25), each with a test:** existing Hindi, and the like in Devanagari, is edited (part of #7099, whose own
+  file was not at hand). The page's words show which glyphs each syllable takes and where they stand
+  (`crates/edit/src/text_regions/syllables.rs`), so a word whose syllables are all there keeps the document's font; other words are
+  drawn from the bundled Devanagari face. The rows are laid out by what lays out Arabic (`joined.rs`, was `arabic.rs`). Both now keep the
+  colours and bold words the paragraph has, let a part of it change colour or weight, and stay justified, Arabic from the right. The
+  next edit learns the letters from what this one drew (`name_letters`, `looks_apart`). A sign set back over its letter no longer reads
+  as a space after it (LibreOffice: "कै से"). A clip counts the size chosen for the whole paragraph, which it missed when the text had
+  mixed styles: the top of enlarged text was cut off.
+- **Limits of day 19:** Of the Indian scripts only Devanagari; text in the others is still refused where its font can't show the new
+  letters. Part of an Arabic or Hindi text takes a colour or bold, not a size, font, underline or raised baseline. Where the page has
+  no bold face the glyphs are thickened by a stroke, and such a word is not listed as bold afterwards. One size and spacing for a row. A
+  lone Arabic title near the page's middle grows from its centre. Tried on files made by Chrome and LibreOffice, not by Word or InDesign.
 - **Round 3, day 18 (2026-12-24), each with a test:** existing Arabic-script text is edited (#5727, #7243, #6419, #4555, part of #7221:
-  `crates/edit/src/text_regions/arabic.rs`). A row is laid out whole by the bidirectional algorithm. A subset has no joining tables,
+  `crates/edit/src/text_regions/joined.rs`). A row is laid out whole by the bidirectional algorithm. A subset has no joining tables,
   so which glyph is which form of a letter is learnt from the words the page shows, and a word whose forms are all there keeps
   the document's font; other words are drawn from the bundled Arabic face. Runs of a right-to-left row join into one row
   (`right_to_left_gap`), and one glyph of several letters reads in typing order. In a paragraph, a letter the font lacks sets its
   word in the substitute (#2378), as an edited line's already did, and the app names the letters (`EditNotice::AnotherFont`).
-- **Limits of day 18:** An edited Arabic row takes one colour, size and style, those of its first Arabic text; formatting part of it is
-  refused, and Superscript with it. The bundled Arabic face has no bold, italic or serif. Words with vowel marks always take it. An
-  edited Arabic row is not justified again. Hebrew keeps its own, older path. Persian fonts that name no open licence still can't be
+- **Limits of day 18:** The bundled Arabic face has no italic or serif. Words with vowel marks always take it. Hebrew keeps its own, older path. Persian fonts that name no open licence still can't be
   loaded (#7221, on purpose). Tried on files made by Chrome and LibreOffice, not by Word or InDesign.
 - **Round 3, day 17 (2026-12-24), each with a test:** a paragraph that grows moves the ones below it down (`crates/edit/src/make_room.rs`),
   or says that it runs over them (`EditNotice::TextRunsOver`); the editor shows words running on into the next row while they are typed
@@ -244,7 +254,7 @@ update the numbers.
 - **Limits of day 16:** While you type, the box shows a justified text from the left; the page gets it right when the edit is applied. A justified paragraph of which only one row is full is known by gaps clearly wider than its
   last row's; otherwise it becomes left-aligned. A row that ends in a hyphen keeps its break, as the hyphen may be the word's own, so
   words before it can still stand on a short row. Rows that wrap by chance in a list or an address are told from wraps only by width
-  (20 letters' sizes or more). Paragraphs with Arabic, Thai or joined marks can't be justified.
+  (20 letters' sizes or more). Paragraphs with Thai or joined marks can't be justified.
 - **Round 2, day 15 (2026-12-24):** the rest of #3432. Scripts fill choice lists (`addItem`, `clearItems`, `deleteItem`, `setItems`),
   word captions and run other events (`execEvent`), all kept with the form when it is saved (`Overrides` in `crates/xfa/src/script.rs`);
   script objects up to 2 MB. A script no longer starts from a copy of the whole form (`Nodes` in `crates/js/src/xfa/host.rs`), only from
@@ -280,7 +290,7 @@ update the numbers.
   something taller than the page is drawn without it, and the app says so. Hard links (#2658) are broken by every save on
   purpose: the new file replaces the old in one step, so a power cut can't leave half of it.
 - **Limits of day 13:** text already in a file that is Arabic can't be edited with letters its font lacks (#5727 and five
-  more like it; round 3); an Arabic paragraph with bold words in it goes to Word in more than one paragraph; PowerPoint
+  more like it; round 3); a paragraph of several rows with bold words in it, in any script, can go to Word in more than one paragraph or with its words out of order (one row is right; found again on day 19, days 24 to 27); PowerPoint
   gets right-aligned lines, not a direction; #6377 ("i" after "t") did not happen here; #5298 (redaction measured by glyph
   outlines) is open.
 - **Round 2, day 12 (2026-12-24), high-priority reports, each with a test:** an edit redrawing a whole line in its first

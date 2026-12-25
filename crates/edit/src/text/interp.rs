@@ -852,6 +852,11 @@ impl MarkedContent {
                     first.end_x = first.rect[2];
                     first.end_y = first.baseline;
                     first.advance = (first.end_x - first.start_x) / first.tm.then(&first.state.ctm).0[0].abs().max(1e-6);
+                    // A sign set back over its letter leaves the pen inside it: the next letter follows the
+                    // letter's own end, with no gap to read a space from.
+                    if first.frame[1] == first.rect[1] {
+                        first.end_x = first.ink.iter().map(|word| word[2]).fold(first.end_x, f64::max);
+                    }
                     shown.push(first);
                 }
             }

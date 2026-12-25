@@ -30,7 +30,7 @@ use regions::{
     alignment_frame, existing_gap, group_blocks, is_centred, rewrite_changed_words, rewrite_styled_block, row_sources, source_row_step,
     with_source_rows,
 };
-pub use regions::{arabic_from_right, draft_wraps, has_arabic};
+pub use regions::{arabic_from_right, draft_wraps, has_arabic, joins_letters};
 pub use session::TextSession;
 
 #[path = "text_containers.rs"]
