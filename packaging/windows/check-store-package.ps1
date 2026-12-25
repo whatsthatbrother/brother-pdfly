@@ -60,15 +60,6 @@ Write-Output (Said $alias 'run', '--script', (Join-Path $dir 'steps.json'), '--r
 $pdf = Join-Path $dir 'store check.pdf'
 Check 'a file it saves in Documents is there for every program' ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 0)
 
-# PROBE
-New-Item -ItemType Directory -Force C:\probe | Out-Null; Copy-Item (Join-Path $PSScriptRoot 'probe.ps1') C:\probe
-$pw = (Get-Command pwsh).Source
-foreach ($role in 'listen', 'connect') {
-  Invoke-CommandInDesktopPackage -PackageFamilyName $got.PackageFamilyName -AppId 'Pdfly' -Command $pw -Args "-NoProfile -File C:\probe\probe.ps1 $role $($got.PackageFamilyName)" -PreventBreakaway
-  Start-Sleep 15
-}
-Get-Content C:\probe\*.txt | ForEach-Object { Write-Output "PROBE $_" }
-# END
 # ---- the window
 Start-Process "shell:AppsFolder\$($got.PackageFamilyName)!Pdfly"
 $app = Wait-For 90 { App }
@@ -108,12 +99,20 @@ Note "the file: $how; the first window was process $first; $(@(Get-Process broth
 Get-CimInstance Win32_Process -Filter "Name = 'brother-pdfly.exe'" | ForEach-Object { Note "  $($_.ProcessId) $($_.CommandLine)" }
 Check "a PDF opens in the window that is open ($title)" ([bool]$title -and $windows.Count -eq 1)
 
+[void][Opens]::File("$ids", $pdf, 'combine'); Start-Sleep 12; Shot 'store-3-combine'
+Check 'Combine files, from the menu of a PDF, goes to that window too' (@(Get-Process brother-pdfly -ErrorAction SilentlyContinue).Count -eq 1)
+$ErrorActionPreference = 'Continue'
+$printed = powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-printing.ps1') -Cli $alias 2>&1 | Out-String
+Check 'it prints' ($LASTEXITCODE -eq 0)
+if ($LASTEXITCODE -ne 0) { Write-Output $printed }
+$ErrorActionPreference = 'Stop'
+
 # ---- closing: settings stay in the package, and go with it
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
   Where-Object Message -like '*pdfly*' | Select-Object -First 4 | ForEach-Object { Note "event: $(($_.Message -split "`n" | Select-Object -First 8) -join ' ')" }
 Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($got.PackageFamilyName)") -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Output "KEPT $($_.FullName) $($_.Length)" }
 Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($got.PackageFamilyName)") -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 25 | ForEach-Object { Write-Output "LOG $_" } }
-foreach ($shot in 'store-1-home', 'store-2-document') {
+foreach ($shot in 'store-1-home', 'store-2-document', 'store-3-combine') {
   if (-not (Test-Path (Join-Path $Out "$shot.png"))) { continue }
   $full = [System.Drawing.Image]::FromFile((Join-Path $Out "$shot.png")); $small = [System.Drawing.Bitmap]::new($full, 1000, [int](1000 * $full.Height / $full.Width))
   $bytes = [System.IO.MemoryStream]::new(); $small.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg); $full.Dispose()

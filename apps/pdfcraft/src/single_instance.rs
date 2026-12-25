@@ -190,7 +190,7 @@ fn socket_path(profile_root: Option<&std::path::Path>) -> Option<std::path::Path
     if let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA"))
         && let Some(folder) = pdfcraft_ui_egui::store::own_folder(&exe, std::path::Path::new(&local))
     {
-        return Some(folder.join(name));
+        return Some(folder.join(name.trim_start_matches("instance-")));
     }
     let name = if pdfcraft_ui_egui::settings::portable_dir().is_some() { format!("portable-{name}") } else { name };
     std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| std::path::PathBuf::from(d).join("Brother Pdfly").join(name))
