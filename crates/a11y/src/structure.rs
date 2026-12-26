@@ -655,6 +655,8 @@ impl Found {
 /// The structure rules during a walk.
 struct Checks {
     found: BTreeMap<Rule, Found>,
+    /// The rules that met something they are about.
+    met: BTreeSet<Rule>,
     /// The level of the last heading read (0 before the first).
     heading: u8,
     /// The open tables, outermost first.
@@ -674,9 +676,28 @@ impl Checks {
     }
 }
 
+/// The rules an element of this kind gives something to check.
+fn subject_of(kind: Kind) -> &'static [Rule] {
+    match kind {
+        Kind::Figure => &[Rule::FiguresAltText],
+        Kind::Formula => &[Rule::OtherElementsAltText],
+        Kind::Table => &[Rule::TableSummary, Rule::TableHeaders, Rule::TableRegularity],
+        Kind::Tr => &[Rule::TableRows],
+        Kind::Th | Kind::Td => &[Rule::TableCells],
+        Kind::Li => &[Rule::ListItems],
+        Kind::Lbl | Kind::LBody => &[Rule::LblLBody],
+        Kind::Heading(_) => &[Rule::HeadingNesting],
+        _ => &[],
+    }
+}
+
 impl Visitor for Checks {
     fn enter(&mut self, ancestors: &[Frame], e: &Frame) {
         let parent = ancestors.last().map(|p| p.kind);
+        self.met.extend(subject_of(e.kind));
+        if e.alt {
+            self.met.extend([Rule::NestedAltText, Rule::AltTextAssociated, Rule::AltTextHidesAnnotation]);
+        }
         if e.alt && e.alt_above {
             self.add(Rule::NestedAltText, e.index, || finding(e, "its alternate text is inside another element's and will never be read"));
         }
@@ -776,16 +797,21 @@ impl Visitor for Checks {
     }
 }
 
+/// Each rule's findings, and how many there are in all.
+type Results = BTreeMap<Rule, (Vec<Finding>, usize)>;
+
 /// Evaluates the structure rules in `selected` in one walk of the tree. Each rule's result is its
-/// first `MAX_FINDINGS` findings in document order, and the total number of findings.
-pub(crate) fn run(doc: &Document, pages: &[Page], selected: &BTreeSet<Rule>) -> BTreeMap<Rule, (Vec<Finding>, usize)> {
+/// first `MAX_FINDINGS` findings in document order, and the total number of findings. With them, the
+/// rules that met nothing they are about.
+pub(crate) fn run(doc: &Document, pages: &[Page], selected: &BTreeSet<Rule>) -> (Results, BTreeSet<Rule>) {
     let found: BTreeMap<Rule, Found> = RULES.into_iter().filter(|r| selected.contains(r)).map(|r| (r, Found::default())).collect();
     if found.is_empty() {
-        return BTreeMap::new();
+        return Default::default();
     }
-    let mut checks = Checks { found, heading: 0, tables: Vec::new() };
+    let mut checks = Checks { found, met: BTreeSet::new(), heading: 0, tables: Vec::new() };
     walk(doc, pages, &mut checks);
-    checks.found.into_iter().map(|(rule, found)| (rule, found.into_result())).collect()
+    let unmet = checks.found.keys().copied().filter(|rule| !checks.met.contains(rule)).collect();
+    (checks.found.into_iter().map(|(rule, found)| (rule, found.into_result())).collect(), unmet)
 }
 
 #[cfg(test)]

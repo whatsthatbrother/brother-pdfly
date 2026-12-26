@@ -1796,7 +1796,7 @@ milestone = "M3"
 status = "shipped"
 commands = ["help.about"]
 tools = []
-evidence = ["crates/ui-egui/tests/it/links.rs::about_dialog_has_contributors_and_models_tabs"]
+evidence = ["crates/ui-egui/tests/it/links.rs::about_dialog_says_who_made_the_app_and_links_to_its_pages"]
 notes = "The running version shown in the dialog has no test since the craft framework port (#8160)."
 
 [[feature]]

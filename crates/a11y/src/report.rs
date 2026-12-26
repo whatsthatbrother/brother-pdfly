@@ -68,7 +68,7 @@ pub fn report_html(report: &Report, file_name: &str, date: &str, lang: &str, wor
                 "<tr><td>{}</td><td class=\"{:?}\">{}</td><td>{}",
                 esc(&words(r.rule.name())),
                 r.status,
-                esc(&words(r.status.label())),
+                esc(&words(r.label())),
                 esc(&words(r.rule.description()))
             ));
             if !r.findings.is_empty() {

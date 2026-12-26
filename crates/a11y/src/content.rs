@@ -260,17 +260,26 @@ fn annotation_rect(doc: &Document, annot: &Dict) -> Option<[f64; 4]> {
     Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
 }
 
+/// A page's annotations, pop-ups left out.
+fn annots(doc: &Document, page: &Page) -> Vec<(ObjRef, std::sync::Arc<Object>)> {
+    let a = page.dict.get(b"Annots").map(|a| doc.resolve(a)).and_then(|a| a.as_array().cloned()).unwrap_or_default();
+    a.iter()
+        .filter_map(|x| x.as_ref().map(|r| (r, doc.get(r))))
+        .filter(|(_, o)| o.as_dict().is_some_and(|d| d.name(b"Subtype") != Some(b"Popup")))
+        .collect()
+}
+
+/// Whether a page in `list` shows a form field.
+pub(crate) fn has_form_fields(doc: &Document, pages: &[Page], list: &[usize]) -> bool {
+    let shown = |page: &Page| annots(doc, page).iter().any(|(_, obj)| obj.as_dict().and_then(|a| a.name(b"Subtype")) == Some(b"Widget"));
+    list.iter().filter_map(|p| pages.get(*p)).any(shown)
+}
+
 pub(crate) fn page_rule(doc: &Document, rule: Rule, pages: &[Page], list: &[usize], scan: &Scan, tagged: bool) -> Vec<Finding> {
     let mut out = Vec::new();
     // The annotation objects are shared, never deep-copied: a reference repeated across a page's
     // Annots array (or its pages) must not copy the dictionary each time.
-    let annots = |p: &Page| -> Vec<(ObjRef, std::sync::Arc<Object>)> {
-        let a = p.dict.get(b"Annots").map(|a| doc.resolve(a)).and_then(|a| a.as_array().cloned()).unwrap_or_default();
-        a.iter()
-            .filter_map(|x| x.as_ref().map(|r| (r, doc.get(r))))
-            .filter(|(_, o)| o.as_dict().is_some_and(|d| d.name(b"Subtype") != Some(b"Popup")))
-            .collect()
-    };
+    let annots = |p: &Page| annots(doc, p);
     match rule {
         Rule::TaggedContent => {
             if !tagged && !scan.untagged.is_empty() {

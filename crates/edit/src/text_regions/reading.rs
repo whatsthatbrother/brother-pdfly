@@ -3,6 +3,7 @@
 //! where they stand they came out of order, or as paragraphs of their own.
 
 use super::grouping::{group_layout, ink_distance, invisible, row_rect, same_style};
+use super::hyphens::Hyphens;
 use super::{TextBlock, TextLine, paragraph_separator, union};
 
 /// A page's reading blocks, and for each the paragraph it is a run of, if it is one of several. The runs of a
@@ -14,6 +15,7 @@ pub(crate) struct Reading {
 
 /// Puts the runs of the paragraphs that go on over a row's end in a changed style together.
 pub(crate) fn in_paragraphs(blocks: Vec<TextBlock>, lines: &[TextLine]) -> Reading {
+    let hyphens = Hyphens::of(lines);
     let paragraphs: Vec<Vec<Vec<usize>>> = group_layout(lines, true)
         .iter()
         .flat_map(|paragraph| paragraph.rows.chunk_by(|a, b| goes_on(a, b, paragraph.rect, lines)))
@@ -41,9 +43,9 @@ pub(crate) fn in_paragraphs(blocks: Vec<TextBlock>, lines: &[TextLine]) -> Readi
         for rows in block.rows.chunk_by(|a, b| owner_of(a) == owner_of(b)) {
             let paragraph = rows.first().and_then(owner_of);
             let runs = match paragraph {
-                None => runs(rows, lines, &block),
+                None => runs(rows, lines, &block, &hyphens),
                 Some(i) if !std::mem::replace(written.get_mut(i).unwrap_or(&mut true), true) => {
-                    runs(paragraphs.get(i).map(Vec::as_slice).unwrap_or_default(), lines, &block)
+                    runs(paragraphs.get(i).map(Vec::as_slice).unwrap_or_default(), lines, &block, &hyphens)
                 }
                 Some(_) => continue,
             };
@@ -96,7 +98,7 @@ fn goes_on(a: &[usize], b: &[usize], paragraph: [f64; 4], lines: &[TextLine]) ->
 }
 
 /// The paragraph's text as one block for each stretch in one style. `like`: a block of it.
-fn runs(rows: &[Vec<usize>], lines: &[TextLine], like: &TextBlock) -> Vec<TextBlock> {
+fn runs(rows: &[Vec<usize>], lines: &[TextLine], like: &TextBlock, hyphens: &Hyphens<'_>) -> Vec<TextBlock> {
     let mut out: Vec<TextBlock> = Vec::new();
     let mut before: Option<&TextLine> = None;
     for row in rows {
@@ -106,8 +108,10 @@ fn runs(rows: &[Vec<usize>], lines: &[TextLine], like: &TextBlock) -> Vec<TextBl
                 let open = run.editor_text.chars().next_back();
                 let spaced = open.is_some_and(char::is_whitespace) || line.text.starts_with(char::is_whitespace);
                 if at == 0 && open == Some('-') {
-                    // As a paragraph in one style is read: the hyphen is the wrap's.
-                    run.editor_text.pop();
+                    // As a paragraph in one style is read.
+                    if !hyphens.own(&run.editor_text, &line.text) {
+                        run.editor_text.pop();
+                    }
                 } else if !spaced && (at > 0 && gap(prev, line) > line.size * 0.12 || at == 0 && !unspaced(open, line.text.chars().next())) {
                     run.editor_text.push(' ');
                 }

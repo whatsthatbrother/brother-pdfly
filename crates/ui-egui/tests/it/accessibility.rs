@@ -206,7 +206,7 @@ fn checker_scrolls_to_the_last_rule_and_back() {
     h.run_steps(4);
 
     let first = "Accessibility permission flag - Passed";
-    let last = "Appropriate nesting - Passed";
+    let last = "Appropriate nesting - Nothing to check";
     let start = h.get_by_label(first).rect();
     let visible = |h: &Harness<'_, PdfCraftApp>, name: &str| {
         h.query_by_label(name).is_some_and(|row| row.rect().height() >= start.height() && row.rect().top() >= 0.0 && row.rect().bottom() <= size.y)

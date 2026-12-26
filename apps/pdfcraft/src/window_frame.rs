@@ -43,6 +43,25 @@ pub(super) fn guard(window: &std::sync::Arc<winit::window::Window>) -> Option<Bo
     Some(Box::new(guard))
 }
 
+/// Where the pointer is in `window`, in physical pixels from the top left of its content; `None` when the window is gone
+/// or Windows won't say. `None` in place of the function when the window's handle is not a Win32 one.
+pub(super) fn pointer(window: &std::sync::Arc<winit::window::Window>) -> Option<Box<dyn Fn() -> Option<[i32; 2]>>> {
+    let RawWindowHandle::Win32(raw) = window.window_handle().ok()?.as_raw() else { return None };
+    let target = raw.hwnd.get();
+    let root: Weak<winit::window::Window> = std::sync::Arc::downgrade(window);
+    Some(Box::new(move || {
+        root.upgrade()?;
+        let mut found = None;
+        let _ = winsafe::EnumThreadWindows(winsafe::GetCurrentThreadId(), |hwnd| {
+            if hwnd.ptr() as isize == target {
+                found = winsafe::GetCursorPos().and_then(|screen| hwnd.ScreenToClient(screen)).ok().map(|at| [at.x, at.y]);
+            }
+            true
+        });
+        found
+    }))
+}
+
 /// Removes `WS_CAPTION`/`WS_BORDER` and has Windows recalculate the frame. A no-op once they are
 /// gone, so it is cheap to call every frame.
 fn strip(hwnd: &HWND) {

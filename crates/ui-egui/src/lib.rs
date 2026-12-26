@@ -104,7 +104,6 @@ mod app;
 pub(crate) mod brand;
 pub(crate) mod colour_picker;
 pub mod confined_files;
-pub(crate) mod credits_data;
 pub mod fonts;
 mod frame_guard;
 mod hooks;
@@ -524,6 +523,8 @@ pub struct PdfCraftApp {
     /// integrated title bar). Called once per frame, before the frame's input is read.
     #[cfg(target_os = "windows")]
     pub window_frame: Option<Box<dyn FnMut()>>,
+    /// Where the system's pointer is in the window, in physical pixels from the top left of its content (Windows).
+    pub window_pointer: Option<Box<dyn Fn() -> Option<[i32; 2]>>>,
     /// Brings the window forward for files from another launch, or flashes its taskbar button,
     /// and says whether it found the window. If unavailable, request attention instead of
     /// `ViewportCommand::Focus`, which presses Left Alt system-wide (#10340). Called on the UI thread.

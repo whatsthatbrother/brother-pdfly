@@ -599,7 +599,19 @@ pub struct RuleResult {
     pub rule: Rule,
     pub status: Status,
     pub findings: Vec<Finding>,
+    /// The rule passed because the document has nothing it is about: no table, no list, no form field.
+    pub nothing: bool,
 }
+
+impl RuleResult {
+    /// What the result is called: a rule that had nothing to look at says so, rather than that it passed.
+    pub fn label(&self) -> &'static str {
+        if self.nothing && self.status == Status::Passed { NOTHING_TO_CHECK } else { self.status.label() }
+    }
+}
+
+/// See [`RuleResult::label`].
+pub const NOTHING_TO_CHECK: &str = "Nothing to check";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -650,16 +662,16 @@ pub fn check(doc: &Document, options: &Options) -> Report {
     };
     let tagged = structure::has_struct_tree(doc);
     let scan = content::Scan::run(doc, &pages, &page_list);
-    let mut tree_rules = structure::run(doc, &pages, &options.rules);
+    let (mut tree_rules, unmet) = structure::run(doc, &pages, &options.rules);
     let mut figure_bounds: Option<HashMap<pdfcraft_cos::ObjRef, (usize, [f64; 4])>> = None;
     let mut results = Vec::with_capacity(32);
     for rule in Rule::ALL {
         if !options.rules.contains(&rule) {
-            results.push(RuleResult { rule, status: Status::Skipped, findings: Vec::new() });
+            results.push(RuleResult { rule, status: Status::Skipped, findings: Vec::new(), nothing: false });
             continue;
         }
         if rule.manual() {
-            results.push(RuleResult { rule, status: Status::Manual, findings: Vec::new() });
+            results.push(RuleResult { rule, status: Status::Manual, findings: Vec::new(), nothing: false });
             continue;
         }
         // `total` counts every finding; `findings` holds the first MAX_FINDINGS of them.
@@ -703,7 +715,7 @@ pub fn check(doc: &Document, options: &Options) -> Report {
                 _ => false,
             };
         if unsure {
-            results.push(RuleResult { rule, status: Status::Manual, findings: Vec::new() });
+            results.push(RuleResult { rule, status: Status::Manual, findings: Vec::new(), nothing: false });
             continue;
         }
         if total > MAX_FINDINGS {
@@ -712,7 +724,12 @@ pub fn check(doc: &Document, options: &Options) -> Report {
             findings.push(Finding::worded(None, AND_MORE, vec![("{n}", more.to_string())]));
         }
         let status = if findings.is_empty() { Status::Passed } else { Status::Failed };
-        results.push(RuleResult { rule, status, findings });
+        let nothing = findings.is_empty()
+            && match rule {
+                Rule::TaggedFormFields | Rule::FieldDescriptions => !content::has_form_fields(doc, &pages, &page_list),
+                _ => unmet.contains(&rule),
+            };
+        results.push(RuleResult { rule, status, findings, nothing });
     }
     Report { results }
 }

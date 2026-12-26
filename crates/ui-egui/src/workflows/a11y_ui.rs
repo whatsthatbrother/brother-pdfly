@@ -224,7 +224,7 @@ fn status_icon(s: Status) -> (IconId, Tone) {
 /// What a row of the results list stands for.
 enum LineKind {
     Category { label: String, issues: usize },
-    Rule { rule: Rule, status: Status },
+    Rule { rule: Rule, status: Status, label: &'static str },
     Finding { rule: Rule, index: usize },
 }
 
@@ -294,7 +294,7 @@ fn result_lines(report: &Report, collapsed: &BTreeSet<Category>, expanded: &BTre
                 key: RULE_KEY_BASE + at,
                 depth: 1,
                 group: (!r.findings.is_empty()).then_some(shown),
-                kind: LineKind::Rule { rule: r.rule, status: r.status },
+                kind: LineKind::Rule { rule: r.rule, status: r.status, label: r.label() },
             });
             if shown {
                 for index in 0..r.findings.len() {
@@ -405,8 +405,8 @@ fn panel_contents(ui: &mut Ui, state: &mut A11yState, doc: DocId) -> Option<Pane
             let Some(line) = lines.0.iter().find(|l| l.key == *key) else { return ListRow::new("") };
             let row = ListRow::new(match &line.kind {
                 LineKind::Category { label, .. } => label.clone(),
-                LineKind::Rule { rule, status } => {
-                    crate::i18n::fmt(tl!("{rule} - {status}"), &[("rule", tl!(rule.name())), ("status", tl!(status.label()))])
+                LineKind::Rule { rule, label, .. } => {
+                    crate::i18n::fmt(tl!("{rule} - {status}"), &[("rule", tl!(rule.name())), ("status", tl!(*label))])
                 }
                 // The checker hands over the sentence and the document's own words apart, so the sentence is said in
                 // the panel's language with those words still in it.
@@ -422,10 +422,11 @@ fn panel_contents(ui: &mut Ui, state: &mut A11yState, doc: DocId) -> Option<Pane
             match &line.kind {
                 LineKind::Category { issues, .. } if *issues > 0 => row.icon(IconSpec::svg(IconId::new("circle-x"))).tone(Tone::Bad),
                 LineKind::Category { .. } | LineKind::Finding { .. } => row,
-                LineKind::Rule { rule, status } => {
-                    let (icon, tone) = status_icon(*status);
+                LineKind::Rule { rule, status, label } => {
+                    let nothing = *label == pdfcraft_engine::a11y::NOTHING_TO_CHECK;
+                    let (icon, tone) = status_icon(if nothing { Status::Skipped } else { *status });
                     let row = row.icon(IconSpec::svg(icon)).tone(tone);
-                    let row = if *status == Status::Skipped { row.ink(RowInk::Muted) } else { row };
+                    let row = if nothing || *status == Status::Skipped { row.ink(RowInk::Muted) } else { row };
                     if explained == Some(*rule) { row.below(Text::new(tl!(rule.explanation())).shade(Shade::Muted), |_| {}) } else { row }
                 }
             }

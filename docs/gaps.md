@@ -214,6 +214,16 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 31 (2026-12-26), small leftovers and the window's buttons, each with a test but where said:** JPEG 2000 pictures in exports
+  (`jpeg_2000` in `crates/create/src/extract.rs`, the limit of day 26); #5934 (`crates/edit/src/text_regions/hyphens.rs`: a hyphen at a row's
+  end stays in numbers, names and the compounds that the page's other words show); #7729 (`RuleResult::nothing`); the About window without the lists of
+  contributors and models; the window's buttons on Windows, seen in pictures from Windows Server 2025: the classic title bar flashed on
+  maximize (`vendor/winit-fork`, no test of its own) and Maximize never lit up (`keep_on_maximize` in `crates/ui-egui/src/app/frame.rs`).
+- **Limits of day 31:** where a paragraph changes its style right at a row's end, an export still keeps the hyphen (`join_wrapped` in
+  `crates/export/src/flow.rs`), and a compound whose halves stand nowhere else on the page loses it. Not done of the small ones: #5763 (vertical
+  text on an upright page is edited as a horizontal line), #6916, #7841 (works in its test; the Windows keys were not tried), a group whose
+  subordinates are all on other pages, border widths, Fill & Sign marks and picture signatures in the page's own unit, a link's script with
+  actions chained after it, headings tagged only `H`.
 - **Day 30 (2026-12-26), Microsoft Store package (`docs/microsoft-store.md`):** made from a finished build and tried on Windows Server
   2025 by a workflow: install, start, open, combine, print, remove, and Microsoft's certification kit, which passes. Found there: a
   packaged program's `%LOCALAPPDATA%` is a private view in which a socket can be made but not reached, so a second PDF opened a second
@@ -246,14 +256,12 @@ update the numbers.
 - **Limits of day 27:** a group is found from a subordinate on the page of the comment picked, so a primary whose subordinates are all on
   other pages moves alone; its members' tooltips are not shown, and a member that can't be redrawn keeps its look. Hebrew points that
   start exactly at a letter's edge say nothing about their letter and are left where they are drawn. The width of borders is still in the
-  page's own unit. Read and left: #7729 (the accessibility check passes rules it found nothing to test for), #5934 (hyphens at line ends
-  in Word), #5763, #6916, #7841.
+  page's own unit. Read and left: #7729 and #5934 (done on day 31), #5763, #6916, #7841.
 - **Day 26 (2026-12-25), more medium-priority reports, each with a test:** about 20 more read. Fixed: #2664, #6159, #7683, #7250, #3732,
   #4228, #7406, #6847, #6221, #6121, #6839, and #7277 for Fill & Sign. Right already: #3169 (has tests), #7249 (read, not run), #4950.
   None of the reporters' own files were tried.
 - **Limits of day 26:** Fill & Sign marks and picture signatures are still sized in the
-  page's own unit (#7277). A JPEG 2000 picture with a mask, a `/Decode` or a colour space other than gray and RGB can't be copied or
-  exported, and Word, PowerPoint and HTML exports still leave JPEG 2000 pictures out. A saved US date format from an earlier version counts
+  page's own unit (#7277). JPEG 2000 pictures in exports: done on day 31. A saved US date format from an earlier version counts
   as not picked, since those versions saved it unasked. Shift is known to a script only for clicks in the window. Read and left:
   #5516, #8029 and #5641 (done on day 27).
 - **Day 25 (2026-12-25), more medium-priority reports, each with a test:** about 35 more read. Fixed: #3885, #5484, the `/Next` chains of

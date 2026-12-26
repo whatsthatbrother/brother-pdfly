@@ -2548,7 +2548,6 @@ dependencies = [
 [[package]]
 name = "craft-ui-shell"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=3d597d241e1480be136940bfa5b5ec39f19d73ee#3d597d241e1480be136940bfa5b5ec39f19d73ee"
 dependencies = [
  "craft-behavior",
  "craft-host",
@@ -6553,6 +6552,7 @@ dependencies = [
  "craft-tiff",
  "encoding_rs",
  "hayro-ccitt",
+ "hayro-jpeg2000",
  "hayro-syntax",
  "image",
  "pdfcraft-brand",
@@ -10692,7 +10692,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/storytold/winit.git?rev=3fd7ae64762f82a73b78bd24f453f82c4291067d#3fd7ae64762f82a73b78bd24f453f82c4291067d"
 dependencies = [
  "ahash",
  "android-activity",

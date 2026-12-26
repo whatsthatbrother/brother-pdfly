@@ -223,7 +223,7 @@ egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev
 eframe = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
 egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
 egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
-winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }
+winit = { path = "vendor/winit-fork" }
 lopdf = { path = "vendor/lopdf" }
 vello_common = { path = "vendor/vello_common" }
 vello_cpu = { path = "vendor/vello_cpu" }
@@ -232,6 +232,8 @@ vello_cpu = { path = "vendor/vello_cpu" }
 [patch."https://github.com/storytold/craft-libs"]
 craft-update = { path = "vendor/craft-update" }
 craft-pdf = { path = "vendor/craft-pdf" }
+# The window buttons as Brother Pdfly draws them: vendor/README.md.
+craft-ui-shell = { path = "vendor/craft-ui-shell" }
 
 # Faster where Windows draws in software: vendor/README.md.
 [patch."https://github.com/storytold/egui.git"]

@@ -582,7 +582,7 @@ impl PdfCraftApp {
             "create.clipboard" => self.create_from_clipboard(),
             "optimize.reduce" => self.reduce_file_size(ctx),
             "help.shortcuts" => self.open_shortcuts(ctx),
-            "help.about" => self.open_about(craft::ui::patterns::form_dialogs::AboutTab::default()),
+            "help.about" => self.open_about(),
             "help.check_updates" => self.check_for_updates(),
             _ => return None,
         }

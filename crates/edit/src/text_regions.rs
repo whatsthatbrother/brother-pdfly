@@ -12,6 +12,8 @@ use super::{
 mod flow;
 #[path = "text_regions/grouping.rs"]
 mod grouping;
+#[path = "text_regions/hyphens.rs"]
+mod hyphens;
 #[path = "text_regions/joined.rs"]
 mod joined;
 #[path = "text_regions/ocr_words.rs"]

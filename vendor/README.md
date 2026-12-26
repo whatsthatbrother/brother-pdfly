@@ -72,6 +72,21 @@ texel by texel in the shader, because that renderer samples them very slowly on 
 read none. A fill of a 920 by 640 window went from 68 ms to 2 ms there. A graphics card runs egui's own shader.
 `apps/workly-setup/examples/draw_cost.rs` measures it.
 
+## winit-fork
+
+The window library as the app uses it, from storytold/winit `3fd7ae64762f82a73b78bd24f453f82c4291067d` (0.30.13), under its
+Apache-2.0 licence, without its examples and tests. One change of ours, marked `Brother Pdfly patch`
+(`src/platform_impl/windows/window_state.rs`): a window without the system's title bar never has `WS_CAPTION` in its style. winit
+put it back each time the window was maximized or restored, and Windows drew its old title bar and buttons over the app's own
+for a moment. The app still takes the style off after each frame (`apps/pdfcraft/src/window_frame.rs`), as a second guard.
+
+## craft-ui-shell
+
+The window's own minimize, maximize and close buttons live in this crate, from storytold/craft-libs
+`3d597d241e1480be136940bfa5b5ec39f19d73ee` (`crates/ui-shell`), under its MIT and Apache-2.0 licences. Changes of ours, marked
+`Brother Pdfly patch` (`src/shell/caption_button.rs`), for Windows: a clearer tint under the pointer and while pressed, a thin
+line before the buttons, and glyphs drawn on whole pixels, so they are sharp at 125% and 150%.
+
 ## edit-session
 
 Document Properties uses the dependency-free draft state machine from
@@ -90,8 +105,8 @@ Review upstream changes before replacing the snapshot and run the lifecycle and 
 
 ## Window-stack provenance after the egui 0.37 migration
 
-The checked-in, resolved Cargo graph pins `winit` to storytold/winit
-`3fd7ae64762f82a73b78bd24f453f82c4291067d` and the egui crates to storytold/egui
+The checked-in, resolved Cargo graph takes `winit` from `vendor/winit-fork` (storytold/winit
+`3fd7ae64762f82a73b78bd24f453f82c4291067d` with the change above) and the egui crates to storytold/egui
 `c4550042e06a4bb43b2c453464b21e247e295dff`. Neither `vendor/winit` nor
 `vendor/egui-wgpu` is a root `[patch.crates-io]` path entry. The retained copies
 record the app's earlier patches; their source-reading tests establish provenance,

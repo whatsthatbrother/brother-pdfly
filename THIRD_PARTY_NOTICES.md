@@ -73,6 +73,9 @@ changes against the upstream commit above are:
   title bar, the menus and the modes on two rows, a status bar, the All tools list in groups.
 - `vendor/craft-update` takes updates from Brother Pdfly's own releases by their checksum, and `vendor/egui-wgpu-0.37`
   draws faster on Windows' software renderer (vendor/README.md lists the changes in both).
+- The window's buttons: `vendor/winit-fork` and `vendor/craft-ui-shell` (vendor/README.md lists the changes in both). The About
+  window names the app, its author and its licences; the list of the original project's contributors and AI models is left out
+  of it, and stays in `contributors/`.
 - Fixes for bugs reported to the original project (redaction, saving, forms, comments, printing in a process of its
   own on Windows; `docs/gaps.md` gap 6 lists them) and a limit on the lines of one curve in `vendor/vello_common`.
 - `vendor/hayro-interpret`, `vendor/hayro-syntax` and `vendor/craft-pdf` repair files and fonts the shared copies lost, and

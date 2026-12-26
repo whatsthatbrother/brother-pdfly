@@ -1045,7 +1045,7 @@ fn ukrainian_preferences_and_search_keep_command_ids() {
         // Escape cleared the query; on the empty query it closes the palette.
         ok(&mut h, &c, "ui.key", json!({ "key": "Escape" }));
     }
-    for (dialog, label) in [("properties", "Властивості документа"), ("protect", "Захистити паролем"), ("about", "Учасники")]
+    for (dialog, label) in [("properties", "Властивості документа"), ("protect", "Захистити паролем"), ("about", "Версія")]
     {
         ok(&mut h, &c, "ui.set", json!({ "key": "dialog", "value": dialog }));
         settle(&mut h);
