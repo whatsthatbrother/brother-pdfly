@@ -13303,7 +13303,14 @@ fn an_action_appends_to_a_file_whose_field_walk_passes_a_signature_over() {
 /// tagged inside it, however large the text is; text the tags call a paragraph is told by its look, as before.
 #[test]
 fn exported_headings_take_the_level_of_their_tag() {
-    let lines = [("Chapter", 16, 760), ("Body text under the chapter, long enough to be the body.", 12, 730), ("Part", 13, 700), ("Detail", 12, 670)];
+    // The last is tagged `H`, inside two sections.
+    let lines = [
+        ("Chapter", 16, 760),
+        ("Body text under the chapter, long enough to be the body.", 12, 730),
+        ("Part", 13, 700),
+        ("Detail", 12, 670),
+        ("Nested", 12, 640),
+    ];
     let content: String = lines
         .iter()
         .enumerate()
@@ -13316,13 +13323,16 @@ fn exported_headings_take_the_level_of_their_tag() {
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /StructParents 0 >>".into(),
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
-        "<< /Type /StructTreeRoot /K [7 0 R 8 0 R 9 0 R 11 0 R] /ParentTree 12 0 R /RoleMap << /Sub /H4 >> >>".into(),
+        "<< /Type /StructTreeRoot /K [7 0 R 8 0 R 9 0 R 11 0 R 13 0 R] /ParentTree 12 0 R /RoleMap << /Sub /H4 >> >>".into(),
         element("H1", 6, "0"),
         element("P", 6, "1"),
         element("H3", 6, "10 0 R"),
         element("Span", 9, "2"),
         element("Sub", 6, "3"),
-        "<< /Nums [0 [7 0 R 8 0 R 10 0 R 11 0 R]] >>".into(),
+        "<< /Nums [0 [7 0 R 8 0 R 10 0 R 11 0 R 15 0 R]] >>".into(),
+        element("Sect", 6, "14 0 R"),
+        element("Sect", 13, "15 0 R"),
+        element("H", 14, "4"),
     ];
     let mut bytes = b"%PDF-1.7\n".to_vec();
     for (i, body) in objs.iter().enumerate() {
@@ -13333,12 +13343,12 @@ fn exported_headings_take_the_level_of_their_tag() {
     let id = s.open("headings.pdf", None, Arc::new(bytes), None).unwrap();
     let doc = s.get(id).unwrap();
     let html = String::from_utf8(doc.export_office(crate::compare::OfficeFormat::HtmlSimple)).unwrap();
-    for (level, text) in [("h1", "Chapter"), ("p", "Body text"), ("h3", "Part"), ("h4", "Detail")] {
+    for (level, text) in [("h1", "Chapter"), ("p", "Body text"), ("h3", "Part"), ("h4", "Detail"), ("h2", "Nested")] {
         let at = html.find(text).unwrap();
         assert!(html[..at].rfind(&format!("<{level}")).is_some_and(|open| !html[open..at].contains("</")), "{text}: {html}");
     }
     let levels: Vec<Option<u8>> = doc.export_pages()[0].blocks.iter().map(|b| b.heading).collect();
-    assert_eq!(levels, [Some(1), None, Some(3), Some(4)]);
+    assert_eq!(levels, [Some(1), None, Some(3), Some(4), Some(2)]);
 }
 
 /// #1324: marking a figure decorative rewrites that figure only. The header, added text and an

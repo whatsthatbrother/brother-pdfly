@@ -1791,11 +1791,11 @@ fn links_read_named_hide_and_reset_actions() {
             LinkTarget::ShowHide { fields: names(&["a"]), hide: true },
         ]
     );
-    // A chain runs each action before its own `/Next`, once, and says which it can't run.
+    // A chain runs each action before its own `/Next`, once, its scripts too.
     assert!(info.links[..5].iter().all(|l| l.then.is_empty()));
     assert_eq!(
         info.links[5].then,
-        [LinkTarget::ShowHide { fields: names(&["b"]), hide: false }, LinkTarget::Named("LastPage".into()), LinkTarget::Other("JavaScript".into()),]
+        [LinkTarget::ShowHide { fields: names(&["b"]), hide: false }, LinkTarget::Named("LastPage".into()), LinkTarget::JavaScript("1".into())]
     );
 }
 

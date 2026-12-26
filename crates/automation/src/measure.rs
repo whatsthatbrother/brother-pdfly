@@ -67,7 +67,8 @@ impl Automation {
             kind,
             points,
             scale,
-            style: Style { color: [0.0, 0.47, 0.84], ..Style::default() },
+            // Its line is as wide on every page, whatever its unit (#7277).
+            style: Style { color: [0.0, 0.47, 0.84], width: Style::default().width / self.doc(a)?.page_user_unit(page), ..Style::default() },
             label: a.opt_str("label")?.unwrap_or("").into(),
             author: a.opt_str("author")?.unwrap_or(super::comments::DEFAULT_AUTHOR).into(),
         });

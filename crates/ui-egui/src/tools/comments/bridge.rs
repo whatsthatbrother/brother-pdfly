@@ -650,7 +650,7 @@ fn create(a: &Marked, map: &PageMap<'_>, prefs: &CommentPrefs) -> Option<Edit> {
         },
         _ => return None,
     };
-    Some(new_comment(a.page, prefs, tool, shape, String::new()))
+    Some(new_comment(map.info, a.page, prefs, tool, shape, String::new()))
 }
 
 /// A placement opens its composer draft (a note, a text box, a callout, an insertion), or asks for an attachment's
@@ -687,9 +687,12 @@ fn place(p: &Placement, map: &PageMap<'_>, view: &mut CommentView) {
     view.select(None);
 }
 
-/// The edit adding a comment made with `tool`, styled by the preferences.
-pub(super) fn new_comment(page: usize, prefs: &CommentPrefs, tool: CommentTool, shape: Shape, contents: String) -> Edit {
-    Edit::AddAnnotation(NewAnnotation { page, shape, style: prefs.style(tool), contents, author: prefs.author.clone() })
+/// The edit adding a comment made with `tool` on `page` of `info`, styled by the preferences: the line's width is
+/// chosen in points as displayed, and kept in the page's units (#7277).
+pub(super) fn new_comment(info: &DocInfo, page: usize, prefs: &CommentPrefs, tool: CommentTool, shape: Shape, contents: String) -> Edit {
+    let mut style = prefs.style(tool);
+    style.width /= info.pages.get(page).map_or(1.0, pdfcraft_render::PageInfo::user_unit);
+    Edit::AddAnnotation(NewAnnotation { page, shape, style, contents, author: prefs.author.clone() })
 }
 
 /// Where the composer for editing `a` opens: the top-right corner of the comment as drawn on the displayed page.

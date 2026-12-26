@@ -36,11 +36,13 @@ use crate::canvas::{PageGeometry, PageSession, PageXform};
 // leave with the old overlay (pdf-edit-w9's rewrite takes theme roles instead).
 mod background;
 mod draft;
+mod frame;
 mod image;
 mod layout;
 
 pub(crate) use background::TextBackground;
 use draft::{ParagraphCover, ParagraphText};
+use frame::TextFrame;
 pub use image::{CropMode, ImageAction, ImageSelection};
 pub(crate) use image::{
     PictureMenu, delete_picture, flip_user_axis, picture_context, picture_controls, picture_menu, picture_parts, picture_press, user_to_screen,
@@ -298,6 +300,10 @@ pub struct LineEditor {
     source_rect: [f32; 4],
     multiline: bool,
     source: Option<(pdfcraft_engine::TextBlock, Vec<pdfcraft_engine::TextLine>)>,
+    /// `source` laid level, for a paragraph whose text runs up, down or upside down in user space.
+    level: Option<(pdfcraft_engine::TextBlock, Vec<pdfcraft_engine::TextLine>)>,
+    /// `rect` as the text sees it.
+    frame: TextFrame,
     /// Where the cell or the clip of a one-row paragraph ends (user space): a longer text wraps there.
     row_end: Option<f64>,
     /// The draft extends outside the source container; its frame follows the live draft bounds.
@@ -622,11 +628,17 @@ impl LineEditor {
         doc.text_blocks(page).get(self.block) == Some(source) && doc.text_lines(page) == *lines
     }
 
+    /// The paragraph and its page's lines as its text is laid out: level.
+    fn layout_source(&self) -> Option<&(pdfcraft_engine::TextBlock, Vec<pdfcraft_engine::TextLine>)> {
+        self.level.as_ref().or(self.source.as_ref())
+    }
+
     /// Adopt the rewritten paragraph's current geometry before the next overlay frame.
     pub(crate) fn refresh_source(&mut self, block: &pdfcraft_engine::TextBlock, lines: Vec<pdfcraft_engine::TextLine>, row_end: Option<f64>) {
         self.row_end = row_end;
         self.source_rect = block.rect.map(|v| v as f32);
         self.multiline = block.rows.len() > 1;
+        self.level = block.level(&lines);
         self.source = Some((block.clone(), lines));
         let before = std::mem::replace(&mut self.text, block.editor_text.clone());
         if self.text != before {
@@ -1018,6 +1030,8 @@ fn open_editor(session: &mut PageSession, doc: &pdfcraft_engine::Document, page:
         source_rect: l.rect.map(|v| v as f32),
         multiline: l.rows.len() > 1,
         row_end: doc.row_end(page, l, &source_lines),
+        level: l.level(&source_lines),
+        frame: TextFrame::new(b, 0),
         source: Some((l.clone(), source_lines)),
         overflow: false,
         max_width,
@@ -1215,6 +1229,10 @@ fn width_frame(
         return None;
     }
     let (block, l, b) = framed?;
+    // The handles set the width along the rows, which run up or down the screen here.
+    if l.rotation.abs() > 0.5 {
+        return None;
+    }
     let start = doc_rect(&body.view, b);
     let state = BoxState::from_rect(start);
     // `TransformBox::text_frame`'s rules, showing the left and right handles only, each side grabbed
@@ -1266,8 +1284,8 @@ struct ParagraphHost<'a> {
     scale: f32,
     /// The layout width, in screen pixels.
     width: f32,
-    /// Where the laid-out text's top left is on screen.
-    origin: Pos2,
+    /// Where the laid-out text is on screen.
+    frame: TextFrame,
     galley: Option<Arc<egui::Galley>>,
 }
 
@@ -1308,12 +1326,12 @@ impl ParagraphHost<'_> {
 
     /// A point of the laid-out text (screen pixels from its top left) in document units.
     fn to_doc(&self, p: Vec2) -> Point {
-        self.view.to_doc(self.origin + p)
+        self.view.to_doc(self.frame.to_screen(p))
     }
 
     /// A point in document units as the laid-out text's screen pixels from its top left.
     fn galley_offset(&self, p: Point) -> Vec2 {
-        self.view.to_screen(p) - self.origin
+        self.frame.text_point(self.view.to_screen(p))
     }
 
     /// The cursor at char `offset` on laid-out line `line`: at a soft wrap the offset ends one line
@@ -1467,22 +1485,27 @@ fn editor_session(
     // Reproject the source box every frame. The page may have been zoomed, scrolled or rotated
     // while the format panel was open.
     ed.rect = xf.user_rect(info, ed.page, ed.source_rect);
-    ed.max_width = ed.rect.width();
-    let scale = (ed.rect.width() / (ed.source_rect[2] - ed.source_rect[0]).abs().max(0.01)).max(0.01);
+    let rotation = ed.source.as_ref().map_or(0.0, |(block, _)| block.rotation);
+    ed.frame = TextFrame::new(ed.rect, xf.text_turn(info, page, rotation));
+    ed.max_width = ed.frame.size.x;
+    // On a page turned a quarter on screen, the box's width there is its height in user space.
+    let sideways = (info.pages.get(page)?.rotation + xf.rot) % 180 == 90;
+    let across = if sideways { ed.rect.height() } else { ed.rect.width() };
+    let scale = (across / (ed.source_rect[2] - ed.source_rect[0]).abs().max(0.01)).max(0.01);
     ed.size = (ed.look.size as f32 * scale).clamp(1.0, 300.0);
     let text_color = color32(ed.look.color);
     // A one-row draft grows toward the page's right edge.
-    let room = xf.rect.right() - ed.rect.left() - 36.0 * scale;
+    let room = ed.frame.room(xf.rect) - 36.0 * scale;
     // Or toward the end of its cell.
     let cell = ed.row_end.map_or(f32::INFINITY, |end| (end as f32 - ed.source_rect[0]) * scale);
-    let room = room.min(cell).max(ed.rect.width());
+    let room = room.min(cell).max(ed.frame.size.x);
     // The layout in the paragraph's source faces, and the cover under the editor until the textless
     // page is ready.
     let cover = ed.has_changes() && !background_ready;
     let laid = ParagraphCover::new(doc, ed, scale, room, draft_rect, cover).show_at(ui, page_clip);
     let (faces, width, live) = (laid.faces, laid.width, laid.live);
-    let frame = [rect_path(doc_rect(&body.view, live.expand(2.0)))];
-    let _ = SelectionOutline::solid(tl!("Text editing line").to_string(), &frame).show_at(ui, page_clip);
+    let outline = [rect_path(doc_rect(&body.view, live.expand(2.0)))];
+    let _ = SelectionOutline::solid(tl!("Text editing line").to_string(), &outline).show_at(ui, page_clip);
     ed.overflow = laid.overflow;
     // An editor entirely outside its page has no visible or interactive area.
     let editor_rect = live.intersect(page_clip);
@@ -1492,12 +1515,12 @@ fn editor_session(
     let len = ed.text.chars().count();
     let mut selection = ed.selection.map_or_else(|| TextSelection::caret_at(len), |s| TextSelection::new(s.anchor.min(len), s.caret.min(len)));
     let selection_before = selection;
-    let origin = ed.rect.min;
+    let frame = ed.frame;
     // An editor opened in this pass takes the keys at once. The press that opened it may lie in the
     // paragraph's reach outside the editor, where the editor sees a click away: it doesn't apply it.
     let fresh = std::mem::replace(&mut ed.focus, false);
     let (output, galley) = {
-        let mut host = ParagraphHost { ctx: &ctx, ed: &mut *ed, faces: &faces, view: body.view, scale, width, origin, galley: None };
+        let mut host = ParagraphHost { ctx: &ctx, ed: &mut *ed, faces: &faces, view: body.view, scale, width, frame, galley: None };
         // Escape cancels and selects the paragraph's box (Acrobat); ⌘Enter and a press on the page
         // background apply.
         let editor = TextEditor::new(tl!("Text editing line").to_string(), &mut host, Bind::bound(&mut selection)).esc_commits(false);
@@ -1507,10 +1530,10 @@ fn editor_session(
     };
     ed.follow_selection(selection_before, selection);
     if ed.has_changes() {
-        ParagraphText::new(origin, Arc::clone(&galley), text_color).show_at(ui, page_clip);
+        ParagraphText::new(frame, Arc::clone(&galley), text_color).show_at(ui, page_clip);
     }
     let ended = output.ended.filter(|end| !(fresh && *end == EditorEnd::Commit));
-    session.text_background.remember(&xf, page, block, galley, origin, text_color);
+    session.text_background.remember(&xf, page, block, galley, frame, text_color);
     match ended {
         None => None,
         Some(EditorEnd::Cancel) => {
@@ -1727,6 +1750,8 @@ mod tests {
         let doc = app.session.get(app.views[0].id).unwrap();
         let block = doc.text_blocks(0).remove(0);
         let ed = LineEditor {
+            level: None,
+            frame: TextFrame::new(Rect::NOTHING, 0),
             selection: None,
             font_resource: None,
             page: 0,
@@ -1881,7 +1906,16 @@ mod tests {
         let ctx = egui::Context::default();
         let faces = BTreeMap::new();
         let view = CanvasView::new(Rect::NOTHING, Point::ORIGIN, 1.0);
-        let mut host = ParagraphHost { ctx: &ctx, ed: &mut ed, faces: &faces, view, scale: 1.0, width: 400.0, origin: Pos2::ZERO, galley: None };
+        let mut host = ParagraphHost {
+            ctx: &ctx,
+            ed: &mut ed,
+            faces: &faces,
+            view,
+            scale: 1.0,
+            width: 400.0,
+            frame: TextFrame::new(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 100.0)), 0),
+            galley: None,
+        };
         host.replace(0..8, "", EditKind::Deleted);
         assert_eq!(ed.text, "text");
         assert!(ed.rise.is_empty(), "typing: {:?}", ed.rise);
@@ -2292,6 +2326,8 @@ mod tests {
     #[test]
     fn value_based_line_spacing_in_style() {
         let ed = LineEditor {
+            level: None,
+            frame: TextFrame::new(Rect::NOTHING, 0),
             page: 0,
             block: 0,
             text: "Paragraph text".to_string(),

@@ -2199,6 +2199,17 @@ fn a_group_moves_and_changes_as_one() {
     for (before, after) in start.iter().zip(rects(&doc)) {
         assert_eq!([after[0] - before[0], after[1] - before[1]], [20.0, 10.0]);
     }
+    // The same with the subordinate on another page: nothing on the primary's own page tells of it.
+    let pages = page_refs(&doc).unwrap();
+    let own = annots(&doc, pages[0]);
+    let (moved, rest): (Vec<Object>, Vec<Object>) = own.iter().cloned().partition(|entry| entry.as_ref() == Some(mr));
+    set_annots(&mut doc, pages[0], rest).unwrap();
+    set_annots(&mut doc, pages[1], moved).unwrap();
+    let before = rects(&doc);
+    move_annotation(&mut doc, 0, primary, 7.0, 0.0, &meta("")).unwrap();
+    assert!(rects(&doc).iter().zip(before).all(|(after, before)| after[0] - before[0] == 7.0));
+    set_annots(&mut doc, pages[0], own).unwrap();
+    set_annots(&mut doc, pages[1], Vec::new()).unwrap();
     set_style(&mut doc, 0, primary, StyleChange::new(Some([0.0, 0.0, 1.0]), None, Some(3.0), None), &meta("")).unwrap();
     set_fill(&mut doc, 0, member, Some([1.0, 1.0, 0.0]), &meta("")).unwrap();
     let look = |doc: &Document, r: ObjRef| [b"C".as_slice(), b"IC", b"BS"].map(|k| format!("{:?}", doc.get(r).as_dict().unwrap().get(k)));

@@ -1815,20 +1815,22 @@ impl Session {
     }
 
     /// The job for link `index` (its raw annotation index) on page `page` (both 0-based) when
-    /// its action is JavaScript: event "Link"/"Mouse Up" with the document as its target, on
+    /// its action `step` (0: its own; then those chained after it) is JavaScript: event "Link"/"Mouse Up" with the document as its target, on
     /// the link's page.
     fn link_job(
         &self,
         id: DocId,
         page: usize,
         index: usize,
+        step: usize,
     ) -> Result<(pdfcraft_js::session::Job, std::sync::Arc<Vec<pdfcraft_js::FieldState>>), EditError> {
         if self.js_off {
             return Err(EditError::Invalid("JavaScript is turned off (Preferences → JavaScript)".into()));
         }
         let doc = self.get(id).ok_or(EditError::NoDocument)?;
         let link = doc.info.links.iter().find(|l| l.page == page && l.index == index).ok_or_else(|| EditError::Invalid("link not found".into()))?;
-        let pdfcraft_render::LinkTarget::JavaScript(script) = &link.target else {
+        let action = step.checked_sub(1).map_or(Some(&link.target), |after| link.then.get(after));
+        let Some(pdfcraft_render::LinkTarget::JavaScript(script)) = action else {
             return Err(EditError::Invalid("the link has no JavaScript action".into()));
         };
         // A read-only document's links run too (#2081): a script that changes a field then fails
@@ -1865,7 +1867,12 @@ impl Session {
     /// unless the script failed: then nothing is committed and its requests are dropped. In a
     /// read-only document the requests apply and the changes are refused.
     pub fn run_link_javascript(&mut self, id: DocId, page: usize, index: usize, answers: &[Option<String>]) -> Result<Outcome, EditError> {
-        let (job, states) = self.link_job(id, page, index)?;
+        self.run_link_step(id, page, index, 0, answers)
+    }
+
+    /// [`Self::run_link_javascript`] for the link's action `step`: 0 is its own, 1 the first chained after it.
+    pub fn run_link_step(&mut self, id: DocId, page: usize, index: usize, step: usize, answers: &[Option<String>]) -> Result<Outcome, EditError> {
+        let (job, states) = self.link_job(id, page, index, step)?;
         let runtime = self.get(id).ok_or(EditError::NoDocument)?.js_runtime.clone();
         let mut o = runtime.lock().map_err(|_| EditError::Invalid("document script runtime is unavailable".into()))?.run(job, answers);
         drop_failed_link_effects(&mut o);
@@ -2038,7 +2045,11 @@ impl Session {
     /// Start link `index` on page `page` as [`Session::run_link_javascript`] runs it, without
     /// blocking on its prompts; [`Session::finish_javascript`] commits nothing if it failed.
     pub fn start_link_javascript(&mut self, id: DocId, page: usize, index: usize) -> Result<PendingScript, EditError> {
-        let (job, states) = self.link_job(id, page, index)?;
+        self.start_link_step(id, page, index, 0)
+    }
+    /// [`Self::start_link_javascript`] for the link's action `step`: 0 is its own, 1 the first chained after it.
+    pub fn start_link_step(&mut self, id: DocId, page: usize, index: usize, step: usize) -> Result<PendingScript, EditError> {
+        let (job, states) = self.link_job(id, page, index, step)?;
         let doc = self.get(id).ok_or(EditError::NoDocument)?;
         let receiver =
             doc.js_runtime.lock().map_err(|_| EditError::Invalid("script runtime unavailable".into()))?.start(job).map_err(EditError::Invalid)?;

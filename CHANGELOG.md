@@ -8,6 +8,14 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Text that runs up or down the page** is edited as it stands: the box, the caret and the typing follow it. The editor used to open
+  level, over the text, and too large on turned pages.
+- **Links:** the actions after a link's script run once the script is done, and scripts after other actions run too.
+- **Sizes on pages with a larger unit:** line widths, borders, dates, marks and signatures are in points as displayed on every page.
+- **Grouped comments** move and change together also when the rest of the group is on other pages (documents up to 100 pages).
+- **Fill & Sign text with a border** of a width the toolbar doesn't list keeps it when the text is selected.
+- **Headings tagged `H`** are headings in Word and HTML, at the level of the sections they are in.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.

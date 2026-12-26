@@ -13,6 +13,8 @@
 //! column and the items in the other. [`bullet_items`] pairs each bullet with its text, so the
 //! text runs on from its bullet and the bullets stay out of table detection.
 
+use std::collections::HashSet;
+
 use super::layout::{Block, Run};
 
 /// Bullets that mark a list item wherever they stand, including the Symbol and Wingdings bullets
@@ -198,15 +200,24 @@ pub(crate) fn join_wrapped<'a>(mut paras: Vec<Vec<Run<'a>>>, level: impl Fn(&[Ru
         let (a, b) = (top_left(a), top_left(b));
         b[0].total_cmp(&a[0]).then(a[1].total_cmp(&b[1]))
     });
+    let words = words(&paras);
     // Each paragraph with its heading level. A joined paragraph is body text: only body text joins.
     let mut out: Vec<(Vec<Run<'a>>, u8)> = Vec::with_capacity(paras.len());
     for para in paras {
         let lvl = level(&para);
         match out.last_mut() {
             Some((prev, 0)) if lvl == 0 && wraps_into(prev, &para, [left, right]) => {
-                // The line break was a word space, unless the line ends in a hyphen; the hyphen
-                // stays, as it may belong to the word ("well-known"). Chinese and Japanese text
-                // wraps between characters, with no space.
+                // The line break was a word space, unless the line ends in a hyphen. The hyphen
+                // stays, as it may belong to the word ("well-known"), unless the page has the word it
+                // divides whole somewhere else (#5934). Chinese and Japanese text wraps between
+                // characters, with no space.
+                if divides(prev, &para, &words)
+                    && let Some(end) = prev.iter_mut().rev().find(|r| !r.text.is_empty())
+                {
+                    end.text.pop();
+                    prev.extend(para);
+                    continue;
+                }
                 let last_char = prev.iter().rev().flat_map(|r| r.text.chars().rev()).next();
                 let first_char = para.iter().flat_map(|r| r.text.chars()).next();
                 if let (Some(end_ch), Some(start_ch)) = (last_char, first_char)
@@ -224,6 +235,29 @@ pub(crate) fn join_wrapped<'a>(mut paras: Vec<Vec<Run<'a>>>, level: impl Fn(&[Ru
         }
     }
     out.into_iter().map(|(para, _)| para).collect()
+}
+
+/// The words of `paras` in lower case, without the halves a hyphen parts at a paragraph's end. Empty where no paragraph
+/// ends in a hyphen: nothing asks for them there.
+fn words(paras: &[Vec<Run<'_>>]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let texts: Vec<String> = paras.iter().map(|p| p.iter().map(|r| r.text.as_str()).collect()).collect();
+    if texts.iter().any(|t| t.ends_with('-')) {
+        for text in &texts {
+            let whole = text.strip_suffix('-').map_or(text.as_str(), |t| t.trim_end_matches(char::is_alphabetic));
+            out.extend(whole.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase));
+        }
+    }
+    out
+}
+
+/// Whether the hyphen `prev` ends in divides a word that goes on in `next`: `words` has it whole.
+fn divides(prev: &[Run], next: &[Run], words: &HashSet<String>) -> bool {
+    let row: String = prev.iter().map(|r| r.text.as_str()).collect();
+    let Some(row) = row.strip_suffix('-') else { return false };
+    let start: String = row.chars().rev().take_while(|c| c.is_alphabetic()).collect();
+    let rest: String = next.iter().flat_map(|r| r.text.chars()).take_while(|c| c.is_alphabetic()).collect();
+    !start.is_empty() && !rest.is_empty() && words.contains(&start.chars().rev().chain(rest.chars()).collect::<String>().to_lowercase())
 }
 
 /// Whether the body text paragraph `prev` ends in a full line whose text runs on in `next`, the
@@ -343,5 +377,18 @@ mod tests {
         assert_eq!(joined_hyph.len(), 1);
         let text: String = joined_hyph.iter().flatten().map(|r| r.text.as_str()).collect();
         assert_eq!(text, "well-known fact.");
+    }
+
+    /// #5934: a word divided where the style changes comes back whole when the page has it whole elsewhere.
+    #[test]
+    fn join_wrapped_mends_a_word_the_page_has_whole() {
+        let row = |text: &str, y: f64, x1: f64| block(text, [50.0, y, x1, y + 12.0], false, false);
+        for (top, below, want) in [("The deci-", "sion fell.", "The decision fell."), ("A well-", "known fact.", "A well-known fact.")] {
+            let (a, b) = (row(top, 700.0, 450.0), row(below, 686.0, 200.0));
+            let other = row("Every decision is known well.", 500.0, 300.0);
+            let joined = join_wrapped(vec![vec![run(&a)], vec![run(&b)], vec![run(&other)]], |_| 0);
+            let text: String = joined[0].iter().map(|r| r.text.as_str()).collect();
+            assert_eq!(text, want);
+        }
     }
 }

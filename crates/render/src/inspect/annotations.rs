@@ -416,8 +416,8 @@ impl<'a> Inspector<'a> {
             }
         };
         let mut then = Vec::new();
-        if let Some(a) = action.filter(|_| !d.has(b"Dest") && !matches!(&target, LinkTarget::JavaScript(_) | LinkTarget::Other(_))) {
-            self.chained(a, text_budget, &mut HashSet::new(), &mut then);
+        if let Some(a) = action.filter(|_| !d.has(b"Dest") && !matches!(&target, LinkTarget::Other(_))) {
+            self.chained(a, text_budget, scripts, &mut HashSet::new(), &mut then);
         }
         // Not read at all once no quadrilateral would fit what is left of the budget, or when this
         // shared array already did not fit: many links can share one long array, and reading it
@@ -451,7 +451,14 @@ impl<'a> Inspector<'a> {
 
     /// The targets of the actions after `action` in its `/Next` chain, each before its own chain, up to
     /// [`MAX_CHAINED`]. `seen` keeps a chain that comes back to itself from going round.
-    fn chained(&self, action: &Dictionary, text_budget: &mut usize, seen: &mut HashSet<ObjectId>, out: &mut Vec<LinkTarget>) {
+    fn chained(
+        &self,
+        action: &Dictionary,
+        text_budget: &mut usize,
+        scripts: &mut LinkScripts,
+        seen: &mut HashSet<ObjectId>,
+        out: &mut Vec<LinkTarget>,
+    ) {
         let Ok(next) = action.get(b"Next") else { return };
         let one = std::slice::from_ref(next);
         let list = match self.resolve(next) {
@@ -463,8 +470,12 @@ impl<'a> Inspector<'a> {
                 return;
             }
             let Some(a) = self.dict(item) else { continue };
-            out.extend(self.action_target(a, text_budget));
-            self.chained(a, text_budget, seen, out);
+            if self.name(a, b"S").as_deref() == Some("JavaScript") {
+                out.push(self.link_script(a, scripts).map_or_else(|| LinkTarget::Other("JavaScript".into()), LinkTarget::JavaScript));
+            } else {
+                out.extend(self.action_target(a, text_budget));
+            }
+            self.chained(a, text_budget, scripts, seen, out);
         }
     }
 
@@ -482,7 +493,9 @@ impl<'a> Inspector<'a> {
     ) {
         info.has_javascript |= self.runs_javascript(d);
         let Some(link) = self.link(at.0, at.1, d, info.uri_base.as_deref(), text_budget, unfit_quads, scripts) else { return };
-        let refused = matches!(&link.target, LinkTarget::Other(s) if s == "JavaScript");
+        let script = |t: &LinkTarget| matches!(t, LinkTarget::JavaScript(_)) || matches!(t, LinkTarget::Other(s) if s == "JavaScript");
+        info.has_javascript |= link.then.iter().any(script);
+        let refused = std::iter::once(&link.target).chain(&link.then).any(|t| matches!(t, LinkTarget::Other(s) if s == "JavaScript"));
         if refused && scripts.remaining == 0 && !scripts.limit_reported {
             info.warnings
                 .push("Link JavaScript sources reached the 4 MiB document inspection limit; remaining JavaScript actions are unavailable.".into());
@@ -500,7 +513,7 @@ impl<'a> Inspector<'a> {
     /// string or decompressed stream over 256 KiB, a stream that fails to decode, or source
     /// past what is left of the document's 4 MiB is `None` (the link stays
     /// `Other("JavaScript")`); a stream is decoded once, its source or failure remembered for
-    /// links sharing it. A script action's `/Next` chain is not followed.
+    /// links sharing it.
     fn link_script(&self, a: &Dictionary, scripts: &mut LinkScripts) -> Option<String> {
         if scripts.remaining == 0 {
             return None;

@@ -118,9 +118,11 @@ impl FillMark {
     }
 
     /// The user-space box of the mark placed at `at` on a page turned by `rotation`: centred
-    /// there and sized in displayed axes, so a line runs across the page as displayed (#2392).
-    pub fn rect_at(self, at: [f64; 2], rotation: i64) -> [f64; 4] {
+    /// there and sized in displayed axes, so a line runs across the page as displayed (#2392), and the
+    /// same size on every page, whose units are of `unit` points (#7277).
+    pub fn rect_at(self, at: [f64; 2], rotation: i64, unit: f64) -> [f64; 4] {
         let (w, h) = if self == FillMark::Line { (36.0, 4.0) } else { (12.0, 12.0) };
+        let (w, h) = (w / unit, h / unit);
         let (w, h) = if matches!(rotation.rem_euclid(360), 90 | 270) { (h, w) } else { (w, h) };
         [at[0] - w / 2.0, at[1] - h / 2.0, at[0] + w / 2.0, at[1] + h / 2.0]
     }

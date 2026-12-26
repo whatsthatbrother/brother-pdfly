@@ -305,7 +305,8 @@ mod tests {
         app.open_bytes(&ctx, "source.pdf", None, include_bytes!("../../tests/data/form.pdf").to_vec()).unwrap();
         let hide = |field: &str, hide| T::ShowHide { fields: vec![field.into()], hide };
         let chain = vec![hide("name", true), T::ResetForm { fields: vec!["city".into()], exclude: false }, hide("city", true)];
-        assert!(super::super::follow_chain(&mut app, &ctx, 0, chain).is_none());
+        let steps = super::super::LinkSteps { chain, link: None, done: 0 };
+        assert!(super::super::follow_chain(&mut app, &ctx, 0, steps).is_none());
         let id = app.views[0].id;
         let edit = app.views[0].session.pending_edit.take().unwrap();
         app.session.apply(id, edit).unwrap();

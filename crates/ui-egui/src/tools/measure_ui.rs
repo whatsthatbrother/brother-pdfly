@@ -605,7 +605,8 @@ fn finish(
             kind: tool.kind(),
             points: state.points.clone(),
             scale,
-            style: style.clone(),
+            // Its line is chosen in points as displayed (#7277).
+            style: Style { width: style.width / doc.page_user_unit(page), ..style.clone() },
             label: state.label.clone(),
             author: author.into(),
         }));
