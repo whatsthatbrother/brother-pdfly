@@ -912,6 +912,22 @@ fn rail_page_display_menu_offers_acrobats_view_choices() {
     assert_eq!(shown(&h), (PageDisplay::Single, true, Fit::Width), "single page, scrolling continuously");
 }
 
+/// Zoom to page level shows the page being read whole, not the part of it scrolled to (#4688).
+#[test]
+fn page_level_goes_to_the_top_of_the_page_it_fits() {
+    let mut h = harness(&[]);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Num2); // fit width
+    h.run_steps(4);
+    h.state_mut().views[0].view.go_to_fraction(1, 0.4);
+    h.run_steps(6);
+    let (page, vp) = (rect(&h, 1).expect("page 2"), h.state().views[0].viewport_rect());
+    assert!(page.min.y < vp.min.y, "partway down page 2");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Num0); // page level
+    h.run_steps(6);
+    let (page, vp) = (rect(&h, 1).expect("page 2"), h.state().views[0].viewport_rect());
+    assert!(page.min.y >= vp.min.y && page.max.y <= vp.max.y, "page {page:?} in {vp:?}");
+}
+
 #[test]
 fn actual_size_fit_width_and_fit_page() {
     let mut h = harness(&[]);

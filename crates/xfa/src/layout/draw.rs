@@ -4,6 +4,7 @@ use super::{
     Arc, Border, Ctx, Draw, ExclGroup, Face, Field, Font, Layout, Layouter, MAX_DEPTH, MAX_IMAGE_BYTES, Node, Para, Rect, SomIndices, Stroke,
     Subform, Value, XfaError, data_path, text,
 };
+use crate::model::{Color, Edge, Hatch, Over, Side};
 
 impl Layouter<'_> {
     // ───────────────────────────────────────────────────────────────────────── drawing
@@ -257,6 +258,11 @@ impl Layouter<'_> {
         }
         if let Some(fill) = b.fill() {
             self.push(Item::Fill { rect, color: fill.0 })?;
+            match b.over {
+                Over::Nothing => {}
+                Over::Linear(side, to) => self.draw_shading(rect, side, fill, to)?,
+                Over::Hatch(hatch, color) => self.draw_hatch(rect, hatch, color)?,
+            }
         }
         let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
         // Top, right, bottom, left; lines sit inside the box.
@@ -281,6 +287,89 @@ impl Layouter<'_> {
                 color,
                 dashed: matches!(e.stroke, Stroke::Dashed | Stroke::Dotted),
             })?;
+        }
+        Ok(())
+    }
+
+    /// Shades `rect` from `from` into `to` towards `side`: steps that each reach the far side, so no seam
+    /// shows between two.
+    fn draw_shading(&mut self, rect: Rect, side: Side, from: Color, to: Color) -> Result<(), XfaError> {
+        let long = if matches!(side, Side::Left | Side::Right) { rect.w } else { rect.h };
+        let steps = long.ceil().clamp(1.0, 64.0) as u32;
+        for step in 1..steps {
+            let done = f64::from(step) / f64::from(steps);
+            let (w, h) = (rect.w * (1.0 - done), rect.h * (1.0 - done));
+            let left = match side {
+                Side::Right => Rect::new(rect.x + rect.w * done, rect.y, w, rect.h),
+                Side::Left => Rect::new(rect.x, rect.y, w, rect.h),
+                Side::Bottom => Rect::new(rect.x, rect.y + rect.h * done, rect.w, h),
+                Side::Top => Rect::new(rect.x, rect.y, rect.w, h),
+            };
+            self.push(Item::Fill { rect: left, color: from.towards(to, f64::from(step) / f64::from(steps - 1)).0 })?;
+        }
+        Ok(())
+    }
+
+    /// Lines over `rect`, further apart in a large box, so no direction draws more than a hundred.
+    fn draw_hatch(&mut self, rect: Rect, hatch: Hatch, color: Color) -> Result<(), XfaError> {
+        let gap = ((rect.w + rect.h) / 100.0).max(4.0);
+        let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
+        let mut lines = Vec::new();
+        let places = |from: f64, to: f64| std::iter::successors(Some(from + gap / 2.0), move |v| Some(v + gap)).take_while(move |v| *v < to);
+        if hatch.across {
+            lines.extend(places(y0, y1).map(|y| ((x0, y), (x1, y))));
+        }
+        if hatch.down {
+            lines.extend(places(x0, x1).map(|x| ((x, y0), (x, y1))));
+        }
+        // A diagonal by where it meets the box's top, extended to either side.
+        if hatch.falling {
+            lines.extend(places(x0 - rect.h, x1).map(|x| ((x.max(x0), y0 + (x0 - x).max(0.0)), ((x + rect.h).min(x1), y0 + (x1 - x).min(rect.h)))));
+        }
+        if hatch.rising {
+            lines.extend(places(x0, x1 + rect.h).map(|x| ((x.min(x1), y0 + (x - x1).max(0.0)), ((x - rect.h).max(x0), y0 + (x - x0).min(rect.h)))));
+        }
+        for (from, to) in lines {
+            self.push(Item::Line { from, to, width: 0.5, color: color.0, dashed: false })?;
+        }
+        Ok(())
+    }
+
+    /// An arc of the ellipse or circle in `rect`. A whole circle is one curve, filled; a part of one is
+    /// drawn as short lines, without its fill.
+    fn draw_arc(&mut self, rect: Rect, circular: bool, (start, sweep): (f64, f64), edge: &Edge, fill: Option<Color>) -> Result<(), XfaError> {
+        let width = edge.thickness.clamp(0.1, 20.0);
+        let side = rect.w.min(rect.h);
+        let round = circular || (rect.w - rect.h).abs() < 0.1;
+        let (w, h) = if round { (side, side) } else { (rect.w, rect.h) };
+        if !(w > 0.0 && h > 0.0) {
+            return Ok(());
+        }
+        let rect = Rect::new(rect.x + (rect.w - w) / 2.0, rect.y + (rect.h - h) / 2.0, w, h);
+        let dashed = matches!(edge.stroke, Stroke::Dashed | Stroke::Dotted);
+        if round && sweep.abs() >= 360.0 {
+            return self.push(Item::Rounded(Box::new(Rounded {
+                rect,
+                radii: [side / 2.0; 4],
+                inverted: [false; 4],
+                fill: fill.map(|f| f.0),
+                edge: edge.visible().then_some((width, edge.color.0, dashed)),
+                open_top: false,
+                open_bottom: false,
+            })));
+        }
+        if !edge.visible() {
+            return Ok(());
+        }
+        // The line runs inside the box, as a border's does.
+        let (rx, ry) = (((w - width) / 2.0).max(0.0), ((h - width) / 2.0).max(0.0));
+        let steps = (sweep.abs() / 4.0).ceil().clamp(1.0, 90.0) as u32;
+        let at = |step: u32| {
+            let angle = (start + sweep * f64::from(step) / f64::from(steps)).to_radians();
+            (rect.x + w / 2.0 + rx * angle.cos(), rect.y + h / 2.0 - ry * angle.sin())
+        };
+        for step in 0..steps {
+            self.push(Item::Line { from: at(step), to: at(step + 1), width, color: edge.color.0, dashed })?;
         }
         Ok(())
     }
@@ -375,6 +464,7 @@ impl Layouter<'_> {
                 self.push(Item::Line { from, to, width, color: edge.color.0, dashed: edge.stroke == Stroke::Dashed })
             }
             Value::Rectangle(b) => self.draw_border(b, inner),
+            Value::Arc { circular, start, sweep, edge, fill } => self.draw_arc(inner, *circular, (*start, *sweep), edge, *fill),
             Value::Empty => Ok(()),
         }
     }

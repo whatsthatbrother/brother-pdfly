@@ -74,7 +74,7 @@ use interp::{Origin, Paint, union};
 pub(crate) use lines::dropped_advances_within;
 pub(crate) use lines::{
     ContentStream, FormBudget, Read, content_streams, content_streams_within, dict_in_place, drawn_before_damage, dropped_advances,
-    dropped_side_effects, first_op_after_damage, form_call, joined, reopen_text_object, resource_dict, rewritten_contents, splice,
+    dropped_side_effects, emptied_block, first_op_after_damage, form_call, joined, reopen_text_object, resource_dict, rewritten_contents, splice,
 };
 pub use lines::{FormLine, MAX_FORM_DEPTH, MAX_FORM_VISITS, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, text_lines};
 use lines::{page_dict, word_lines};

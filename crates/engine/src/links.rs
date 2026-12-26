@@ -123,6 +123,41 @@ pub fn document_url(raw: &str) -> Result<String, BlockedLink> {
     Ok(url.to_string())
 }
 
+/// The PDF beside the document that a web address without a scheme names (`exhibits/01.pdf`, as word
+/// processors write a link to a file in the same folder), and the page its `#page=N` asks for. `None`
+/// for anything else: an address with a scheme or a host, a path from the root, another kind of file.
+pub fn beside_document(raw: &str) -> Option<(String, Option<usize>)> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > MAX_REMOTE_DOCUMENT_PATH_BYTES || raw.contains(':') || raw.starts_with(['/', '\\', '#', '?']) {
+        return None;
+    }
+    let (path, fragment) = raw.split_once('#').unwrap_or((raw, ""));
+    if path.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("www.")) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let Some((&b, tail)) = rest.split_first() {
+        let escaped = tail.get(..2).filter(|_| b == b'%').and_then(|hex| std::str::from_utf8(hex).ok());
+        match escaped.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = tail.get(2..).unwrap_or_default();
+            }
+            None => {
+                bytes.push(if b == b'\\' { b'/' } else { b });
+                rest = tail;
+            }
+        }
+    }
+    // What an escape spells is held to the same rules.
+    let path = String::from_utf8(bytes).ok().filter(|p| !p.contains(':') && !p.starts_with('/') && !p.chars().any(hides_text))?;
+    let name = path.rsplit('/').next()?;
+    let pdf = name.len() > 4 && name.to_ascii_lowercase().ends_with(".pdf");
+    let page = fragment.split('&').find_map(|part| part.strip_prefix("page=")).and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));
+    pdf.then_some((path, page))
+}
+
 /// Maximum decoded GoToR file-spec size retained by inspection and accepted by the resolver.
 pub const MAX_REMOTE_DOCUMENT_PATH_BYTES: usize = 4096;
 

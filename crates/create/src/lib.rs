@@ -699,14 +699,14 @@ pub enum SourceKind {
 }
 
 /// File extensions of the images Create converts to PDF.
-pub const IMAGE_EXTENSIONS: [&str; 11] = ["png", "jpg", "jpeg", "tif", "tiff", "gif", "bmp", "jp2", "j2k", "jpx", "pcx"];
+pub const IMAGE_EXTENSIONS: [&str; 13] = ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "gif", "bmp", "webp", "jp2", "j2k", "jpx", "pcx"];
 
 /// File extensions of the plain-text files Create converts to PDF.
 pub const TEXT_EXTENSIONS: [&str; 2] = ["txt", "text"];
 
 /// File extensions Create converts to PDF itself: [`IMAGE_EXTENSIONS`] and [`TEXT_EXTENSIONS`]
 /// (Office documents go through LibreOffice, [`OFFICE_EXTENSIONS`]).
-pub const CONVERTIBLE: [&str; 13] = ["png", "jpg", "jpeg", "tif", "tiff", "gif", "bmp", "jp2", "j2k", "jpx", "pcx", "txt", "text"];
+pub const CONVERTIBLE: [&str; 15] = ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "gif", "bmp", "webp", "jp2", "j2k", "jpx", "pcx", "txt", "text"];
 
 /// A PCX file: its manufacturer byte, a version (1 was never used), run-length coding and 1 or 8
 /// bits per plane. `pcx` says when the rest of the header isn't one it can read.
@@ -724,11 +724,26 @@ fn is_gif(bytes: &[u8]) -> bool {
     bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
 }
 
+/// A WebP picture, which browsers often save under a `.jpg` name (#5311, #7161).
+fn is_webp(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
+}
+
+/// What a picture Create cannot read is, when it is one phones and browsers save.
+fn unread_picture(bytes: &[u8]) -> &'static str {
+    match bytes.get(4..12) {
+        Some(b"ftypavif" | b"ftypavis") => "this is an AVIF picture, whatever its name says; save it as PNG or JPEG first",
+        Some(b"ftypheic" | b"ftypheix" | b"ftypmif1" | b"ftypmsf1") => "this is a HEIC picture, whatever its name says; save it as PNG or JPEG first",
+        _ => "use a PNG, JPEG, JPEG 2000, TIFF, GIF, BMP or WebP image",
+    }
+}
+
 fn is_image(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, 0xD8])
         || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
         || is_tiff(bytes)
         || is_gif(bytes)
+        || is_webp(bytes)
         || is_pcx(bytes)
         // JPEG 2000: a JP2 file or a raw codestream.
         || is_jpx(bytes)
@@ -767,12 +782,14 @@ fn embed(name: &str, bytes: &[u8], wanted: usize) -> Result<Vec<Embedded>, Creat
         Ok(vec![decoded(name, &pdfcraft_xfa::image::bmp_with_pixel_offset(bytes), craft_image_codecs::Format::Bmp)?])
     } else if is_gif(bytes) {
         Ok(vec![decoded(name, bytes, craft_image_codecs::Format::Gif)?])
+    } else if is_webp(bytes) {
+        Ok(vec![decoded(name, bytes, craft_image_codecs::Format::WebP)?])
     } else if is_pcx(bytes) {
         Ok(vec![pcx(name, bytes)?])
     } else if is_jpx(bytes) {
         Ok(vec![jpx(name, bytes)?])
     } else {
-        Err(CreateError::Image(name.into(), "use a PNG, JPEG, JPEG 2000, TIFF, GIF or BMP image".into()))
+        Err(CreateError::Image(name.into(), unread_picture(bytes).into()))
     }
 }
 

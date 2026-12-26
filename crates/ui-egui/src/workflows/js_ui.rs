@@ -188,6 +188,7 @@ impl PdfCraftApp {
                 }
                 Request::OpenDoc(path) => self.request_script_document(id, &path),
                 Request::LaunchUrl(u) => self.request_document_url(&u, crate::LinkOrigin::Script),
+                Request::Submit(u) if Self::is_mail(&u) => self.request_mail_submit(&u, crate::LinkOrigin::Script),
                 Request::Submit(u) => self.notify_fmt(
                     "The form asks to be submitted to {u}; Brother Pdfly doesn't send form data. Save the document to keep your entries.",
                     &[("u", &u)],

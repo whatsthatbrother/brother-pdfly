@@ -9,6 +9,8 @@ pub enum Which {
     Range,
     /// The pages picked in the Pages panel or the organize grid when the dialog opened.
     Selected,
+    /// The pages with comments on them (#7015).
+    Commented,
     /// Only the area chosen with Snapshot (`PrintDraft::area`).
     Area,
 }
@@ -56,6 +58,8 @@ pub struct PrintDraft {
     pub range: String,
     /// The pages `Which::Selected` prints (0-based, in page order); empty when none were picked.
     pub selected: Vec<usize>,
+    /// The pages `Which::Commented` prints: those with a comment when the dialog opened (0-based, in order).
+    pub commented: Vec<usize>,
     /// The area Snapshot's Print area… asked for: (page, rectangle in display space, points, y up).
     pub area: Option<(usize, [f64; 4])>,
     pub subset: Subset,
@@ -144,6 +148,7 @@ impl Default for PrintDraft {
             which: Which::All,
             range: String::new(),
             selected: Vec::new(),
+            commented: Vec::new(),
             area: None,
             subset: Subset::All,
             reverse: false,
@@ -506,13 +511,14 @@ impl PrintDraft {
             return Err("Cut and stack needs Two-sided: Off. Print single-sided sheets.".into());
         }
         let range = match self.which {
-            Which::All | Which::Selected | Which::Current | Which::Area => None,
+            Which::All | Which::Selected | Which::Commented | Which::Current | Which::Area => None,
             Which::Range => Some(self.range.clone()),
         };
         // Selected and Current are positions, not a typed range: a range would read numbers as
         // page labels first.
         let pages = match self.which {
             Which::Selected => print::select_listed(count, &self.selected, self.subset, self.reverse),
+            Which::Commented => print::select_listed(count, &self.commented, self.subset, self.reverse),
             Which::Current => print::select_listed(count, &[self.current_page], self.subset, self.reverse),
             Which::All | Which::Range | Which::Area => print::select_pages(count, range.as_deref(), labels, self.subset, self.reverse),
         }

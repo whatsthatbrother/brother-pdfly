@@ -15,6 +15,7 @@ use pdfcraft_cos::Document;
 mod alt;
 mod autotag;
 mod autotag_fields;
+mod autotag_lists;
 mod autotag_roles;
 mod autotag_running;
 mod content;
@@ -578,6 +579,7 @@ pub const WORDINGS: &[&str] = &[
     "{ty} element: {what}",
     "{ty} element on page {p}: {what}",
     "no alternate text",
+    "its alternate text looks like a file name or a placeholder, not a description",
     "its alternate text is inside another element's and will never be read",
     "alternate text on an element with no page content",
     "alternate text hides an annotation inside it",

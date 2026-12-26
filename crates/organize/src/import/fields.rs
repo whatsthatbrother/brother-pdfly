@@ -595,4 +595,43 @@ mod tests {
         ]);
         assert_eq!(field_name_conflicts(&dst, &src), [("orphan".to_string(), "orphan-1".to_string())]);
     }
+
+    /// A field from another file keeps the font it is written in when the two forms call different fonts by
+    /// one name, and when the form it joins has none by its name (#7279).
+    #[test]
+    fn a_copied_field_brings_its_font() {
+        let page = |field: &str, form: &str| {
+            build(&[
+                &format!("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] {form} >> >>"),
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+                "<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+                &format!("<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [0 0 10 10] {field} >>"),
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+            ])
+        };
+        let ours = "/DA (/F1 0 Tf) /DR << /Font << /F1 5 0 R >> >>";
+        // The font the copied field's own default appearance names in the form it joined.
+        let font = |field: &str, form: &str, into: &str| {
+            let mut dst = page("/T (ours)", into);
+            let added = super::super::import_pages(&mut dst, &page(field, form), &[0], 1).unwrap();
+            let page = dst.get(added[0]);
+            let widget = dst.resolve(page.as_dict().unwrap().get(b"Annots").unwrap()).as_array().unwrap()[0].as_ref().unwrap();
+            let field = dst.get(widget).as_dict().unwrap().reference(b"Parent").unwrap_or(widget);
+            let da = dst.get(field).as_dict().unwrap().get(b"DA").unwrap().as_string().unwrap().to_text();
+            let name = da.split(' ').next().unwrap()[1..].to_string();
+            let catalog = dst.get(dst.root().unwrap());
+            let form = dst.resolve(catalog.as_dict().unwrap().get(b"AcroForm").unwrap());
+            let dr = dst.resolve(form.as_dict().unwrap().get(b"DR").unwrap());
+            let fonts = dst.resolve(dr.as_dict().unwrap().get(b"Font").unwrap());
+            let font = dst.resolve(fonts.as_dict().unwrap().get(name.as_bytes()).unwrap());
+            (name, String::from_utf8_lossy(font.as_dict().unwrap().name(b"BaseFont").unwrap()).into_owned(), fonts.as_dict().unwrap().iter().count())
+        };
+        let courier = |name: &str| format!("/DR << /Font << /{name} 6 0 R >> >>");
+        assert_eq!(font("/T (b) /DA (/F1 18 Tf 0 g)", &courier("F1"), ours), ("F1_2".into(), "Courier".into(), 2), "one name, two fonts");
+        assert_eq!(font("/T (b) /DA (/F2 18 Tf 0 g)", &courier("F2"), ours), ("F2".into(), "Courier".into(), 2));
+        assert_eq!(font("/T (b)", &format!("/DA (/F2 0 Tf) {}", courier("F2")), ours).1, "Courier", "the form's own default");
+        assert_eq!(font("/T (b) /DA (/F2 0 Tf)", &courier("F2"), ""), ("F2".into(), "Courier".into(), 1), "into a form without fonts");
+        assert_eq!(font("/T (b) /DA (/F1 0 Tf)", ours, ours), ("F1".into(), "Helvetica".into(), 1), "the same font stays one");
+    }
 }

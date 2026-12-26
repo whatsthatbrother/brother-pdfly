@@ -19,7 +19,11 @@ const SIDE: f64 = 400.0;
 /// One page `SIDE` points square whose content `content` paints with `/P1`: the 20-point cell
 /// with its blue square, `/XStep` and `/YStep` 20, under pattern matrix `matrix`.
 fn page_pdf(content: &str, matrix: [f64; 6]) -> Vec<u8> {
-    let cell = "0 0 1 rg 7 7 6 6 re f";
+    page_with_cell(content, matrix, 20, "0 0 1 rg 7 7 6 6 re f")
+}
+
+/// [`page_pdf`] with a cell of `side` points, still stepped by 20, that draws `cell`.
+fn page_with_cell(content: &str, matrix: [f64; 6], side: u32, cell: &str) -> Vec<u8> {
     let m = matrix.map(|v| format!("{v}")).join(" ");
     format!(
         "%PDF-1.7
@@ -29,7 +33,7 @@ fn page_pdf(content: &str, matrix: [f64; 6]) -> Vec<u8> {
 4 0 obj << /Length {} >> stream
 {content}
 endstream endobj
-5 0 obj << /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Matrix [{m}] /Length {} >> stream
+5 0 obj << /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 {side} {side}] /XStep 20 /YStep 20 /Matrix [{m}] /Length {} >> stream
 {cell}
 endstream endobj
 trailer << /Root 1 0 R >>
@@ -47,7 +51,11 @@ struct Page {
 }
 
 fn render(content: &str, matrix: [f64; 6]) -> Page {
-    let mut r = PageRenderer::new(Arc::new(page_pdf(content, matrix)), RenderConfig::default());
+    render_pdf(page_pdf(content, matrix))
+}
+
+fn render_pdf(pdf: Vec<u8>) -> Page {
+    let mut r = PageRenderer::new(Arc::new(pdf), RenderConfig::default());
     let page = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: SCALE as f32, tag: 0, ..Default::default() });
     assert!(page.error.is_none(), "{:?}", page.error);
     Page { rgba: page.rgba.to_vec(), width: page.width as usize, height: page.height as usize }
@@ -188,4 +196,17 @@ fn a_cell_pixmap_spans_exactly_one_step() {
     // A cap that is not a whole number, or not a number, is a whole number of pixels.
     assert_eq!(hayro::tiling_cell_pixels(1.0, 100.0, 30.7), (30, 0.3));
     assert_eq!(hayro::tiling_cell_pixels(1.0, 100.0, f32::NAN), (1, 0.01));
+}
+
+/// A cell larger than its step shows what it draws past the step in the cells after it (#6739): the same
+/// square drawn two steps right and one up gives the same page.
+#[test]
+fn artwork_past_the_step_is_drawn_in_the_cells_it_reaches() {
+    let content = "/Pattern cs /P1 scn 0 0 400 400 re f";
+    let matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let past = render_pdf(page_with_cell(content, matrix, 60, "0 0 1 rg 47 27 6 6 re f"));
+    let within = render(content, matrix);
+    let most = past.rgba.iter().zip(&within.rgba).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(most.is_some_and(|d| d <= 2), "{most:?}");
+    assert!(within.rgba.chunks(4).any(|p| p[0] < 128), "the squares show");
 }

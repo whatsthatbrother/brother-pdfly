@@ -29,6 +29,7 @@ use crate::{INHERITABLE, OrganizeError, pages_root, rebuild, walk};
 mod carry;
 mod combine;
 mod copy;
+mod field_fonts;
 mod fields;
 mod tags;
 
@@ -409,6 +410,7 @@ fn import_pages_copied(
     };
     if fields.is_some() {
         register_fields(dst, &copier.fields)?;
+        field_fonts::carry_field_fonts(dst, &mut copier)?;
     }
     register_layers(dst, src, &copier.ocgs)?;
     carry_named_destinations(dst, src, &copier.pages)?;

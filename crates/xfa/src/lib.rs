@@ -198,6 +198,8 @@ mod break_tests;
 
 #[cfg(test)]
 mod repeat_tests;
+#[cfg(test)]
+mod shape_tests;
 
 #[cfg(test)]
 mod table_repeat_tests;

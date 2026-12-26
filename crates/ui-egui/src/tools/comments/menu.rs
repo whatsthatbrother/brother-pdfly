@@ -64,6 +64,8 @@ pub(crate) struct MenuRights {
 pub enum CanvasAction {
     Edit(Box<Edit>),
     OpenComments,
+    /// Repeat the selected comments on other pages.
+    Repeat,
     /// Run this command of the command board (Copy and Paste of the comments).
     Command(&'static str),
     /// Comment Properties for (page, index).
@@ -215,6 +217,12 @@ pub(crate) fn context_rows(ui: &mut egui::Ui, cx: CommentMenuCx<'_>) -> Option<C
             }
             if paste.show(ui).ran {
                 action = Some(CanvasAction::Command("edit.paste"));
+            }
+            // One page's comments onto the others: none to repeat on in a document of one page.
+            if info.pages.len() > 1
+                && row(ui, tl!("Repeat on other pages…"), allowed && view.session.comments.selection().iter().all(|(p, _)| *p == page))
+            {
+                action = Some(CanvasAction::Repeat);
             }
             Divider::horizontal().show(ui);
             // The engine's own check, for each selected comment: a locked comment, or one with a locked

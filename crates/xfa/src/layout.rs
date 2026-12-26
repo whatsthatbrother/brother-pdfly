@@ -258,6 +258,9 @@ pub fn instance_count(occur: &Occur, from_data: usize) -> usize {
 /// and the instances `data` holds ([`instance_count`]). The traversal counts them the same way.
 pub(crate) fn subform_instances(tpl: &Template, data: Option<&DataNode>, sf: &Subform, parent_som: &str) -> usize {
     let from_data = data.map_or(0, |d| crate::data::instances_in_data(tpl, d, sf, parent_som));
+    if from_data == 0 && sf.occur.min == 0 && sf.occur.initial == 0 && tpl.empty_repeats {
+        return 0;
+    }
     instance_count(&sf.occur, from_data)
 }
 

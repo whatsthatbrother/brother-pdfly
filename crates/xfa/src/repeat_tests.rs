@@ -118,3 +118,20 @@ fn rows_cut_in_a_positioned_container_are_reported_too() {
         assert!(w.contains("holds 60 rows") && w.contains("first 5"), "{layout}: {w}");
     }
 }
+
+/// `occur min="0"` with no row in the data lays none out (#4112), except where a script may add rows: it
+/// finds the repeat by the row laid out.
+#[test]
+fn a_repeat_that_may_be_empty_is_empty_without_data() {
+    let form = |rows, table, script: &str| {
+        let xml = rows_form("-1", rows, table).replace(r#"min="1""#, r#"min="0""#);
+        let button = format!(r#"<field name="add" w="50pt" h="20pt"><ui><button/></ui>{script}</field></subform></template>"#);
+        values(&layout_xml(&xml.replace("</subform></template>", &button)).unwrap()).len() - 1
+    };
+    let adds = r#"<event activity="click"><script contentType="application/x-javascript">list._item.addInstance(1);</script></event>"#;
+    for table in [false, true] {
+        assert_eq!(form(0, table, ""), 0, "table {table}");
+        assert_eq!(form(2, table, ""), 2, "table {table}: the rows of the data stay");
+        assert_eq!(form(0, table, adds), 1, "table {table}: a row to add to");
+    }
+}

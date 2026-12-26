@@ -214,6 +214,23 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 34 (2026-12-26), medium reports, first group, each with a test but where said:** #6739 (`cells_reaching_in` in `vendor/hayro`: the
+  cells before one that reach into it are drawn too), #7219 (`needs_smooth_turn`, same file), #3510 (`emptied_block` in
+  `crates/edit/src/text/lines.rs`), #7279 (`crates/organize/src/import/field_fonts.rs`), #4996 (`in_appearances` in
+  `crates/optimize/src/images.rs`), #4112 (`Template::empty_repeats`), #5160, #6074 and #6079 (XFA arcs and fills), #8043 and #7068
+  (`crates/a11y/src/autotag.rs`, `autotag_lists.rs`), #7730, #7955 (`links::beside_document`), #7693, #5311 and #7161 (WebP under a JPEG's
+  name; the reporters' own files were not seen), #7015, #3257, #4688 (its menu half), #7887 (Windows only, `zone_of`; no test of its
+  own: the read and the write it joins have theirs), #7701 (a test's own fault). Right already, tried: #5654 (Auto size fills the
+  field), #3572 (a comment on a layer that is off is not drawn). Right already by reading or by tests we have: #6127, #6831, #5331, #7259,
+  #4105, #4340, #4062, #4324, #6257 (a copied field gets a name of its own, in our wording), #7113, #7812, #6879, #5350, #5310, #6883, #5542.
+- **Limits of day 34:** a link over a part of a text object is tagged beside the text, not around its words, so a reader says the text and
+  then the link; auto-tag still refuses comments and form fields, and lists on turned pages, tables without lines (#7066) and markers whose
+  numbers skip stay paragraphs. An XFA radial shading stays one colour, a part of an ellipse is drawn without its fill, and an empty repeat
+  is still laid out once where a script may add rows. WebP is not written, only read; HEIC and AVIF are not read. Zoom to page level still
+  shows the top of the next page under a page in a scrolling view (#4688: the page view is craft-libs'). A paragraph with an underline, or
+  tagged for reading aloud, still nests when edited again. A pattern whose artwork reaches over more than ten steps is cut there. Not done, with the reason: #7923 (an attachment
+  encrypted without its `/Type`: needs the object layer to know which streams attachments are), #4278 (notes that keep their size at every zoom:
+  the page picture would have to be drawn anew for each), #4487, #4797 on XFA forms (their document scripts are not run), #4184, #7604, #5595, #6340 (need the reporters' files).
 - **Day 33 (2026-12-26), the last small leftovers, each with a test:** paragraphs that read back as two after an edit (limit of day 23).
   A sweep put a word, and ten words, into 344 paragraphs of three rows or more in the pdf.js files up to 3 MB: 17 and 41 read back split
   before, 4 and 10 after, and no other paragraph changed. The rows an edit wrote now say where the paragraph goes on
@@ -589,7 +606,7 @@ update the numbers.
   Read Out Loud; full keyboard operation of Brother Pdfly itself and a screen-reader audit.
 - **Evidence:** all 32 checker rules, figure alt text, tag property and sibling order edits, and
   a bounded auto-tag preview exist. Apply writes valid structure and parent-tree links for
-  text-only files, tagging headings by size and weight and marking running headers and footers
+  text-only files, tagging headings by size and weight, typed lists and links, and marking running headers and footers
   as pagination artifacts; it refuses mixed content and existing tags;
   `a11y.keyboard-only` (P0) planned, `a11y.app-screen-reader` partial.
 - **Impact:** most untagged files still need another editor to build their structure; Brother Pdfly itself is

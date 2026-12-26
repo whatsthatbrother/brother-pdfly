@@ -4213,6 +4213,31 @@ fn strips_on_a_page_damaged_partway_are_left_as_they_are() {
     assert_eq!(stream(&doc, damaged), bad);
 }
 
+/// A stamp that draws a page's image larger than the page does keeps the image as sharp as the stamp
+/// needs (#4996); one that draws it smaller changes nothing.
+#[test]
+fn an_image_is_resampled_for_its_largest_use_in_an_annotation_too() {
+    let on_page_and_stamp = |bbox: i64| {
+        let mut doc = Document::new_empty();
+        let img = image(&mut doc, 720, 720, 1, false, None);
+        let p = page(&mut doc, &[("Im", img)], "q 72 0 0 72 0 0 cm /Im Do Q");
+        let look = content(&mut doc, "q 100 0 0 100 0 0 cm /Im Do Q");
+        let mut drawn = stream(&doc, look);
+        for (key, value) in form_entries() {
+            drawn.dict.set(key.as_bytes().to_vec(), value);
+        }
+        drawn.dict.set(b"BBox".to_vec(), Object::Array(vec![0.into(), 0.into(), bbox.into(), bbox.into()]));
+        drawn.dict.set(b"Resources".to_vec(), Object::Dict(resources(xobjects(&[("Im", img)]))));
+        doc.set(look, Object::Stream(drawn));
+        annotate(&mut doc, p, look);
+        effective_resolutions(&doc, &[p])[&img]
+    };
+    // The annotation is 100 points wide: a box of 100 draws the picture at its size, one of 1000 at a tenth.
+    let (as_large, tenth) = (on_page_and_stamp(100), on_page_and_stamp(1000));
+    assert!(as_large < 720.0, "{as_large}");
+    assert_eq!(tenth, 720.0);
+}
+
 /// An image may be drawn larger past the damage in a page's or a form's content, so no image is
 /// resampled for the uses before it.
 #[test]

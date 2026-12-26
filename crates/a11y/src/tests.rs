@@ -1,6 +1,7 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use pdfcraft_cos::{Document, Object};
+use pdfcraft_cos::{Document, ObjRef, Object};
 
 use super::*;
 
@@ -2260,4 +2261,93 @@ fn a_rule_with_nothing_to_look_at_says_so() {
         assert_eq!(status(&empty, rule), Status::Passed, "it still counts as passed");
     }
     assert!(!about(&empty, Rule::TaggedPdf), "every document is looked at for tags");
+}
+
+/// A picture's file name or a program's stand-in is no description (#7730); short real ones are.
+#[test]
+fn alternate_text_that_only_names_a_file_or_stands_in_is_reported() {
+    let found = |alt: &str| {
+        let doc = structure_doc(&[format!("<< /S /Document /K [ << /S /Figure /Alt ({alt}) >> ] >>")]);
+        checked(&doc, &[Rule::FiguresAltText]).result(Rule::FiguresAltText).unwrap().findings.len()
+    };
+    for poor in ["IMG_2041.png", "Picture 1", "picture", "Image", "x", "7"] {
+        assert_eq!(found(poor), 1, "{poor}");
+    }
+    for real in ["Logo", "Picture of a dam", "Figure 3 shows the pump", "OK", "A map of Peja, 2024"] {
+        assert_eq!(found(real), 0, "{real}");
+    }
+}
+
+/// One page of `content` with `annotations`, each an object of its own from 6 on.
+fn annotated_page(content: &str, annotations: &[&str]) -> Document {
+    let listed: Vec<String> = (0..annotations.len()).map(|i| format!("{} 0 R", i + 6)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [{}] /Resources << /Font << /F1 5 0 R >> >> >>",
+            listed.join(" ")
+        ),
+        stream(content),
+        FONT.into(),
+    ];
+    objects.extend(annotations.iter().map(|a| (*a).to_string()));
+    pdf(&objects, "")
+}
+
+fn kinds(doc: &Document) -> Vec<String> {
+    tags(doc).iter().map(|t| t.kind.clone()).collect()
+}
+
+/// A page with links is tagged, each link in a Link element: around the text it covers, beside the text
+/// it covers a part of, and after the page's text where it covers none (#8043).
+#[test]
+fn autotag_text_gives_links_their_elements() {
+    let link =
+        |rect: &str, rest: &str| format!("<< /Type /Annot /Subtype /Link /Rect [{rect}] /A << /S /URI /URI (https://example.org) >> {rest} >>");
+    let content = "BT /F1 12 Tf 20 200 Td (See the site) Tj ET BT /F1 12 Tf 20 150 Td (A long line with a link in it) Tj ET";
+    let (whole, part, none) = (link("18 196 95 214", ""), link("60 146 80 164", "/Contents (Ours)"), link("200 20 260 40", ""));
+    let mut doc = annotated_page(content, &[&whole, &part, &none]);
+    autotag_text(&mut doc).unwrap();
+    assert_eq!(kinds(&doc), ["Document", "P", "Link", "P", "Link", "Link"]);
+    let report = check(&doc, &Options::default());
+    for rule in [Rule::TaggedContent, Rule::TaggedAnnotations, Rule::TabOrder] {
+        assert_eq!(status(&report, rule), Status::Passed, "{rule:?}");
+    }
+    let (mut keys, mut contents) = (HashSet::new(), Vec::new());
+    for number in 6..9 {
+        let annotation = doc.get(ObjRef::new(number, 0));
+        let annotation = annotation.as_dict().unwrap();
+        keys.insert(annotation.int(b"StructParent").unwrap());
+        contents.push(annotation.get(b"Contents").unwrap().as_string().unwrap().to_text());
+    }
+    assert_eq!(keys.len(), 3, "a key each");
+    assert!(!keys.contains(&0), "the page's own key is 0");
+    assert_eq!(contents, ["See the site", "Ours", "https://example.org"], "a description, where it had none");
+}
+
+/// Other annotations still need tags this action does not write, and nothing is changed.
+#[test]
+fn autotag_text_refuses_annotations_other_than_links() {
+    let note = "<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents (Hi) >>";
+    let tagged = "<< /Type /Annot /Subtype /Link /Rect [10 10 30 30] /StructParent 4 >>";
+    for annotation in [note, tagged] {
+        let mut doc = annotated_page("BT /F1 12 Tf 20 200 Td (Text) Tj ET", &[annotation]);
+        assert!(matches!(autotag_text(&mut doc), Err(AutoTagError::Unsupported { page: 1, .. })));
+        assert!(!doc.get(doc.root().unwrap()).as_dict().unwrap().contains(b"StructTreeRoot"));
+    }
+}
+
+/// Typed lines with one kind of marker become a list, which a screen reader announces (#7068).
+#[test]
+fn autotag_text_tags_a_typed_list() {
+    let lines = ["Bring:", "1. Bread", "2. Salt", "Thank you"];
+    let content: String = lines.iter().enumerate().map(|(i, l)| format!("BT /F1 12 Tf 20 {} Td ({l}) Tj ET ", 200 - 14 * i)).collect();
+    let mut doc = annotated_page(&content, &[]);
+    autotag_text(&mut doc).unwrap();
+    assert_eq!(kinds(&doc), ["Document", "P", "L", "LI", "LBody", "LI", "LBody", "P"]);
+    let report = check(&doc, &Options::default());
+    for rule in [Rule::TaggedContent, Rule::ListItems, Rule::LblLBody] {
+        assert_eq!(status(&report, rule), Status::Passed, "{rule:?}");
+    }
 }

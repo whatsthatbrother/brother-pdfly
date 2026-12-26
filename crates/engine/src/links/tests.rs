@@ -322,3 +322,29 @@ fn hosts_are_shown_as_the_browser_receives_them() {
         assert_eq!(document_url(bad), Err(B::Malformed), "{bad}");
     }
 }
+
+#[test]
+fn an_address_without_a_scheme_names_a_pdf_beside_the_document() {
+    use super::beside_document;
+    assert_eq!(beside_document("01 - Contract.pdf"), Some(("01 - Contract.pdf".into(), None)));
+    assert_eq!(beside_document("exhibits/02%20-%20Perizia%C3%A0.PDF#page=3"), Some(("exhibits/02 - Periziaà.PDF".into(), Some(2))));
+    assert_eq!(beside_document(r"exhibits\03.pdf"), Some(("exhibits/03.pdf".into(), None)));
+    let others = [
+        "https://example.com/a.pdf",
+        "file:a.pdf",
+        r"C:\a.pdf",
+        "/etc/a.pdf",
+        r"\\host\a.pdf",
+        "www.example.com/a.pdf",
+        "run.exe",
+        ".pdf",
+        "#page=2",
+        "%ff.pdf",
+        "%2F%2Fhost/a.pdf",
+        "C%3A/a.pdf",
+        "a%0A.pdf",
+    ];
+    for other in others {
+        assert_eq!(beside_document(other), None, "{other}");
+    }
+}

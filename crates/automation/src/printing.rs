@@ -318,8 +318,15 @@ impl Automation {
             "even" => Subset::Even,
             s => return Err(bad(format!("unknown subset {s:?}"))),
         };
-        let pages = print::select_pages(count, a.opt_str("pages")?, &labels, subset, a.opt_bool("reverse")?.unwrap_or(false))
+        let mut pages = print::select_pages(count, a.opt_str("pages")?, &labels, subset, a.opt_bool("reverse")?.unwrap_or(false))
             .map_err(|e| bad(e.to_string()))?;
+        if a.opt_bool("with_comments")?.unwrap_or(false) {
+            let commented: std::collections::HashSet<usize> = doc.info.annotations.iter().filter(|a| a.is_comment()).map(|a| a.page).collect();
+            pages.retain(|p| commented.contains(p));
+            if pages.is_empty() {
+                return Err(bad("none of the pages has a comment"));
+            }
+        }
         let layout = match a.opt_str("layout")?.unwrap_or("fit") {
             "custom" => Layout::Size(SizeMode::Custom(a.opt_num("scale")?.ok_or_else(|| bad("custom needs scale (percent)"))?)),
             "multiple" => {

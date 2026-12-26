@@ -62,6 +62,8 @@ impl PdfCraftApp {
 
         let current = self.views[i].current();
         let selected: Vec<usize> = self.views[i].selected.items.to_vec();
+        let commented: std::collections::BTreeSet<usize> =
+            self.session.get(id).into_iter().flat_map(|d| &d.info.annotations).filter(|a| a.is_comment()).map(|a| a.page).collect();
         let mut keep = std::mem::take(&mut self.print_draft);
         // Leaving Label gives back the paper it replaced (#3564), before the layout resets below.
         if keep.handling == Handling::Label {
@@ -112,6 +114,7 @@ impl PdfCraftApp {
             current_page: current,
             sheet: 0,
             selected,
+            commented: commented.into_iter().collect(),
             which,
             area: None,
             custom_new: None,

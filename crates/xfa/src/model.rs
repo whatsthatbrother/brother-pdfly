@@ -92,6 +92,12 @@ impl Color {
         let c = |v: f64| if v.is_finite() { (v / 255.0).clamp(0.0, 1.0) } else { 0.0 };
         Some(Color([c(r), c(g), c(b)]))
     }
+
+    /// This colour with `part` (0–1) of the way to `other` gone.
+    pub fn towards(self, other: Color, part: f64) -> Color {
+        let part = part.clamp(0.0, 1.0);
+        Color(std::array::from_fn(|i| self.0.get(i).copied().unwrap_or(0.0) * (1.0 - part) + other.0.get(i).copied().unwrap_or(0.0) * part))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -142,6 +148,39 @@ pub struct Border {
     pub edges: [Edge; 4],
     pub corners: [Corner; 4],
     pub fill: Option<Color>,
+    /// What is drawn over the fill's colour.
+    pub over: Over,
+}
+
+/// What a fill draws over its colour (`fill/linear`, `fill/pattern`; XFA 3.3, the fill element). A
+/// stipple is read as the one colour its dots give from afar.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Over {
+    #[default]
+    Nothing,
+    /// The fill's colour shades into this one, towards this side of the box.
+    Linear(Side, Color),
+    /// Lines in this colour, along these directions.
+    Hatch(Hatch, Color),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Right,
+    Bottom,
+    Left,
+    Top,
+}
+
+/// Which lines a pattern draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hatch {
+    pub across: bool,
+    pub down: bool,
+    /// `\\`, falling to the right.
+    pub falling: bool,
+    /// `/`, rising to the right.
+    pub rising: bool,
 }
 
 impl Border {
@@ -799,6 +838,15 @@ pub enum Value {
         edge: Edge,
     },
     Rectangle(Box<Border>),
+    /// Part of the ellipse the box holds, or of the circle where `circular`; angles in degrees, turning
+    /// left from three o'clock.
+    Arc {
+        circular: bool,
+        start: f64,
+        sweep: f64,
+        edge: Edge,
+        fill: Option<Color>,
+    },
 }
 
 impl Value {
@@ -948,6 +996,10 @@ pub struct Template {
     pub drawn_paths: std::collections::BTreeSet<Vec<String>>,
     /// Whether anything in it binds through a data reference.
     pub data_refs: bool,
+    /// Whether a repeating subform its `occur` lets go down to none is left out while the data holds
+    /// none (#4112): in a template no script of which adds or counts instances, as a script finds a
+    /// repeat to add to by the one laid out.
+    pub empty_repeats: bool,
     /// What a user of the template keeps for as long as it lives (see [`TemplateCache`]).
     pub cache: TemplateCache,
 }

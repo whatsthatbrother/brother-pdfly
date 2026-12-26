@@ -10,6 +10,7 @@ use crate::model::{
     Margin, Node, Occur, PageArea, PageRole, PageSet, ParaSpec, Paragraph, Placement, Presence, Prop, Props, Rect, RichText, Run, Script, Stroke,
     Subform, Template, Traversal, Ui, VAlign, Value,
 };
+use crate::model::{Hatch, Over, Side};
 
 /// Deepest element nesting followed (templates are shallow; hostile ones are not).
 const MAX_DEPTH: usize = 64;
@@ -155,13 +156,48 @@ fn parse_fill(n: Option<XmlNode>) -> Option<Color> {
     Some(parse_color(child(n, "color")).unwrap_or(Color::WHITE))
 }
 
+/// What `<fill>` draws over its colour, and that colour, which a stipple changes. A radial shading is
+/// still drawn as its first colour.
+fn parse_over(n: Option<XmlNode>) -> (Option<Color>, Over) {
+    let fill = parse_fill(n);
+    let (Some(n), Some(base)) = (n, fill) else { return (fill, Over::Nothing) };
+    let colour = |n: XmlNode| parse_color(child(n, "color")).unwrap_or(Color::BLACK);
+    if let Some(l) = child(n, "linear") {
+        let side = match l.attribute("type") {
+            Some("toBottom") => Side::Bottom,
+            Some("toLeft") => Side::Left,
+            Some("toTop") => Side::Top,
+            _ => Side::Right,
+        };
+        return (fill, Over::Linear(side, colour(l)));
+    }
+    if let Some(p) = child(n, "pattern") {
+        let mut hatch = Hatch::default();
+        match p.attribute("type") {
+            Some("horizontal") => hatch.across = true,
+            Some("vertical") => hatch.down = true,
+            Some("diagonalLeft") => hatch.falling = true,
+            Some("diagonalRight") => hatch.rising = true,
+            Some("crossDiagonal") => (hatch.falling, hatch.rising) = (true, true),
+            _ => (hatch.across, hatch.down) = (true, true),
+        }
+        return (fill, Over::Hatch(hatch, colour(p)));
+    }
+    if let Some(s) = child(n, "stipple") {
+        let rate = s.attribute("rate").and_then(|r| r.trim().parse::<f64>().ok()).filter(|r| r.is_finite()).unwrap_or(50.0);
+        return (Some(base.towards(colour(s), rate / 100.0)), Over::Nothing);
+    }
+    (fill, Over::Nothing)
+}
+
 /// `<border>`: edges top, right, bottom, left (XFA 3.3 p. 38), the sides not listed drawn as
 /// readers draw them ([`drawn_side`]), not as p. 38's text says.
 fn parse_border(n: Option<XmlNode>) -> Option<Border> {
     let n = n?;
     let edges: Vec<Edge> = children(n, "edge").take(4).map(parse_edge).collect();
     let four = std::array::from_fn(|i| drawn_side(edges.len(), i).and_then(|k| edges.get(k).copied()).unwrap_or_default());
-    Some(Border { presence: Presence::parse(n.attribute("presence")), edges: four, corners: parse_corners(n), fill: parse_fill(child(n, "fill")) })
+    let (fill, over) = parse_over(child(n, "fill"));
+    Some(Border { presence: Presence::parse(n.attribute("presence")), edges: four, corners: parse_corners(n), fill, over })
 }
 
 /// Which of the `listed` edges (or corners) of a border is drawn on side `index`: edges go
@@ -753,9 +789,18 @@ fn parse_value(n: Option<XmlNode>, warnings: &mut Vec<String>) -> Value {
                 return Value::Line { slope_up: c.attribute("slope") == Some("/"), edge: child(c, "edge").map(parse_edge).unwrap_or_default() };
             }
             "rectangle" => {
-                let mut b = parse_border(Some(c)).unwrap_or_default();
-                b.fill = parse_fill(child(c, "fill"));
-                return Value::Rectangle(Box::new(b));
+                return Value::Rectangle(Box::new(parse_border(Some(c)).unwrap_or_default()));
+            }
+            "arc" => {
+                let angle =
+                    |name: &str, usual: f64| c.attribute(name).and_then(|a| a.trim().parse::<f64>().ok()).filter(|a| a.is_finite()).unwrap_or(usual);
+                return Value::Arc {
+                    circular: c.attribute("circular") == Some("1"),
+                    start: angle("startAngle", 0.0) % 360.0,
+                    sweep: angle("sweepAngle", 360.0).clamp(-360.0, 360.0),
+                    edge: child(c, "edge").map(parse_edge).unwrap_or_default(),
+                    fill: parse_over(child(c, "fill")).0,
+                };
             }
             "date" | "time" | "dateTime" | "integer" | "decimal" | "float" | "boolean" => return Value::Text(text_of(c)),
             _ => {}
@@ -994,6 +1039,15 @@ fn parse_events(n: XmlNode) -> Vec<Script> {
         }
     }
     scripts
+}
+
+/// Whether a script of the template may add, remove or count the instances of a repeating subform.
+fn counts_instances(template: XmlNode) -> bool {
+    template
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "script")
+        .filter_map(|n| n.text())
+        .any(|script| ["nstance", ".count", "occur"].iter().any(|word| script.contains(word)))
 }
 
 fn parse_occur(n: Option<XmlNode>) -> Occur {
@@ -1528,6 +1582,7 @@ pub fn parse(xml: &str) -> Result<(Template, Vec<String>), XfaError> {
         embedded_paths: Default::default(),
         drawn_paths: Default::default(),
         data_refs: crate::data::any_data_ref(&root_node, 0),
+        empty_repeats: saved.is_none() && !counts_instances(template),
         cache: Default::default(),
     };
     let mut paths = std::collections::BTreeSet::new();

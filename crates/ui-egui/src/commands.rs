@@ -640,7 +640,11 @@ impl PdfCraftApp {
                             v.view.fit = Fit::None;
                             v.view.zoom = 1.0;
                         }
-                        "view.zoom.page_level" => v.view.fit = Fit::Page,
+                        "view.zoom.page_level" => {
+                            v.view.fit = Fit::Page;
+                            // The whole page, not the part of it scrolled to (#4688).
+                            v.view.go_to(v.current());
+                        }
                         "view.zoom.fit_width" => v.view.fit = Fit::Width,
                         "view.zoom.in" => v.view.zoom_step(true, &ZoomScheme::PHOTOSHOP),
                         "view.zoom.out" => v.view.zoom_step(false, &ZoomScheme::PHOTOSHOP),

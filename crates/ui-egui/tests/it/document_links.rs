@@ -119,12 +119,16 @@ fn harness() -> Harness<'static, PdfCraftApp> {
 }
 
 fn harness_with(pdf: Vec<u8>) -> Harness<'static, PdfCraftApp> {
+    harness_from(None, pdf)
+}
+
+fn harness_from(path: Option<String>, pdf: Vec<u8>) -> Harness<'static, PdfCraftApp> {
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
         crate::support::install_runtime(&cc.egui_ctx);
         {
             let mut app = crate::control::new_app();
             app.set_option(&egui::Context::default(), "language", "en").unwrap();
-            app.open_bytes(&egui::Context::default(), "links.pdf", None, pdf).unwrap();
+            app.open_bytes(&egui::Context::default(), "links.pdf", path, pdf).unwrap();
             app.set_option(&egui::Context::default(), "left", "closed").unwrap();
             app.set_option(&egui::Context::default(), "panel", "none").unwrap();
             app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
@@ -561,6 +565,40 @@ fn a_relative_gotor_waits_for_consent_and_opens_the_resolved_path() {
     assert_eq!(target_doc.path.as_deref(), target.to_str());
     assert_eq!(target_doc.bytes.as_slice(), target_bytes.as_slice());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// [`fixture`] with the page link's address, or the button's action, replaced by `to`, of any length.
+fn fixture_with(from: &str, to: &str) -> Vec<u8> {
+    let pdf = String::from_utf8(fixture()).unwrap();
+    assert!(pdf.contains(from));
+    pdf.replace(from, to).into_bytes()
+}
+
+#[test]
+fn a_link_to_a_file_beside_the_document_asks_and_opens_it_at_its_page() {
+    let _gpu = gpu();
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("exhibit 1.pdf");
+    std::fs::write(&target, linked_pages(2, None)).unwrap();
+    let source = dir.path().join("brief.pdf").to_string_lossy().into_owned();
+    let mut h = harness_from(Some(source), fixture_with(LINK_URL, "exhibit%201.pdf#page=2"));
+    click_link(&mut h);
+    assert_eq!(h.state().pending_link, None, "it is no web address");
+    assert_eq!(h.state().pending_remote_link.as_ref().map(|p| p.path.clone()), Some(target), "asked first, with the whole path");
+    h.get_by_label("Allow").click();
+    support::wait_until(&mut h, "the file beside the document", |app| app.views.len() == 2);
+    assert_eq!(h.state().views[1].current(), 1);
+}
+
+#[test]
+fn a_form_submitted_by_email_offers_the_draft_and_says_what_it_lacks() {
+    let _gpu = gpu();
+    let mail = "mailto:forms@example.com?subject=Form";
+    let mut h = harness_with(fixture_with(&format!("/S /URI /URI ({BUTTON_URL})"), &format!("/S /SubmitForm /F << /FS /URL /F ({mail}) >>")));
+    click_field(&mut h, "web");
+    assert_eq!(h.state().pending_link, pending(mail, LinkOrigin::Button));
+    let notice = support::shown_notice(&h).expect("the reader is told").to_string();
+    assert!(notice.contains("attach"), "{notice}");
 }
 
 #[test]
