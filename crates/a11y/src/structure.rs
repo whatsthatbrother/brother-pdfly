@@ -165,6 +165,8 @@ pub(crate) struct Frame {
     page: Option<usize>,
     /// Has /Alt or /ActualText.
     alt: bool,
+    /// Its only alternate text is [`placeholder`] text.
+    alt_placeholder: bool,
     /// An element above it has alternate text.
     alt_above: bool,
     /// Has a /Summary attribute.
@@ -366,6 +368,7 @@ impl Walker<'_> {
             index: self.opened,
             page,
             alt,
+            alt_placeholder: kind == Kind::Figure && !self.has_text(d, b"ActualText") && self.text(d, b"Alt").is_some_and(|t| placeholder(&t)),
             alt_above: self.frames.last().is_some_and(|p| p.alt || p.alt_above),
             summary: attr_int(&attrs, b"Summary").is_some(),
             col_span: span(&attrs, b"ColSpan"),
@@ -409,7 +412,13 @@ impl Walker<'_> {
 
     /// Whether `key` holds a string with some text in it.
     fn has_text(&self, d: &Dict, key: &[u8]) -> bool {
-        d.get(key).map(|o| self.doc.resolve(o)).and_then(|o| o.as_string().map(|s| !s.to_text().trim().is_empty())).unwrap_or(false)
+        self.text(d, key).is_some()
+    }
+
+    /// The text under `key`, without the space around it, when there is any.
+    fn text(&self, d: &Dict, key: &[u8]) -> Option<String> {
+        let text = d.get(key).map(|o| self.doc.resolve(o))?.as_string()?.to_text().trim().to_string();
+        (!text.is_empty()).then_some(text)
     }
 
     /// The standard type of `ty`, following the role map (a bounded number of steps).
@@ -691,6 +700,20 @@ fn subject_of(kind: Kind) -> &'static [Rule] {
     }
 }
 
+/// Whether `alt` is what programs write when nobody described a picture (#7730): a picture file's name,
+/// `Picture 1`, or a lone letter, digit or mark. A single Han or kana character can be a real word.
+fn placeholder(alt: &str) -> bool {
+    let lower = alt.to_ascii_lowercase();
+    let word = lower.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, ' ' | '_' | '-' | '#'));
+    let file = lower.rsplit_once('.').is_some_and(|(name, ending)| {
+        !name.is_empty()
+            && matches!(ending, "png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "webp" | "svg" | "emf" | "wmf" | "heic" | "avif")
+    });
+    let mut letters = alt.chars();
+    let lone = letters.next().is_some_and(|c| c.is_ascii()) && letters.next().is_none();
+    file || lone || matches!(word, "picture" | "image" | "img" | "figure" | "photo" | "graphic" | "untitled")
+}
+
 impl Visitor for Checks {
     fn enter(&mut self, ancestors: &[Frame], e: &Frame) {
         let parent = ancestors.last().map(|p| p.kind);
@@ -704,6 +727,11 @@ impl Visitor for Checks {
         match e.kind {
             Kind::Figure if !e.alt && !e.alt_above => {
                 self.add(Rule::FiguresAltText, e.index, || finding(e, "no alternate text"));
+            }
+            Kind::Figure if e.alt_placeholder => {
+                self.add(Rule::FiguresAltText, e.index, || {
+                    finding(e, "its alternate text looks like a file name or a placeholder, not a description")
+                });
             }
             Kind::Formula if !e.alt && !e.alt_above => {
                 self.add(Rule::OtherElementsAltText, e.index, || finding(e, "no alternate text"));

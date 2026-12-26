@@ -175,7 +175,14 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     // staging file is written, flushed (delayed writeback failures surface before the
     // destination is replaced or a document marked clean), closed and renamed; a failure at any
     // step removes it and leaves the destination as it was.
-    craft::atomic::atomic_write(path, bytes).map_err(|e| failed(format!("{}: {e}", path.display())))
+    let zone = pdfcraft_platform::zone::zone_of(path);
+    craft::atomic::atomic_write(path, bytes).map_err(|e| failed(format!("{}: {e}", path.display())))?;
+    // Windows: a file from the internet stays marked as one when it is saved over (#7887). Best
+    // effort: the bytes are written whether or not the volume keeps the mark.
+    if let Some(zone) = zone {
+        let _ = pdfcraft_platform::zone::mark_with(path, &zone);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

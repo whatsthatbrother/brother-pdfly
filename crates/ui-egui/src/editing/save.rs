@@ -550,6 +550,8 @@ impl PdfCraftApp {
         #[cfg(target_arch = "wasm32")]
         let Some(snapshot) = self.delivery_snapshot(id, bytes.clone()) else { return false };
         let intent = if target == SaveTarget::InPlace { WriteIntent::Save } else { WriteIntent::SaveAs };
+        #[cfg(not(target_arch = "wasm32"))]
+        let zone = pdfcraft_platform::zone::zone_of(dest);
         let to_page = match self.host.files().write(dest, &bytes, intent) {
             Ok(to_page) => to_page,
             Err(e) => {
@@ -560,6 +562,10 @@ impl PdfCraftApp {
         // Windows: a tab opened from an attachment keeps its parent's Mark-of-the-Web (#7888).
         #[cfg(not(target_arch = "wasm32"))]
         if !to_page {
+            // The file replaced keeps its own mark (#7887).
+            if let Some(zone) = zone {
+                Self::mark_written(dest, &zone);
+            }
             self.mark_written_from(id, dest);
         }
         // Our own write is not a change on disk to reload (#431), and the flow is free again.

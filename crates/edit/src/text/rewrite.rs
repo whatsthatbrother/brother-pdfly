@@ -1483,13 +1483,17 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
         BlockPlan { block: b, lines, style, emit, after: drawn_from, movement, state: o_state, tm, size, underline: style.underline == Some(true) };
     let mut block_ops = block_ops(&plan, &writer, &wrapped, &gaps, font.show_font.clone())?;
     let on_top = crate::lift_on_top(over, &mut block_ops);
-    block_ops.extend(after.ops().into_iter().filter(|op| !op.is("Tf") || after.font.is_some()));
+    let mut tags = super::tagged::kept(doc, &p.dict, &ops, &dropped)?;
+    let replaced = super::emptied_block(&ops, at, &dropped).filter(|r| !split && !tags.keys().any(|i| r.contains(i)));
+    // In the place of a whole `q … Q`, the state after the block is the one before it.
+    if replaced.is_none() {
+        block_ops.extend(after.ops().into_iter().filter(|op| !op.is("Tf") || after.font.is_some()));
+    }
     if split {
         block_ops.insert(0, Op::new("ET", vec![]));
         block_ops.extend(reopen_text_object(emit.tlm, emit.tm, after.font.as_ref().map(|(_, size)| *size), after.scale));
     }
     let mut advances = dropped_advances(doc, &ops, &res, &dropped);
-    let mut tags = super::tagged::kept(doc, &p.dict, &ops, &dropped)?;
     // What the text takes: past its old box only where it grew, wrapped into more rows or moved.
     let drawn = wrapped.iter().map(|(l, _, _)| advance.of(l)).fold(0.0, f64::max);
     let taller = wrapped.len() > members.len() || size > old_size;
@@ -1501,6 +1505,9 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
             return (vec![clip], false);
         }
         let mut insert = if i == at { std::mem::take(&mut block_ops) } else { Vec::new() };
+        if replaced.as_ref().is_some_and(|r| r.contains(&i)) {
+            return (insert, false);
+        }
         let keep = !dropped.contains(&i);
         insert.extend(dropped_side_effects(&ops, i, keep, split.then_some(start)));
         insert.extend(advances.remove(&i));

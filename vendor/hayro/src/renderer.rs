@@ -757,6 +757,14 @@ fn may_paint_rect(rect: Rect, transform: Affine, width: u16, height: u16) -> boo
 /// scaled matrix stays far below it.
 const SNAP_SKEW: f64 = 0.01;
 
+/// Brother Pdfly patch: whether `transform`, from source to device pixels, turns an image `width` samples
+/// wide by an angle its rows show on the device's grid: neither along an axis nor within [`SNAP_SKEW`] of it.
+fn needs_smooth_turn(transform: &Affine, width: u32) -> bool {
+    let [a, b, ..] = transform.as_coeffs();
+    let across = |scale: f64| (scale * f64::from(width)).abs() > SNAP_SKEW;
+    across(a) && across(b)
+}
+
 /// PdfCraft patch: the whole-pixel device rectangle of a shrunk image whose axes lie along the
 /// device's, as `(width, height, transform)`: the size to shrink it to (along its own axes) and
 /// the transform that draws that raster 1:1, one source-axis step a whole device pixel. Upright,
@@ -1468,6 +1476,12 @@ impl Renderer {
         } else {
             None
         };
+        // Brother Pdfly patch: a shrunk image turned by anything but a quarter turn can't land on whole
+        // pixels, so its averaged samples are sampled a second time. Nearest-neighbour then dropped and
+        // doubled them, which broke thin lines into steps (#7219); bilinear keeps them.
+        if area && snapped.is_none() && needs_smooth_turn(&cur_transform, source_width) {
+            quality = ImageQuality::Medium;
+        }
         let (new_width, new_height) = snapped.map_or((new_width, new_height), |s| (s.0, s.1));
         // PdfCraft patch: an area shrink never enlarges. A side drawn at or above its resolution
         // (an image shrunk across and stretched down, as a 204 × 98 dpi fax is, or a snapped side
@@ -1656,6 +1670,8 @@ impl Renderer {
         size: (u16, u16),
         initial_transform: Affine,
         is_stroke: bool,
+        // Brother Pdfly patch: how many neighbours reach into the cell on each axis.
+        (across, along): (u32, u32),
     ) -> Arc<Pixmap> {
         if let Some(cell) = key.and_then(|key| self.tiling_cells.get(&key)) {
             return cell;
@@ -1682,7 +1698,17 @@ impl Renderer {
             image_transparency_stack: Vec::new(),
             ink: InkState::default(),
         };
-        t.interpret(&mut renderer, initial_transform, is_stroke);
+        // Brother Pdfly patch: artwork past the step belongs to the cells after it too (#6739), so
+        // the cells before this one are drawn first, where they reach into it.
+        for row in (0..=along).rev() {
+            for column in (0..=across).rev() {
+                let back = (
+                    -f64::from(column) * f64::from(size.0),
+                    -f64::from(row) * f64::from(size.1),
+                );
+                t.interpret(&mut renderer, Affine::translate(back) * initial_transform, is_stroke);
+            }
+        }
         let mut pix = offscreen_pixmap(size.0, size.1, true);
         renderer.ctx.flush();
         let mut resources = vello_cpu::Resources::default();
@@ -2056,7 +2082,7 @@ impl Renderer {
                                 pixels: (pix_width, pix_height),
                                 scale: (u64::from(xs.to_bits()), u64::from(ys.to_bits())),
                             });
-                            let pix = self.tiling_cell(&t, key, (pix_width, pix_height), initial_transform, is_stroke);
+                            let pix = self.tiling_cell(&t, key, (pix_width, pix_height), initial_transform, is_stroke, (0, 0));
                             paint_transform = path_transform.inverse() * t.matrix * initial_transform.inverse();
                             let image = Image {
                                 image: ImageSource::Pixmap(pix),
@@ -2099,7 +2125,12 @@ impl Renderer {
                             pixels: (pix_width, pix_height),
                             scale: (xs.to_bits(), ys.to_bits()),
                         });
-                        let pix = self.tiling_cell(&t, key, (pix_width, pix_height), initial_transform, is_stroke);
+                        let reaching = (
+                            cells_reaching_in(bbox.width(), t.x_step),
+                            cells_reaching_in(bbox.height(), t.y_step),
+                        );
+                        let pix =
+                            self.tiling_cell(&t, key, (pix_width, pix_height), initial_transform, is_stroke, reaching);
 
                         // TODO: Fix these
                         if t.x_step < 0.0 {
@@ -3195,6 +3226,14 @@ pub fn tiling_cell_scale(scale: f32, step: f32, max_pixels: f32) -> f32 {
     } else {
         scale
     }
+}
+
+/// Brother Pdfly patch: how many cells before one, on an axis, have a `/BBox` that reaches into it: those
+/// `side` spans past the `step` (#6739). None for a sliver under a hundredth of the step, which only
+/// rounding makes, nor for a mirrored axis; ten at most, so a cell is never drawn more than 121 times.
+pub(crate) fn cells_reaching_in(side: f64, step: f32) -> u32 {
+    let spans = side / f64::from(step);
+    if spans.is_finite() && spans > 1.01 { (spans - 0.01).min(10.0) as u32 } else { 0 }
 }
 
 /// PdfCraft patch (25): the side of a tiling cell pixmap in pixels, and the scale to draw the

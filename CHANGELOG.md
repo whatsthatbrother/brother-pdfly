@@ -8,6 +8,17 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Print ▸ Pages with comments** prints only the pages somebody commented on.
+- **Repeat on other pages**, in a comment's menu, copies the selected comments, a redaction mark among them, to the same place on the pages
+  chosen.
+- **WebP pictures** become PDFs and can be added to pages, also when their name says `.jpg`, as browsers save them. A HEIC or AVIF picture
+  is named for what it is when it can't be read.
+- **Links to a PDF in the same folder**, as Word writes them, open it, after asking, at the page the link names.
+- **Forms sent by email** offer the message in your email app. The form itself is still yours to attach, and the app says so.
+- **Automatic tags** also work on pages with links, and typed lists become lists. A page with a link was refused.
+- **Accessibility check:** alternate text that is only a file name, "Picture 1" or a single letter is reported.
+- **XFA forms:** arcs and circles, patterned fills, shadings along one side and stipples are drawn.
+
 - **Text that runs up or down the page** is edited as it stands: the box, the caret and the typing follow it. The editor used to open
   level, over the text, and too large on turned pages.
 - **Links:** the actions after a link's script run once the script is done, and scripts after other actions run too.
@@ -28,6 +39,14 @@
 
 ### Fixed
 
+- **Patterns** whose artwork is larger than their step are drawn whole. The part past the step was missing, sometimes all of it.
+- **Pictures turned by a few degrees** and drawn small keep their thin lines and edges smooth.
+- **Editing the same paragraph many times** no longer adds to the page each time.
+- **Pages inserted from another form** keep the font of their fields when a value changes. It turned into Helvetica.
+- **Reduce File Size** keeps a picture sharp enough for the stamp that shows it largest, not only for the page.
+- **XFA forms:** a part that may be absent, and has no data, is left out where no script adds one.
+- **Zoom to page level** shows the whole page being read, also from halfway down it.
+- **Files from the internet** stay marked as such by Windows when they are saved in place.
 - **Window buttons on Windows:** the old Windows title bar no longer flashes when the window is maximized or restored, and Maximize lights
   up and shows its tooltip like the others.
 - **JPEG 2000 pictures** with a mask or colours of their own can be copied and exported, and Word, PowerPoint, HTML and RTF files contain them.

@@ -2929,26 +2929,32 @@ pub(crate) fn rewrite_styled_block(
     push_whole_paragraph_marker(&mut block_ops, marked, "EMC");
     block_ops.push(Op::new("Q", vec![]));
     let on_top = crate::lift_on_top(over, &mut block_ops);
-    block_ops.extend(after.ops());
-    if split {
-        block_ops.insert(0, Op::new("ET", vec![]));
-        block_ops.extend(crate::text::reopen_text_object(o.tlm, o.tm, after.font.as_ref().map(|(_, size)| *size), after.scale));
-    }
     // A kept source row sits outside `block_ops`. Bound the whole paragraph when a marker is
     // safe. The close is not part of `block_ops`: that vector can end inside a text object
     // when the rewrite splits one, and a kept row's operators come later in the stream.
     let marker = if marked { None } else { paragraph_marker(block, lines, &ops) };
+    let mut tags = crate::text::tagged::kept(doc, &p.dict, &ops, &drop)?;
+    let replaced = crate::text::emptied_block(&ops, at, &drop)
+        .filter(|r| !split && marker.is_none() && !tags.keys().any(|i| r.contains(i)) && !kept.contains(&true));
+    // In the place of a whole `q … Q`, the state after the block is the one before it.
+    block_ops.extend(replaced.is_none().then(|| after.ops()).into_iter().flatten());
+    if split {
+        block_ops.insert(0, Op::new("ET", vec![]));
+        block_ops.extend(crate::text::reopen_text_object(o.tlm, o.tm, after.font.as_ref().map(|(_, size)| *size), after.scale));
+    }
     // A dropped `'` or `"` leaves its line move and spacing, and a dropped show its advance.
     let mut advances = crate::text::dropped_advances(doc, &ops, &res, &drop);
-    let mut tags = crate::text::tagged::kept(doc, &p.dict, &ops, &drop)?;
     let split_at = split.then_some(start);
     let mut clips = HashMap::new();
     if axes == Matrix::IDENTITY {
         let need = moved_box([drawn[0], drawn[1], drawn[2], source_block.rect[3] + grown_above(largest, first.size, draft)], [dx, dy]);
         clips = roomier_clips(&ops, source_lines, &drop, first_op_after_damage(&streams, &pieces, &ops), need);
     }
-    let gone: std::collections::HashSet<usize> = drop.iter().chain(clips.keys()).copied().collect();
+    let gone: std::collections::HashSet<usize> = drop.iter().chain(clips.keys()).copied().chain(replaced.clone().into_iter().flatten()).collect();
     let left_behind = |i: usize, keep: bool| {
+        if replaced.as_ref().is_some_and(|r| r.contains(&i)) {
+            return Vec::new();
+        }
         if let Some(clip) = clips.remove(&i) {
             return vec![clip];
         }

@@ -7644,6 +7644,11 @@ fn printing_through_tools() {
         Err(ToolError::InvalidArgs(m)) if m.contains("options.InputSlot")
     ));
     let n = ok(&mut a, "doc_info", json!({ "doc": doc }))["document"]["pages"].as_u64().unwrap();
+    // Only the pages with a comment (#7015): none so far, then one.
+    let commented = json!({ "doc": doc, "with_comments": true, "layout": "actual", "path": "commented.pdf" });
+    assert!(matches!(a.call("doc_print", &commented), Err(ToolError::InvalidArgs(m)) if m.contains("comment")));
+    ok(&mut a, "comment_add", json!({ "doc": doc, "page": n, "type": "note", "at": [20, 20], "contents": "Check", "author": "Ada" }));
+    assert_eq!(ok(&mut a, "doc_print", commented)["sheets"].as_u64(), Some(1));
     let r = ok(&mut a, "doc_print", json!({ "doc": doc, "layout": "multiple", "per_sheet": 4, "path": "sheets.pdf" }));
     assert_eq!(r["sheets"].as_u64(), Some(n.div_ceil(4)));
     let printed = ok(&mut a, "doc_open", json!({ "path": "sheets.pdf" }))["doc"].as_u64().unwrap();

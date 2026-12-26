@@ -431,7 +431,89 @@ fn walk_pages(doc: &Document, pages: &[ObjRef], reporting: bool, tick: &mut dyn 
         walk.out.values_mut().for_each(|v| v.ppi = f64::INFINITY);
         walk.defaults.extend(walk.out.keys().map(|r| r.num));
     }
+    if !reporting {
+        in_appearances(doc, pages, &mut walk.out, &walk.read);
+    }
     Ok(PagesWalked { images: walk.out, inline: walk.inline, defaults: walk.defaults, read: walk.read })
+}
+
+/// Lowers the resolution of each image of `images`, those the pages draw, to what it has in the appearance
+/// of an annotation that draws it larger, such as a stamp's (#4996). An image only annotations draw is
+/// not added, so it stays as it is. When an appearance can't be read whole, the images used other than
+/// where the pages' walk (`read`) looked are not resampled.
+fn in_appearances(doc: &Document, pages: &[ObjRef], images: &mut HashMap<ObjRef, ImageMeasurement>, read: &Read) {
+    if images.is_empty() {
+        return;
+    }
+    let mut walk = Walk {
+        doc,
+        path: Vec::new(),
+        walked: HashSet::new(),
+        seen: HashSet::new(),
+        rewalks: 0,
+        budget: DecodeBudget::page(),
+        complete: true,
+        out: HashMap::new(),
+        inline: Vec::new(),
+        reporting: false,
+        defaults: HashSet::new(),
+        read: Read::default(),
+    };
+    for p in pages {
+        let page = doc.get(*p);
+        let Some(page) = page.as_dict() else { continue };
+        let Some(annots) = page.get(b"Annots").map(|a| doc.resolve(a)) else { continue };
+        walk.budget = DecodeBudget::page();
+        let unit = pdfcraft_model::Page { obj: *p, dict: page.clone() }.user_unit(doc);
+        for annot in annots.as_array().into_iter().flatten() {
+            let annot = doc.resolve(annot);
+            let Some(annot) = annot.as_dict() else { continue };
+            let Some(ap) = annot.get(b"AP").map(|ap| doc.resolve(ap)) else { continue };
+            for (_, state) in ap.as_dict().into_iter().flat_map(|ap| ap.iter()) {
+                // One appearance, or one for each state.
+                let held = doc.resolve(state);
+                let looks: Vec<ObjRef> = match (&*held, state.as_ref()) {
+                    (Object::Stream(_), Some(r)) => vec![r],
+                    (Object::Dict(states), _) => states.iter().filter_map(|(_, look)| look.as_ref()).collect(),
+                    _ => continue,
+                };
+                for look in looks {
+                    if let Object::Stream(s) = &*doc.get(look) {
+                        let fit = fitted(doc, annot, &s.dict, unit);
+                        walk.form(look, s, (&Dict::new(), look), fit, false);
+                    }
+                }
+            }
+        }
+    }
+    let missed = if walk.complete { HashSet::new() } else { used_elsewhere(doc, &images.keys().map(|r| r.num).collect(), read) };
+    for (r, image) in images.iter_mut() {
+        if missed.contains(&r.num) {
+            image.ppi = f64::INFINITY;
+        } else if let Some(larger) = walk.out.get(r).filter(|m| m.ppi < image.ppi) {
+            image.ppi = larger.ppi;
+        }
+    }
+}
+
+/// The scale an annotation's appearance is drawn at: its `/BBox`, through its `/Matrix`, on the
+/// annotation's `/Rect` (ISO 32000-2 §12.5.5). As it is where either has no size.
+fn fitted(doc: &Document, annot: &Dict, look: &Dict, unit: f64) -> Matrix {
+    let rect = |d: &Dict, key: &[u8]| -> Option<[f64; 4]> {
+        let sides = doc.resolve(d.get(key)?).as_array()?.iter().map(|v| doc.resolve(v).as_f64()).collect::<Option<Vec<_>>>()?;
+        <[f64; 4]>::try_from(sides).ok()
+    };
+    let scale = |to: f64, from: f64| if from > 1e-6 && to > 1e-6 && (to / from).is_finite() { to / from } else { 1.0 };
+    let (sx, sy) = match (rect(annot, b"Rect"), rect(look, b"BBox")) {
+        (Some([x0, y0, x1, y1]), Some([bx0, by0, bx1, by1])) => {
+            let m = look.get(b"Matrix").map(|m| doc.resolve(m)).and_then(|m| m.as_array().map(|a| Matrix::from_operands(a))).flatten();
+            let [a, b, c, d, ..] = m.unwrap_or(Matrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0])).0;
+            let (w, h) = ((bx1 - bx0).abs(), (by1 - by0).abs());
+            (scale((x1 - x0).abs(), a.abs() * w + c.abs() * h), scale((y1 - y0).abs(), b.abs() * w + d.abs() * h))
+        }
+        _ => (1.0, 1.0),
+    };
+    Matrix([sx * unit, 0.0, 0.0, sy * unit, 0.0, 0.0])
 }
 
 /// Whether image `r` is one [`one_bit`] may make grey: eight-bit `DeviceRGB`, not in an image codec.

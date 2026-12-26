@@ -583,6 +583,39 @@ fn print_dialog_prints_the_selected_pages() {
     assert!(h.state().print_draft.selected.is_empty());
 }
 
+/// A reviewed document can print the pages with comments alone (#7015); one without comments isn't asked.
+#[test]
+fn the_pages_with_comments_print_alone() {
+    use pdfcraft_ui_egui::PrintWhich;
+    let mut h = harness();
+    h.open();
+    assert!(h.state().print_draft.commented.is_empty());
+    h.close();
+    let commented = {
+        let mut session = pdfcraft_engine::Session::new();
+        let blank = session.create_blank(200.0, 300.0, 4).unwrap();
+        let id = session.open("reviewed.pdf", None, blank, None).unwrap();
+        for page in [1, 3] {
+            let shape = pdfcraft_engine::Shape::Rectangle { rect: [20.0, 20.0, 60.0, 60.0] };
+            let style = pdfcraft_engine::Style::default_for(&shape);
+            let square = pdfcraft_engine::NewAnnotation { page, shape, style, contents: "Look".into(), author: "R".into() };
+            session.apply(id, pdfcraft_engine::Edit::AddAnnotation(square)).unwrap();
+        }
+        session.save_bytes(id).unwrap().as_ref().clone()
+    };
+    let ctx = h.ctx.clone();
+    h.state_mut().open_bytes(&ctx, "reviewed.pdf", None, commented).unwrap();
+    h.run_steps(3);
+    h.open();
+    assert_eq!((h.state().print_draft.which, h.pager()), (PrintWhich::All, (1, 4)), "offered, not chosen");
+    h.set("which", json!("commented"));
+    assert_eq!(h.pager(), (1, 2));
+    h.pick(None);
+    h.ok();
+    let doc = pdfcraft_cos::Document::open(h.saved(0)).unwrap();
+    assert_eq!(pdfcraft_model::pages(&doc).len(), 2);
+}
+
 #[test]
 fn invalid_ranges_are_explained_in_the_preview() {
     let mut h = harness();

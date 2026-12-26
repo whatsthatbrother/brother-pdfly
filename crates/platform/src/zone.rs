@@ -67,6 +67,20 @@ pub fn mark_with(target: &Path, zone: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// The zone the file at `path` carries, to give back to the file that replaces it (#7887). `None` where
+/// there is none, and off Windows.
+pub fn zone_of(path: &Path) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        read_zone(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// `path`'s `Zone.Identifier` stream, when it has one that reads as a zone.
 #[cfg(windows)]
 pub fn read_zone(path: &Path) -> Option<Vec<u8>> {

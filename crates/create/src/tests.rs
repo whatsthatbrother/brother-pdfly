@@ -363,6 +363,14 @@ fn bmp_gif_and_multi_page_tiff_images() {
     assert_eq!(media(&pages(&doc)[2]), [0.0, 0.0, 2.0, 1.0], "4×2 px at 144 dpi");
     assert_eq!(image_of(&doc, 2).name(b"ColorSpace"), Some(&b"DeviceGray"[..]));
     assert!(matches!(from_images(&[("x.webp".into(), b"RIFF0000WEBP".to_vec())]), Err(CreateError::Image(..))));
+    // A WebP picture a browser saved under a JPEG's name (#5311).
+    let webp = craft_image_codecs::encode(&gif_img, craft_image_codecs::Format::WebP, &craft_image_codecs::EncodeOptions::default()).unwrap();
+    assert_eq!(source_kind("photo.jpg", &webp), Some(SourceKind::Image));
+    let doc = from_images(&[("photo.jpg".into(), webp)]).unwrap();
+    assert!(image_of(&reopen(&doc), 0).contains(b"SMask"), "WebP transparency");
+    // One that can't be read is named for what it is.
+    let heic = [&[0, 0, 0, 24][..], b"ftypheic", &[0; 16]].concat();
+    assert!(matches!(from_images(&[("photo.jpg".into(), heic)]), Err(CreateError::Image(_, why)) if why.contains("HEIC")));
 }
 
 /// #4937: a BMP whose header gives the pixel data's offset as 0 is placed as the same image as

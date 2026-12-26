@@ -5907,3 +5907,36 @@ fn comment_menu_rows_follow_permissions_and_run_their_action() {
     }
     attachment_page_menu_row();
 }
+
+/// A redaction area marked on one page is marked in the same place on the others, in one step to undo (#3257).
+#[test]
+fn a_redaction_mark_is_repeated_on_the_other_pages() {
+    use pdfcraft_engine::{Edit, NewAnnotation, Shape, Style};
+    let mut h = selected_square();
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_edit(&ctx, Edit::InsertBlankPage { at: 1, width: 300.0, height: 400.0 });
+    let rect = [40.0, 110.0, 140.0, 150.0];
+    let shape = Shape::Redact { quads: vec![pdfcraft_engine::rect_quad(rect)], overlay: "Gone".into(), look: Default::default() };
+    let style = Style { fill: Some([0.0, 0.0, 1.0]), ..Style::default_for(&shape) };
+    let mark = NewAnnotation { page: 0, shape, style, contents: String::new(), author: "R".into() };
+    h.state_mut().apply_edit(&ctx, Edit::AddAnnotation(mark));
+    let marks = |h: &Harness<'static, PdfCraftApp>| -> Vec<(usize, usize, [f32; 4])> {
+        comments(h).iter().filter(|a| a.subtype == "Redact").map(|a| (a.page, a.index, a.rect)).collect()
+    };
+    let before = marks(&h);
+    let &[(0, index, place)] = before.as_slice() else { panic!("{before:?}") };
+    h.state_mut().views[0].session.comments.select_only((0, index));
+    h.state_mut().views[0].go_to_page(0);
+    h.run_steps(4);
+    right_click_pt(&mut h, (90.0, 130.0));
+    h.get_by_label("Repeat on other pages…").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Dialog, "Repeat on Other Pages");
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let id = h.state().views[0].id;
+    let count = h.state().session.get(id).unwrap().info.pages.len();
+    let marked: Vec<(usize, [f32; 4])> = marks(&h).iter().map(|m| (m.0, m.2)).collect();
+    assert!(count > 2 && marked == (0..count).map(|page| (page, place)).collect::<Vec<_>>(), "{marked:?} of {count}");
+    assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Repeat on other pages"));
+}

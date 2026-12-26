@@ -161,3 +161,27 @@ fn a_shrunk_image_on_a_turned_page_is_the_upright_render_turned() {
         }
     }
 }
+
+/// A thin line in a picture turned by a few degrees and drawn at a quarter of its resolution keeps its weight
+/// along its length (#7219): sampling the averaged picture nearest-neighbour doubled and dropped its pixels.
+#[test]
+fn a_turned_shrunk_image_keeps_its_thin_lines_even() {
+    const SIDE: usize = 600;
+    let samples: Vec<u8> = (0..SIDE * SIDE).map(|i| if (298..302).contains(&(i / SIDE)) { 0 } else { 255 }).collect();
+    let (sin, cos) = 8f64.to_radians().sin_cos();
+    let content = format!("q {} {} {} {} 40 20 cm /Im Do Q", 150.0 * cos, 150.0 * sin, -150.0 * sin, 150.0 * cos);
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /XObject << /Im 5 0 R >> >> >>".to_vec(),
+        stream("", content.as_bytes()),
+        stream(&format!("/Type /XObject /Subtype /Image /Width {SIDE} /Height {SIDE} /ColorSpace /DeviceGray /BitsPerComponent 8"), &samples),
+    ];
+    let mut renderer = PageRenderer::new(Arc::new(pdf(&objects)), RenderConfig::default());
+    let page = renderer.render(RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+    // The ink in each column the line crosses, between the picture's turned sides.
+    let ink = |x: usize| -> u32 { (0..200).map(|y| 255 - u32::from(page.rgba[(y * 200 + x) * 4])).sum() };
+    let columns: Vec<u32> = (60..150).map(ink).collect();
+    let (least, most) = (columns.iter().min().unwrap(), columns.iter().max().unwrap());
+    assert!(*least > 150 && *most < least * 3 / 2, "{columns:?}");
+}

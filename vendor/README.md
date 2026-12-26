@@ -3,10 +3,12 @@
 ## hayro
 
 The page rasterizer, from storytold/craft-libs `3d597d241e1480be136940bfa5b5ec39f19d73ee` (`vendor/hayro`, itself
-hayro 0.7.1 with that project's patches), under its MIT and Apache-2.0 licences. Two changes of ours, marked
+hayro 0.7.1 with that project's patches), under its MIT and Apache-2.0 licences. Changes of ours, marked
 `Brother Pdfly patch`: `src/spare_letters.rs` draws Greek and Cyrillic letters that the standard faces standing in for a
 font the file lacks don't have, from the face the host names (`hayro::set_spare_letters`; tested in `crates/render`), and `src/screen_text.rs` fits small upright text to the rows of pixels while a page is drawn for the
-screen (`hayro::with_screen_text`). Its tests are in that file; the workspace leaves `vendor/` out, so
+screen (`hayro::with_screen_text`). In `src/renderer.rs`, a tiling pattern's cell also shows
+the cells before it that reach into it (`cells_reaching_in`, #6739), and a shrunk picture turned by anything but a quarter turn is sampled
+bilinearly (`needs_smooth_turn`, #7219); both are tested in `crates/render`. The tests of `screen_text.rs` are in that file; the workspace leaves `vendor/` out, so
 they run only by hand, inside `vendor/hayro`, with `cargo test --lib --config <file>` and the workspace's other
 `[patch.crates-io]` entries in that file. When craft-libs moves to a new `rev`,
 copy its `vendor/hayro` here and put the patches back.

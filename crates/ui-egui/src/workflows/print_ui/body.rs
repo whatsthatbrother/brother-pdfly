@@ -17,8 +17,14 @@ use super::draft::{CUSTOM_SCALE, Handling, IMAGE_DPI, PrintDraft, Which};
 use crate::print_paper::CustomPaper;
 use crate::units::Unit;
 
-const WHICH: [(Which, &str); 5] =
-    [(Which::All, "all"), (Which::Current, "current"), (Which::Range, "range"), (Which::Area, "area"), (Which::Selected, "selected")];
+const WHICH: [(Which, &str); 6] = [
+    (Which::All, "all"),
+    (Which::Current, "current"),
+    (Which::Range, "range"),
+    (Which::Area, "area"),
+    (Which::Selected, "selected"),
+    (Which::Commented, "commented"),
+];
 const HANDLING: [(Handling, &str); 5] = [
     (Handling::Size, "size"),
     (Handling::Poster, "poster"),
@@ -322,6 +328,9 @@ fn pages_section(d: &PrintDraft, count: usize, units: Unit, has_area: bool) -> P
     // Offered only when pages were picked before the dialog opened.
     if !d.selected.is_empty() {
         which.push((Which::Selected, lbl(format!("{} ({})", tl!("Selected pages"), d.selected.len()))));
+    }
+    if !d.commented.is_empty() {
+        which.push((Which::Commented, lbl(format!("{} ({})", tl!("Pages with comments"), d.commented.len()))));
     }
     let subset = options(
         &SUBSET,

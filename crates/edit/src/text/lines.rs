@@ -290,6 +290,32 @@ pub(crate) fn joined(streams: &[ContentStream]) -> Pieces {
     Pieces::join(&streams.iter().map(|s| s.data.as_slice()).collect::<Vec<_>>())
 }
 
+/// The outermost `q … Q` that starts right before the text object at operator `bt` and paints nothing once
+/// the shows in `gone` are removed: an earlier rewrite's block, which the new one takes the place of whole.
+/// Left there, each rewrite of a paragraph would nest in the one before (#3510).
+pub(crate) fn emptied_block(ops: &[Op], bt: usize, gone: &std::collections::HashSet<usize>) -> Option<std::ops::RangeInclusive<usize>> {
+    const QUIET: [&[u8]; 33] = [
+        b"BT", b"ET", b"Tf", b"Tc", b"Tw", b"Tz", b"TL", b"Ts", b"Tr", b"Td", b"TD", b"Tm", b"T*", b"g", b"G", b"rg", b"RG", b"k", b"K", b"cs",
+        b"CS", b"sc", b"SC", b"scn", b"SCN", b"w", b"J", b"j", b"M", b"d", b"cm", b"gs", b"ri",
+    ];
+    ops.get(bt).filter(|op| op.is("BT"))?;
+    let before = ops.get(..bt)?;
+    let first = before.iter().rposition(|op| !op.is("q")).map_or(0, |i| i + 1);
+    (first..bt).find_map(|open| {
+        let mut depth = 0usize;
+        for (i, op) in ops.iter().enumerate().skip(open) {
+            match op.op.as_slice() {
+                b"q" => depth += 1,
+                b"Q" if depth == 1 => return Some(open..=i),
+                b"Q" => depth -= 1,
+                name if gone.contains(&i) || QUIET.contains(&name) => {}
+                _ => return None,
+            }
+        }
+        None
+    })
+}
+
 /// Rewrite a page's content (its streams joined, see [`Pieces`]): `edit(i)` gives the operators
 /// to insert before operator `i` of `ops` (parsed from the joined pieces) and whether to keep it.
 /// Everything else is copied byte for byte. A page's streams are one stream in pieces, split

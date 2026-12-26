@@ -903,7 +903,15 @@ pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usi
                 view.go_to_dest(p, dest, &doc.info);
             }
         }
-        LinkTarget::Uri(u) => app.request_document_url(&u, crate::LinkOrigin::Link),
+        // A bare file name is the file beside this one (#7955), asked about like any link to another PDF.
+        LinkTarget::Uri(u) => match pdfcraft_engine::links::beside_document(&u) {
+            Some((file, page)) => {
+                use pdfcraft_render::{DestView, RemoteDestination};
+                let destination = page.map_or(RemoteDestination::Default, |page| RemoteDestination::Page { page, view: DestView::Top });
+                return Some(LinkOpen::Remote(view_id, file, destination));
+            }
+            None => app.request_document_url(&u, crate::LinkOrigin::Link),
+        },
         LinkTarget::SetLayers { changes, preserve_rb } => set_layers(app, index, &changes, preserve_rb),
         LinkTarget::RemoteGoTo { file, destination, .. } => return Some(LinkOpen::Remote(view_id, file, destination)),
         LinkTarget::EmbeddedGoTo { source, destination, .. } => return Some(LinkOpen::Embedded(view_id, source, destination)),
@@ -2281,6 +2289,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
             app.comments_panel_closed = false;
             crate::side_panels::set_panel_visible(app, RightPanel::Comments.into(), true);
         }
+        Some(comments::CanvasAction::Repeat) => crate::dialogs::repeat_comment::open(app, ui.ctx(), index),
         Some(comments::CanvasAction::Command(id)) => {
             app.execute(ui.ctx(), id);
         }

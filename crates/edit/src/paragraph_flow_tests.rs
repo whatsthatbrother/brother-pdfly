@@ -375,3 +375,39 @@ fn the_narrow_gaps_of_a_tight_row_are_spaces() {
     assert_eq!(text_lines(&row(-180), 0).unwrap()[0].text, "with nested loops. The narrative");
     assert_eq!(text_lines(&row(-90), 0).unwrap()[0].text, "withnestedloops.Thenarrative");
 }
+
+/// The page's decoded content.
+fn content(doc: &Document) -> String {
+    let page = pdfcraft_model::pages(doc).remove(0);
+    let contents = doc.resolve(page.dict.get(b"Contents").unwrap());
+    let streams = contents.as_array().cloned().unwrap_or_else(|| vec![page.dict.get(b"Contents").cloned().unwrap()]);
+    let data = streams.iter().map(|s| match &*doc.resolve(s) {
+        Object::Stream(s) => s.decoded_strict().unwrap(),
+        other => panic!("{other:?}"),
+    });
+    String::from_utf8_lossy(&data.collect::<Vec<_>>().join(&b'\n')).into_owned()
+}
+
+/// An edit takes the place of the one before it: the page holds as many operators and operands after ten as after one (#3510),
+/// and the text after the paragraph keeps the state it was drawn in.
+#[test]
+fn editing_a_paragraph_again_replaces_the_edit_before() {
+    let after = "BT /F1 9 Tf 1 Tc 72 300 Td (After) Tj ET 72 280 Td";
+    for (first, bold) in [("(One row) Tj", false), ("(One row that) Tj T* (is two) Tj", false), ("(One row that) Tj T* (is two) Tj", true)] {
+        let mut doc = page(&format!("BT /F1 12 Tf 14.4 TL 72 700 Td {first} ET {}", after.trim_end_matches(" 72 280 Td")));
+        let untouched = |doc: &Document| {
+            let line = text_lines(doc, 0).unwrap().into_iter().find(|l| l.text == "After").unwrap();
+            (line.size, line.rect)
+        };
+        let before = untouched(&doc);
+        let mut sizes = Vec::new();
+        for i in 0..6 {
+            let style = BlockStyle { bold: bold.then_some(i % 2 == 0), ..Default::default() };
+            let lines = edit(&mut doc, &format!("Edit {i} of it"), &style);
+            assert!(lines.iter().any(|l| l.text.contains(&format!("Edit {i}"))), "{lines:?}");
+            assert_eq!(untouched(&doc), before);
+            sizes.push(content(&doc).split_whitespace().count());
+        }
+        assert_eq!(sizes[1..3], sizes[3..5], "{first} bold {bold}: {}", content(&doc));
+    }
+}

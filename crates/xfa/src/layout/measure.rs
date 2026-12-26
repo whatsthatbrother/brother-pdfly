@@ -236,7 +236,7 @@ impl Layouter<'_> {
             Value::Text(t) => text::measure_height(&text::plain(t), w, &ctx.para, &Face::of(&ctx.font), &|id, max| self.embed(id, max)),
             Value::Rich(r) => text::measure_height(r, w, &ctx.para, &Face::of(&ctx.font), &|id, max| self.embed(id, max)),
             Value::Image { data, .. } => crate::image::size(data).map_or(w, |(iw, ih)| if iw > 0 { w * ih as f64 / iw as f64 } else { w }),
-            Value::Line { .. } | Value::Rectangle(_) | Value::Empty => 0.0,
+            Value::Line { .. } | Value::Rectangle(_) | Value::Arc { .. } | Value::Empty => 0.0,
         }
     }
 
