@@ -313,7 +313,8 @@ pub fn with_replies_and_popups(doc: &Document, list: &[Object], doomed: impl Int
 }
 
 /// Change a comment's text. Text boxes are redrawn to show it, and their rectangle follows the
-/// new text: the wrap width and top edge stay, the height fits the wrapped lines. A circle snug
+/// new text: the wrap width and top edge stay, the height fits the wrapped lines. A box made taller than its text needs
+/// keeps its height, and only grows (#6916). A circle snug
 /// around its text stays snug around the new text, centred where it was.
 pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, meta: &Meta) -> Result<(), AnnotError> {
     let (_, r) = annot_ref(doc, page, index)?;
@@ -327,6 +328,7 @@ pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, m
     let text = typed.as_ref().map_or(text, |typed| typed.text.as_str());
     refuse_undrawable_thai(free_text, text)?;
     let snug = free_text && is_snug(doc, &before);
+    let roomy = free_text && is_roomy(doc, r, &before, &old);
     // The text keeps the look it is drawn with (`/DA`, or `/DS` where it sets one).
     let style = text_style::text_style(&before, text_style::dr_face(doc, &before));
     doc.update_dict(r, |d| {
@@ -350,13 +352,21 @@ pub fn set_contents(doc: &mut Document, page: usize, index: usize, text: &str, m
         // where the standard fonts can't draw some of it (marked and reported, see
         // `draw_appearance`). A circle snug around its text stays snug around the new text; one
         // made larger by hand keeps its size, only growing for more lines.
-        let fit = if snug { snug_refit(doc, r) } else { fitted_box(doc, r, text, false) };
+        let fit = if snug { snug_refit(doc, r) } else { fitted_box(doc, r, text, roomy) };
         match fit {
             Some(rect) => apply_text_box(doc, r, rect, meta, true)?,
             None => draw_appearance(doc, r)?,
         }
     }
     Ok(())
+}
+
+/// Whether text box `d`, at `r`, stands more than half a row taller than its text `text` needs: its height was given to
+/// it, as by dragging it out.
+fn is_roomy(doc: &Document, r: ObjRef, d: &Dict, text: &str) -> bool {
+    let Some((own, fitted)) = text_box_of(d).zip(fitted_box(doc, r, text, false)) else { return false };
+    let size = text_style::text_style(d, text_style::dr_face(doc, d)).size;
+    !d.contains(b"CL") && displayed_sides(d, own).1 > displayed_sides(d, fitted).1 + size * 0.6
 }
 
 /// Fit `text` in the appearance's own axes, preserving the wrap width and top-left corner.

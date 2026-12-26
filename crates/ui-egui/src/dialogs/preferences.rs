@@ -991,6 +991,7 @@ impl PreferencesDraft for Prefs<'_> {
             fit: old_defaults.fit != defaults.fit,
             zoom: old_defaults.zoom != defaults.zoom,
         };
+        self.app.default_views_changed(changes.layout, changes.continuous, changes.fit || changes.zoom);
         if self.app.always_default_view && changes.any() {
             for view in &mut self.app.views {
                 apply_view_pref_changes(view, &defaults, changes);

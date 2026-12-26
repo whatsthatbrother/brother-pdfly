@@ -14,6 +14,11 @@
 - **Sizes on pages with a larger unit:** line widths, borders, dates, marks and signatures are in points as displayed on every page.
 - **Grouped comments** move and change together also when the rest of the group is on other pages (documents up to 100 pages).
 - **Fill & Sign text with a border** of a width the toolbar doesn't list keeps it when the text is selected.
+- **Edited paragraphs** stay one paragraph. Some read back as two or more after an edit: with a wider clip, a kept line break, or a row in
+  several pieces.
+- **Text boxes** dragged out taller than their text keep their height when the text changes. They still grow for more.
+- **Preferences:** a new default zoom, page display or continuous scrolling also applies to files opened before, which kept their old view.
+- **Home:** a tool picked there opens on the document last shown, or asks for a file when none is open. Nothing happened before.
 - **Headings tagged `H`** are headings in Word and HTML, at the level of the sections they are in.
 
 ### Changed

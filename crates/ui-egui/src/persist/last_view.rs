@@ -87,6 +87,22 @@ impl PdfCraftApp {
         out
     }
 
+    /// New defaults chosen in Preferences are for the files shown before too: each keeps its page, and takes what was
+    /// changed when it is opened again (#7789, #6591).
+    pub(crate) fn default_views_changed(&mut self, layout: bool, continuous: bool, zoom: bool) {
+        let defaults = self.view_defaults;
+        for last in &mut self.last_views {
+            if let Some((shown, scrolls)) = canvas::parse_display_token(&last.display) {
+                let shown = if layout { defaults.display } else { shown };
+                let scrolls = if continuous { defaults.continuous } else { scrolls };
+                last.display = canvas::display_token(shown, scrolls).to_string();
+            }
+            if zoom {
+                last.zoom = zoom_text(defaults.fit, defaults.zoom);
+            }
+        }
+    }
+
     /// Settings are untrusted: an entry without a usable path, zoom or display is dropped, and
     /// the list is capped.
     pub(crate) fn restore_last_views(&mut self, v: &serde_json::Value) {
@@ -145,6 +161,21 @@ impl PdfCraftApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #7789, #6591: a default changed in Preferences is how files shown before open too; the rest of their view stays.
+    #[test]
+    fn a_changed_default_reaches_the_files_shown_before() {
+        let mut app = PdfCraftApp::for_unit_tests();
+        let last = LastView { path: "/a.pdf".into(), page: 4, zoom: "62.5%".into(), display: "two-up".into(), cover: true };
+        app.last_views = vec![last.clone()];
+        app.view_defaults.continuous = true;
+        app.default_views_changed(false, true, false);
+        let shown = canvas::parse_display_token(&app.last_views[0].display).unwrap();
+        assert_eq!(shown, (canvas::PageDisplay::TwoUp, true));
+        (app.view_defaults.fit, app.view_defaults.zoom) = (canvas::Fit::Page, 1.0);
+        app.default_views_changed(false, false, true);
+        assert_eq!(app.last_views[0], LastView { zoom: "fit-page".into(), display: app.last_views[0].display.clone(), ..last });
+    }
 
     /// A fixed zoom of 110 % is stored as `110%`, not with float noise, and reads back as the same zoom.
     #[test]

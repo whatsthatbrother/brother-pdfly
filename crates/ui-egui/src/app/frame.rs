@@ -61,6 +61,7 @@ impl PdfCraftApp {
             FrameInput::new(self.root_env(ctx)).commands(commands).host(self.host.clone())
         });
         self.last_frame_active = self.active_ids().map(|(_, id)| id);
+        self.last_shown = self.last_frame_active.or(self.last_shown);
     }
 
     /// The pointer's place in the window when it is on the Maximize button.

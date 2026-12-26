@@ -214,6 +214,18 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 33 (2026-12-26), the last small leftovers, each with a test:** paragraphs that read back as two after an edit (limit of day 23).
+  A sweep put a word, and ten words, into 344 paragraphs of three rows or more in the pdf.js files up to 3 MB: 17 and 41 read back split
+  before, 4 and 10 after, and no other paragraph changed. The rows an edit wrote now say where the paragraph goes on
+  (`continues_wrap` in `crates/edit/src/text_regions/grouping.rs`), whatever their clip or container; touching pieces of a row it wrote
+  join. Also #6916 (`is_roomy` in `crates/annot/src/modify.rs`; two old tests of the fit got boxes one row tall, since a tall one keeps
+  its height now), #7789 and #6591 (`default_views_changed`), #6696 (`use_tool_from_home`). Right already on Windows Server 2025: #7131
+  and #7949 (started again after closing maximized and minimized, the window restores to its size) and #5801 (no Alt key is sent at the
+  start). Right already by reading: #7207. Spaces typed in a row stay (#4443).
+- **Limits of day 33:** a paragraph still splits where a justified row has gaps over one and a half times the text size between pieces
+  drawn apart, or gaps taken for a table's. A file that asks for a page display of its own still gets it on its first opening, unless
+  Preferences ▸ Always use my default zoom and page layout is on. The printing reports (#7697, #7085, #7373, #3989 and others) need a
+  printer and were not tried.
 - **Day 32 (2026-12-26), more small leftovers, each with a test but where said:** #5763 (text at a quarter turn on screen is edited in its
   own direction: `edit_text_ui/frame.rs`, `TextBlock::level`); the actions after a link's script, and scripts after other actions
   (`follow_chain`, limits of day 25); line widths, borders, dates, Fill & Sign marks and signatures in points on a page of any unit (rest of
@@ -223,7 +235,7 @@ update the numbers.
   first.
 - **Limits of day 32:** text at any other angle is still edited level; a turned paragraph has no width handles; a link's actions around a
   script are more than one step to undo; in a document of more than 100 pages a group is still found only from a page that has a
-  subordinate. Not done of the small ones: #6916, and edited paragraphs that read back as two (limits of day 23).
+  subordinate.
 - **Day 31 (2026-12-26), small leftovers and the window's buttons, each with a test but where said:** JPEG 2000 pictures in exports
   (`jpeg_2000` in `crates/create/src/extract.rs`, the limit of day 26); #5934 (`crates/edit/src/text_regions/hyphens.rs`: a hyphen at a row's
   end stays in numbers, names and the compounds that the page's other words show); #7729 (`RuleResult::nothing`); the About window without the lists of
@@ -260,7 +272,7 @@ update the numbers.
   and #7759. Two limits did not come back when tried again: Hindi with bold words from LibreOffice comes out in order in Word (two fonts,
   rows that wrap), and a title in two fonts that wraps reads back as one paragraph. About 15 more reports read.
 - **Limits of day 27:** the tooltips of a group's members are not shown, and a member that can't be redrawn keeps its look. Hebrew points that
-  start exactly at a letter's edge say nothing about their letter and are left where they are drawn. Read and left: #7729 and #5934 (done on day 31), #5763 and #7841 (day 32), #6916.
+  start exactly at a letter's edge say nothing about their letter and are left where they are drawn. Read and left: #7729 and #5934 (done on day 31), #5763 and #7841 (day 32), #6916 (day 33).
 - **Day 26 (2026-12-25), more medium-priority reports, each with a test:** about 20 more read. Fixed: #2664, #6159, #7683, #7250, #3732,
   #4228, #7406, #6847, #6221, #6121, #6839, and #7277 for Fill & Sign. Right already: #3169 (has tests), #7249 (read, not run), #4950.
   None of the reporters' own files were tried.
@@ -281,8 +293,7 @@ update the numbers.
   words added and a word taken out (822 pages); no crash. Fixed, each with a test: word gaps of 0.15 to 0.2 of the size in a row without
   space glyphs were read as no gap, so an edit wrote the words together (`word_gap_in` in `crates/edit/src/text/interp.rs`); a wrapped
   row is told by its own marker, whatever it starts with (`continues_wrap`), and the unchanged row under the last rewritten one gets one.
-- **Limits of day 23:** a paragraph can still read back as two when its unchanged rows are drawn elsewhere in the file than the edited
-  ones, when it grows out of the shape it stood on, or when it was two texts taken for one.
+- **Limits of day 23:** mostly gone on day 33. A paragraph can still read back as two when it was two texts taken for one.
 - **Day 22 (2026-12-25), a sweep over real files:** `text_edit` put one word into up to four paragraphs of the first page of about 670
   files of the pdf.js corpus, and the page was read back: no crash, the other paragraphs as they were, no unannounced overlap but in the cases
   under the limits. Export to Word of the same files lost no visible text. What it found is fixed, each with a test: tight paragraphs
