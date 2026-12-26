@@ -61,6 +61,11 @@ pub struct CompareState {
     /// How alike each compared page looks (0-based page, the engine's score); a page the engine
     /// could not score is absent.
     pub similarity: Vec<(usize, f64)>,
+    /// The pages compared with one of another number in the older file, with that number (both 0-based).
+    pub moved: Vec<(usize, usize)>,
+    /// The newer file's pages the older one doesn't have, and the older one's that are gone.
+    pub added: Vec<usize>,
+    pub removed: Vec<usize>,
     /// How many pages in the compared range got no score (not rendered, or sized differently).
     pub unscored: usize,
     pub selected: Option<usize>,
@@ -182,14 +187,32 @@ pub(crate) fn similarity_percent(score: f64, has_region: bool) -> Option<u32> {
 }
 
 /// The row for one scored page of the new file.
-fn similarity_text(page: usize, pct: u32) -> String {
+fn similarity_text(page: usize, was: Option<usize>, pct: u32) -> String {
+    if let Some(was) = was {
+        let words = [("p", (page + 1).to_string()), ("old", (was + 1).to_string()), ("pct", pct.to_string())];
+        return crate::i18n::fmt(tl!("New file, page {p} (page {old} before): {pct}% alike"), &words.each_ref().map(|(k, v)| (*k, v.as_str())));
+    }
     crate::i18n::fmt(tl!("New file, page {p}: {pct}% alike"), &[("p", &(page + 1).to_string()), ("pct", &pct.to_string())])
 }
 
 /// The text of one scored page's row.
 fn similarity_row(s: &CompareState, &(page, score): &(usize, f64)) -> Option<String> {
     let has_region = s.visual.iter().any(|(p, _)| *p == page);
-    similarity_percent(score, has_region).map(|pct| similarity_text(page, pct))
+    let was = s.moved.iter().find(|(p, _)| *p == page).map(|(_, old)| *old);
+    similarity_percent(score, has_region).map(|pct| similarity_text(page, was, pct))
+}
+
+/// "2, 5–7" for 0-based `pages` in order.
+fn page_list(pages: &[usize]) -> String {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for &p in pages {
+        match runs.last_mut() {
+            Some((_, end)) if *end + 1 == p => *end = p,
+            _ => runs.push((p, p)),
+        }
+    }
+    let run = |&(a, b): &(usize, usize)| if a == b { (a + 1).to_string() } else { format!("{}–{}", a + 1, b + 1) };
+    runs.iter().map(run).collect::<Vec<_>>().join(", ")
 }
 
 /// The "Page similarity" section: collapsed at first, one virtualised row per scored page, and a
@@ -199,6 +222,11 @@ fn similarity_section(ui: &mut egui::Ui, s: &CompareState) {
         if s.unscored > 0 {
             let line = crate::i18n::trn(crate::i18n::current(), s.unscored as u64, "{n} page was not scored", "{n} pages were not scored");
             Text::new(line).shade(Shade::Muted).show(ui);
+        }
+        for (pages, words) in [(&s.added, tl!("Added pages: {pages}")), (&s.removed, tl!("Pages of the old file that are gone: {pages}"))] {
+            if !pages.is_empty() {
+                Text::new(crate::i18n::fmt(words, &[("pages", &page_list(pages))])).show(ui);
+            }
         }
         let order: Vec<usize> = (0..s.similarity.len()).collect();
         let keyed_rows = keyed(&order, |i| *i);
@@ -383,11 +411,14 @@ impl PdfCraftApp {
         if self.compared_edits(old, new) != edits {
             return self.notify_tr("A file changed while it was compared. Compare the files again.");
         }
-        let count = self.views.get(i).map_or(0, |v| v.page_count());
         let visual: Vec<(usize, [f64; 4])> = scored.iter().flat_map(|p| p.regions.iter().map(move |r| (p.page, *r))).collect();
         let similarity: Vec<(usize, f64)> = scored.iter().filter_map(|p| p.similarity.filter(|s| s.is_finite()).map(|s| (p.page, s))).collect();
         let old_pages = self.session.get(old).map_or(0, |d| d.info.pages.len());
-        let expected = if pages.is_empty() { old_pages.max(count) } else { pages.len() };
+        let paired: Vec<(usize, usize)> = scored.iter().filter_map(|p| Some((p.page, p.old?))).collect();
+        let whole = pages.is_empty();
+        let added: Vec<usize> = if whole { scored.iter().filter(|p| p.old.is_none()).map(|p| p.page).collect() } else { Vec::new() };
+        let removed: Vec<usize> = if whole { (0..old_pages).filter(|o| !paired.iter().any(|(_, old)| old == o)).collect() } else { Vec::new() };
+        let expected = if whole { paired.len() + added.len() + removed.len() } else { pages.len() };
         let unscored = expected.saturating_sub(similarity.len());
         let n = result.changes.len();
         // Side by side when the old version is open in a tab and the window has the room.
@@ -400,6 +431,9 @@ impl PdfCraftApp {
             visual,
             similarity,
             unscored,
+            moved: paired.into_iter().filter(|(page, old)| page != old).collect(),
+            added,
+            removed,
             selected: None,
             side_by_side,
             views: Default::default(),

@@ -4674,3 +4674,51 @@ fn columns_of_prose_read_to_their_end() {
     assert_eq!(page(&[10.0, 130.0], &[10.0, 70.0], true), wanted, "with a hole");
     assert_eq!(page(&[10.0, 40.0, 70.0, 100.0], &[10.0, 40.0, 70.0, 100.0], false), "L1a R1a L2a R2a L3a R3a L4a R4a", "rows");
 }
+
+/// Numbers set across a column of vertical text are read down the column with it, each in its digits' order, and
+/// keep their own boxes; a horizontal number elsewhere stays a line of its own (#3711).
+#[test]
+fn numbers_across_a_vertical_column_are_read_in_it() {
+    const CHARS: &str = "年月日出版第頁共有三段";
+    let code = |c: char| CHARS.chars().position(|k| k == c).unwrap() + 1;
+    // Each part one place of the column, or as many as it has characters.
+    let column = |x: f64, parts: &[&str]| {
+        let (mut out, mut y) = (String::new(), 440.0);
+        for part in parts {
+            if part.is_ascii() {
+                out += &format!("BT /F2 8 Tf 1 0 0 1 {} {} Tm ({part}) Tj ET ", x - 4.45 * part.len() as f64 / 2.0, y - 9.0);
+                y -= 12.0;
+            } else {
+                let hex: String = part.chars().map(|c| format!("{:04X}", code(c))).collect();
+                out += &format!("BT /F1 12 Tf 1 0 0 1 {x} {y} Tm <{hex}> Tj ET ");
+                y -= 12.0 * part.chars().count() as f64;
+            }
+        }
+        out
+    };
+    let content =
+        column(300.0, &["2026", "年", "10", "月", "21", "日出版"]) + &column(270.0, &["第", "12", "頁共有三段"]) + "BT /F2 8 Tf 40 40 Td (17) Tj ET";
+    let unicode: String = CHARS.chars().map(|c| format!("<{:04X}> <{:04X}>\n", code(c), c as u32)).collect();
+    let unicode =
+        format!("begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange {} beginbfchar\n{unicode}endbfchar endcmap", CHARS.chars().count());
+    let stream = |s: &str| format!("<< /Length {} >>\nstream\n{s}\nendstream", s.len());
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>".into(),
+        stream(&content),
+        "<< /Type /Font /Subtype /Type0 /BaseFont /T /Encoding /Identity-V /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>".into(),
+        "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /T /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>".into(),
+        stream(&unicode),
+    ];
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for (i, o) in objects.iter().enumerate() {
+        bytes.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+    }
+    bytes.extend(b"trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF".iter());
+    let pdf = Pdf::new(std::sync::Arc::new(bytes)).unwrap();
+    let text = extract_page(&pdf, 0, &InterpreterSettings::default()).unwrap();
+    assert_eq!(text.plain_text().lines().collect::<Vec<_>>(), ["2026年10月21日出版", "第12頁共有三段", "17"]);
+    let two = text.glyphs.iter().filter(|g| g.text == "2").map(|g| g.rect).collect::<Vec<_>>();
+    assert!(two[0][0] < two[1][0] && (two[0][1] - two[1][1]).abs() < 0.1, "side by side as drawn: {two:?}");
+}

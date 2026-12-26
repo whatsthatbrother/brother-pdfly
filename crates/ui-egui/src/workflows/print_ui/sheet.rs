@@ -98,7 +98,7 @@ fn shown_sheet(
             if !(dw > 0.0 && dh > 0.0) {
                 return None;
             }
-            let [x0, y0, x1, y1] = pl.clip;
+            let [x0, y0, x1, y1] = on_page(pl.clip, (dw, dh))?;
             // The picture's top-left, top-right, bottom-right and bottom-left, turned with the placement.
             let corners = [(x0, y1), (x1, y1), (x1, y0), (x0, y0)].map(|(x, y)| {
                 let (sx, sy) = pl.matrix.apply(x, y);
@@ -131,4 +131,23 @@ fn shown_sheet(
         }
     }
     PrintSheet::pages(paper, pages, readout).borders(borders).cuts(cuts).notes(notes)
+}
+
+/// The part of `clip` that is on a page of `size`. A poster tile reaches past the page: there is paper there and no
+/// picture, and beyond its edge a texture repeats its last pixels as stripes (#7952).
+fn on_page(clip: [f64; 4], size: (f64, f64)) -> Option<[f64; 4]> {
+    let [x0, y0, x1, y1] = [clip[0].max(0.0), clip[1].max(0.0), clip[2].min(size.0), clip[3].min(size.1)];
+    (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_page;
+
+    #[test]
+    fn a_tile_past_the_page_shows_only_what_is_on_it() {
+        assert_eq!(on_page([-10.0, -400.0, 100.0, 340.0], (340.0, 340.0)), Some([0.0, 0.0, 100.0, 340.0]));
+        assert_eq!(on_page([10.0, 20.0, 30.0, 40.0], (340.0, 340.0)), Some([10.0, 20.0, 30.0, 40.0]));
+        assert_eq!(on_page([0.0, -400.0, 340.0, -60.0], (340.0, 340.0)), None, "nothing but paper");
+    }
 }
