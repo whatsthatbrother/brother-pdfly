@@ -797,6 +797,7 @@ pub(crate) fn extract_page_filtered(pdf: &Pdf, page: usize, settings: &Interpret
     }
     let mut glyphs = dev.glyphs;
     super::stacked::turn_columns(&mut glyphs);
+    let across = super::across::into_columns(&mut glyphs);
     // Text on a curved path: glyphs that each continue the previous one's line while the
     // direction turns. Each such run is one line.
     let turned = |u: [f64; 2]| u[0].abs().min(u[1].abs()) > DIRECTION_TOLERANCE;
@@ -841,7 +842,8 @@ pub(crate) fn extract_page_filtered(pdf: &Pdf, page: usize, settings: &Interpret
             .enumerate()
             .filter(|(_, ids)| !ids.is_empty())
             .map(|(quarter, ids)| {
-                let rects = ids.iter().map(|&i| to_upright(glyphs[i].2.rect, quarter as u8, w, h)).collect();
+                let place = |i: usize| across.get(&i).copied().unwrap_or(glyphs[i].2.rect);
+                let rects = ids.iter().map(|&i| to_upright(place(i), quarter as u8, w, h)).collect();
                 arrange_flow(&glyphs, ids, rects, Some(quarter as u8))
             })
             .collect();

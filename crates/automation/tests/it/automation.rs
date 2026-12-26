@@ -18217,3 +18217,26 @@ fn a_field_is_copied_into_another_document_through_tools() {
     assert!(a.call("form_copy_field", &json!({ "doc": from, "field": "none", "to_doc": to, "page": 1 })).is_err());
     assert!(a.call("form_copy_field", &json!({ "doc": from, "field": "shade", "to_doc": to, "page": 99 })).is_err());
 }
+
+/// A page put in between doesn't push the pages after it off their counterparts (#3738).
+#[test]
+fn pages_are_compared_with_themselves_past_an_added_page() {
+    let dir = workdir("compare-pages");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_create", json!({ "from": "blank", "width": 300, "height": 200 }))["doc"].as_u64().unwrap();
+    for (page, text) in [(1, "Apples grow in the orchard"), (2, "Boats go down slow rivers"), (3, "Castles stand upon hills")] {
+        if page > 1 {
+            ok(&mut a, "page_insert_blank", json!({ "doc": doc, "at": page }));
+        }
+        ok(&mut a, "page_add_text", json!({ "doc": doc, "page": page, "text": text, "at": [20, 20] }));
+    }
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "old.pdf" }));
+    ok(&mut a, "page_insert_blank", json!({ "doc": doc, "at": 2 }));
+    ok(&mut a, "page_add_text", json!({ "doc": doc, "page": 2, "text": "Something else entirely", "at": [20, 20] }));
+    let old = ok(&mut a, "doc_open", json!({ "path": "old.pdf" }))["doc"].as_u64().unwrap();
+    let r = ok(&mut a, "doc_compare", json!({ "doc": doc, "other": old, "visual": true }));
+    let pairs: Vec<(u64, Option<u64>)> =
+        r["similarity"].as_array().unwrap().iter().map(|p| (p["page"].as_u64().unwrap(), p["old_page"].as_u64())).collect();
+    assert_eq!(pairs, [(1, Some(1)), (2, None), (3, Some(2)), (4, Some(3))]);
+    assert_eq!(r["visual"], json!([]), "the pages kept look the same");
+}

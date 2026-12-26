@@ -49,6 +49,8 @@
 - **Signatures, drawings and picture stamps** can be rotated by any angle, from their menu.
 - **Form fields** copied in one document can be pasted into another. They keep their names where those are free.
 
+- **Compare** matches the pages of the two files by their words, so a page put in or taken out no longer makes every page after it differ.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.

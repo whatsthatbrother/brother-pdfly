@@ -54,6 +54,7 @@ impl TextFilter {
     }
 }
 
+mod across;
 mod search;
 mod stacked;
 

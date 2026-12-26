@@ -20,13 +20,15 @@ pub const MAX_EXPORT_IMAGE_BYTES: usize = 512 << 20;
 /// One page of a visual compare ([`Session::compare_visual_pages`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct VisualPage {
-    /// 0-based page.
+    /// 0-based page of the newer document.
     pub page: usize,
+    /// The page of the older document it was compared with; `None` for a page that was added.
+    pub old: Option<usize>,
     /// Where the newer page looks different, as user-space boxes in the newer document.
     pub regions: Vec<[f64; 4]>,
     /// How alike the two renderings look ([`pdfcraft_compare::structural_similarity`]): 1 for
-    /// the same picture, lower the more they differ. `None` when the page was not compared: a
-    /// render failed or the two pages render at different sizes.
+    /// the same picture, lower the more they differ. `None` when the page was not compared: it was
+    /// added, a render failed or the two pages render at different sizes.
     pub similarity: Option<f64>,
 }
 
@@ -177,7 +179,7 @@ impl CompareJob {
     pub fn total(&self) -> usize {
         let chosen = |n: usize| if self.pages.is_empty() { n } else { self.pages.iter().filter(|p| **p < n).count() };
         let (old, new) = (self.old.pages.len(), self.new.pages.len());
-        chosen(old).saturating_add(chosen(new)).saturating_add(chosen(old.min(new)))
+        chosen(old).saturating_add(chosen(new)).saturating_add(chosen(new))
     }
 
     /// Compare the text, then how the pages look at `dpi`. `step` is told how many steps are done
@@ -190,14 +192,28 @@ impl CompareJob {
             done = done.saturating_add(1);
             going
         };
-        let text = self.text(&mut next);
-        let visual = self.visual(dpi, true, &mut next);
+        let (old, new) = self.words(&mut next);
+        let text = self.text(&old, &new);
+        let visual = self.visual(&self.pairs(&old, &new), dpi, true, &mut next);
         if going { Ok((text, visual)) } else { Err(EditError::Cancelled) }
     }
 
-    fn text(&self, step: &mut dyn FnMut() -> bool) -> Comparison {
-        let (old_words, new_words) = (self.old.words(&self.pages, step), self.new.words(&self.pages, step));
-        let mut c = pdfcraft_compare::compare(&old_words, &new_words);
+    fn words(&self, step: &mut dyn FnMut() -> bool) -> (Vec<pdfcraft_compare::Word>, Vec<pdfcraft_compare::Word>) {
+        (self.old.words(&self.pages, step), self.new.words(&self.pages, step))
+    }
+
+    /// The older document's page for each page of the newer one: the same page wherever it stands now (#3738).
+    /// Chosen pages are those numbers in both documents.
+    fn pairs(&self, old: &[pdfcraft_compare::Word], new: &[pdfcraft_compare::Word]) -> Vec<Option<usize>> {
+        let (before, after) = (self.old.pages.len(), self.new.pages.len());
+        if self.pages.is_empty() {
+            return pdfcraft_compare::counterparts(old, new, before, after);
+        }
+        (0..after).map(|p| (p < before).then_some(p)).collect()
+    }
+
+    fn text(&self, old_words: &[pdfcraft_compare::Word], new_words: &[pdfcraft_compare::Word]) -> Comparison {
+        let mut c = pdfcraft_compare::compare(old_words, new_words);
         let new_pages = self.new.pages.len();
         for ch in &mut c.changes {
             // A deletion keeps the newer document's own anchor when it has one. Otherwise it goes
@@ -221,21 +237,25 @@ impl CompareJob {
         c
     }
 
-    /// The visual compare, scoring each page's similarity only when `score` is set.
-    fn visual(&self, dpi: f32, score: bool, step: &mut dyn FnMut() -> bool) -> Vec<VisualPage> {
+    /// The visual compare of `pairs`, scoring each page's similarity only when `score` is set.
+    fn visual(&self, pairs: &[Option<usize>], dpi: f32, score: bool, step: &mut dyn FnMut() -> bool) -> Vec<VisualPage> {
         let (mut ra, mut rb) = (self.old.renderer(), self.new.renderer());
         let scale = dpi.clamp(18.0, 150.0) / 72.0;
         let mut out = Vec::new();
-        for (page, info) in self.new.pages.iter().enumerate().take(self.old.pages.len()) {
+        for ((page, info), old) in self.new.pages.iter().enumerate().zip(pairs) {
             if !self.pages.is_empty() && !self.pages.contains(&page) {
                 continue;
             }
             if !step() {
                 break;
             }
-            let req = pdfcraft_render::RenderRequest { page, scale, ..Default::default() };
-            let (x, y) = (ra.render(req), rb.render(req));
-            let mut entry = VisualPage { page, regions: Vec::new(), similarity: None };
+            let mut entry = VisualPage { page, old: *old, regions: Vec::new(), similarity: None };
+            let Some(old) = *old else {
+                out.push(entry);
+                continue;
+            };
+            let req = |page| pdfcraft_render::RenderRequest { page, scale, ..Default::default() };
+            let (x, y) = (ra.render(req(old)), rb.render(req(page)));
             if x.error.is_none() && y.error.is_none() {
                 let (x, y) = ((&x.rgba[..], x.width, x.height), (&y.rgba[..], y.width, y.height));
                 entry.similarity = if score { pdfcraft_compare::structural_similarity(x, y) } else { None };
@@ -262,7 +282,11 @@ impl Session {
     /// [`Session::compare`], restricted to the 0-based `pages` (every page when empty):
     /// words on other pages take no part in the diff.
     pub fn compare_pages(&self, old: DocId, new: DocId, pages: &[usize]) -> Result<Comparison, EditError> {
-        Ok(self.compare_job(old, new, pages)?.text(&mut || true))
+        {
+            let job = self.compare_job(old, new, pages)?;
+            let (before, after) = job.words(&mut || true);
+            Ok(job.text(&before, &after))
+        }
     }
 
     /// The comparison of `old` with `new` on the 0-based `pages` (every page when empty), to be run
@@ -275,7 +299,7 @@ impl Session {
         Ok(CompareJob { old: CompareSide::of(a), new: CompareSide::of(b), pages: pages.to_vec() })
     }
 
-    /// Visual compare: regions where page n of `new` looks different from page n of `old`
+    /// Visual compare: regions where a page of `new` looks different from that page of `old`, found by its words
     /// (rendered at `dpi`), as (page, user-space box in `new`). Every shared page is
     /// compared when `pages` is empty, otherwise only the selected pages are rendered.
     pub fn compare_visual(&self, old: DocId, new: DocId, dpi: f32) -> Result<Vec<(usize, [f64; 4])>, EditError> {
@@ -290,7 +314,7 @@ impl Session {
     }
 
     /// [`Session::compare_visual_on_pages`] page by page, with each page's structural
-    /// similarity: one entry for every selected page both documents have, in order.
+    /// similarity: one entry for every selected page of `new`, in order.
     pub fn compare_visual_pages(&self, old: DocId, new: DocId, dpi: f32, pages: &[usize]) -> Result<Vec<VisualPage>, EditError> {
         self.visual_pages(old, new, dpi, pages, true)
     }
@@ -300,7 +324,8 @@ impl Session {
         let a = self.get(old).ok_or(EditError::NoDocument)?;
         let b = self.get(new).ok_or(EditError::NoDocument)?;
         let job = CompareJob { old: CompareSide::of(a), new: CompareSide::of(b), pages: pages.to_vec() };
-        Ok(job.visual(dpi, score, &mut || true))
+        let (before, after) = job.words(&mut || true);
+        Ok(job.visual(&job.pairs(&before, &after), dpi, score, &mut || true))
     }
 
     /// The compare report as a new PDF (not opened).

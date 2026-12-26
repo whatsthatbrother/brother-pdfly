@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 39 (2026-12-27), medium reports, sixth group, each with a test:** #3738 (`crates/compare/src/pages.rs`), #3711
+  (`crates/render/src/text/across.rs`), #7952 (`on_page` in `print_ui/sheet.rs`; only the preview was wrong).
+- **Limits of day 39:** pages are matched by their words only, so scans without text, and a chosen range of pages, are compared by number, and
+  so is the middle of two very long documents (over 250,000 pairs of pages). The two pages shown side by side don't scroll by the match.
+  Only numbers and Latin letters of up to four characters are read into a vertical column.
 - **Day 38 (2026-12-26), medium reports, fifth group, each with a test:** #6030 (`crates/annot/src/turn.rs`, `Edit::TurnAnnotation`), #2543
   (`crates/engine/src/field_clip.rs`, `Edit::PasteFieldsFrom`, `to_doc` of `form_copy_field`).
 - **Limits of day 38:** a signature is turned by typing the angle, there is no handle to drag; built-in stamps and stamps with a line of text don't
