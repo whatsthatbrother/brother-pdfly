@@ -135,6 +135,13 @@ pub(super) struct Paint {
     shape: Rc<Shape>,
 }
 
+impl Paint {
+    /// Whether `other` differs in nothing but its clipping paths.
+    pub(in crate::text) fn same_but_clip(&self, other: &Self) -> bool {
+        self.layers == other.layers && self.gs == other.gs
+    }
+}
+
 /// One point of a clipping path: the byte of the operator that added it (`m`, `l`, `c`, `v`, `y`, `re`
 /// as `r`), so a curve never equals line segments through the same points, and its page-space position.
 type Pt = (u8, f64, f64);

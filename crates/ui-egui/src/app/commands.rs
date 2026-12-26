@@ -77,6 +77,17 @@ impl PdfCraftApp {
         }
     }
 
+    /// A tool picked on the Home page: it works on the document last shown, which comes to the front with it. With no
+    /// document open it asks for one (#6696).
+    pub(crate) fn use_tool_from_home(&mut self, ctx: &egui::Context, id: &'static str) {
+        let shown = self.last_shown.and_then(|id| self.views.iter().position(|v| v.id == id));
+        self.active = shown.or(self.views.len().checked_sub(1));
+        self.select_tool(ctx, id);
+        if self.active.is_none() {
+            self.open_dialog();
+        }
+    }
+
     /// Select the workspace and its matching tool panel, just like the mode bar. The tool goes
     /// with the workspace as [`Self::enter_mode`] sets it.
     pub(crate) fn select_mode(&mut self, ctx: &egui::Context, mode: Mode) {

@@ -2,12 +2,17 @@ use super::hyphens::Hyphens;
 use super::{BlockStyle, HashMap, Matrix, TextBlock, TextLine, paragraph_separator, same_base_font, same_font, strip_subset_tag, union};
 
 fn same_plane(a: &TextLine, b: &TextLine) -> bool {
+    a.containers == b.containers && a.paint == b.paint && same_way(a, b)
+}
+
+/// [`same_plane`], whatever containers the two are drawn in, and however far their clip reaches: an edit makes the clip
+/// of the rows it draws wider.
+fn same_way(a: &TextLine, b: &TextLine) -> bool {
     let at = Matrix(a.origin.tm).then(&Matrix(a.origin.ctm));
     let bt = Matrix(b.origin.tm).then(&Matrix(b.origin.ctm));
     a.scope == b.scope
         && a.heading == b.heading
-        && a.paint == b.paint
-        && a.containers == b.containers
+        && a.paint.same_but_clip(&b.paint)
         && [0, 2].iter().all(|axis| {
             let ax = at.0.get(*axis).copied().unwrap_or(0.0);
             let ay = at.0.get(axis + 1).copied().unwrap_or(0.0);
@@ -291,15 +296,20 @@ pub(in crate::text) fn opens_with_marker(text: &str) -> bool {
     matches!(after.next(), Some('.' | ')')) && after.next().is_none_or(char::is_whitespace)
 }
 
-/// Whether an edit wrapped `row` off the last row of `block`: it says so itself, and stands right under it. Such a
-/// row can start with `10.` or in another font and still be no item and no heading.
+/// Whether an edit wrote `row` as the row after the last one of `block`: it says so itself, and stands right under it.
+/// Such a row can start with `10.` or in another font and still be no item and no heading. A row after a break the edit
+/// kept says so only within the paragraph the edit marked as one.
 fn continues_wrap(block: &TextBlock, row: &[usize], lines: &[TextLine]) -> bool {
     let line = |row: &[usize]| row.first().and_then(|i| lines.get(*i));
     let Some((prev_row, (prev, first))) = block.rows.last().and_then(|prev| Some((prev, line(prev).zip(line(row))?))) else { return false };
     let Some((above, below)) = frame_row_rect(prev_row, lines).zip(frame_row_rect(row, lines)) else { return false };
     let size = prev.size.max(first.size).max(1.0);
     let step = prev.frame_origin().1 - first.frame_origin().1;
-    first.soft_break && same_plane(prev, first) && (size * 0.5..size * 2.5).contains(&step) && above[0] < below[2] && below[0] < above[2]
+    let written = first.soft_break || first.hard_break && first.scope.is_some() && !starts_list_item(row, lines);
+    // The rows an edit leaves alone keep a container of their own (a clip, a marked sequence) that the ones it draws
+    // stand before.
+    let nested = prev.containers.starts_with(&first.containers) || first.containers.starts_with(&prev.containers);
+    written && nested && same_way(prev, first) && (size * 0.5..size * 2.5).contains(&step) && above[0] < below[2] && below[0] < above[2]
 }
 
 /// A row that opens with a list marker opens its own item: joining it to the row above is what
@@ -397,6 +407,9 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
             let rise = prev.frame_origin().1 - line.frame_origin().1;
             let smaller = prev.size.min(line.size);
             let larger = prev.size.max(line.size);
+            // The pieces an edit draws a row in touch too: they are in the paragraph it marked, or on a row it wrapped.
+            let of_one_paragraph =
+                prev.scope.is_some() && prev.scope == line.scope || row.first().and_then(|i| lines.get(*i)).is_some_and(|first| first.soft_break);
             let smaller_rise = if prev.size < line.size { rise } else { -rise };
             // OCR words (invisible text over a scan) join only across a word space: a wider gap
             // is a table cell or a tab stop, which a rewrite would close up.
@@ -419,6 +432,7 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
                 // between them, are separate labels (for example a paragraph dragged against
                 // another, #594). Style runs and words separated by a space or gap still join.
                 && (prev.origin.bt_op == line.origin.bt_op
+                    || of_one_paragraph
                     || gap > prev.size.min(line.size) * 0.01
                     || !same_style(prev, line)
                     || prev.text.ends_with(char::is_whitespace)

@@ -4387,7 +4387,7 @@ fn free_text_without_a_border_entry_has_the_default_one() {
 #[test]
 fn new_text_is_fitted_with_the_border_the_box_is_drawn_with() {
     let fitted = |border: &str| {
-        let annot = format!("<< /Type /Annot /Subtype /FreeText /Rect [45 600 165 700] /DA (0 g /Helv 12 Tf) {border} /Contents (Hi) >>");
+        let annot = format!("<< /Type /Annot /Subtype /FreeText /Rect [45 680 165 700] /DA (0 g /Helv 12 Tf) {border} /Contents (Hi) >>");
         let mut doc = document_of(&[
             b"<< /Type /Catalog /Pages 2 0 R >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
@@ -4606,12 +4606,12 @@ fn new_text_refits_the_box_in_its_drawn_face_and_size() {
     // The default 1-pt border: a 3-pt pad, so 114 pt for the text; the box is lines × 1.2 × size + 8 tall.
     let words = "iiiiiiiiii iiiiiiiiii";
     let fits = |b: f64, want: f64| (b - want).abs() < 1e-9;
-    let (b, n) = bottom("<< /Type /Annot /Subtype /FreeText /Rect [45 630 165 700] /DA (0 g /Helv 12 Tf) /Contents (Hi) >>", words);
+    let (b, n) = bottom("<< /Type /Annot /Subtype /FreeText /Rect [45 680 165 700] /DA (0 g /Helv 12 Tf) /Contents (Hi) >>", words);
     assert!(n == 1 && fits(b, 700.0 - 14.4 - 8.0), "Helvetica: one line, bottom {b}");
-    let (b, n) = bottom("<< /Type /Annot /Subtype /FreeText /Rect [45 630 165 700] /DA (0 g /Cour 12 Tf) /Contents (Hi) >>", words);
+    let (b, n) = bottom("<< /Type /Annot /Subtype /FreeText /Rect [45 680 165 700] /DA (0 g /Cour 12 Tf) /Contents (Hi) >>", words);
     assert!(n == 2 && fits(b, 700.0 - 2.0 * 14.4 - 8.0), "Courier: two lines, bottom {b}");
     let (b, n) =
-        bottom("<< /Type /Annot /Subtype /FreeText /Rect [45 630 165 700] /DA (0 g /Helv 12 Tf) /DS (font: Helvetica 24pt) /Contents (Hi) >>", "Hi");
+        bottom("<< /Type /Annot /Subtype /FreeText /Rect [45 680 165 700] /DA (0 g /Helv 12 Tf) /DS (font: Helvetica 24pt) /Contents (Hi) >>", "Hi");
     assert!(n == 1 && fits(b, 700.0 - 28.8 - 8.0), "/DS 24 pt: bottom {b}");
 }
 
@@ -6619,4 +6619,22 @@ fn locked_contents_keep_their_text() {
     assert_eq!(set_contents(&mut doc, 0, note, "changed", &meta("n")), Err(AnnotError::Invalid("the comment's text is locked".into())));
     assert_eq!(text(&list(&doc, 0)[note], b"Contents"), "agreed");
     delete_annotation(&mut doc, 0, note).unwrap();
+}
+
+/// #6916: a text box dragged out taller than its text keeps its height when the text changes, and still grows for more.
+#[test]
+fn a_text_box_keeps_the_height_it_was_given() {
+    let mut doc = fixture();
+    let shape = Shape::TextBox { rect: [100.0, 300.0, 300.0, 400.0], font_size: 12.0 };
+    let item = NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: "Word".into(), author: "Ada".into() };
+    let index = add_annotation(&mut doc, &item, &meta("box")).unwrap();
+    let height = |doc: &Document| {
+        let r = nums_of(&list(doc, 0)[index], b"Rect");
+        (r[3] - r[1], r[3])
+    };
+    let given = height(&doc);
+    set_contents(&mut doc, 0, index, "Another word", &meta("")).unwrap();
+    assert_eq!(height(&doc), given);
+    set_contents(&mut doc, 0, index, &"Many more rows\n".repeat(12), &meta("")).unwrap();
+    assert!(height(&doc).0 > given.0 && height(&doc).1 == given.1, "it grows down");
 }

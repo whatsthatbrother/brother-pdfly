@@ -179,6 +179,25 @@ fn home_shows_welcome_and_tools() {
     assert!(on_strip, "Open stays reachable on the Documents strip");
 }
 
+/// #6696: a tool on Home opens on the document last shown, not on nothing.
+#[test]
+fn a_tool_picked_on_home_opens_on_the_document_last_shown() {
+    let mut h = harness(|app| {
+        for name in ["first.pdf", "last.pdf"] {
+            app.open_bytes(&egui::Context::default(), name, None, FIXTURE.to_vec()).unwrap();
+        }
+    });
+    h.state_mut().active = Some(0);
+    h.run_steps(2);
+    h.state_mut().active = None;
+    h.run_steps(4);
+    let grid = h.get_by_role_and_label(egui::accesskit::Role::ListBox, "Recommended tools");
+    grid.get_by_label_contains("Organize pages").click();
+    h.run_steps(4);
+    assert_eq!(h.state().active, Some(0));
+    assert!(h.state().views[0].organize, "its pages are shown to organize");
+}
+
 #[test]
 fn open_lines_up_with_the_document_tab_strip() {
     let h = harness(|_| {});

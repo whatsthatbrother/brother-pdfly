@@ -19770,3 +19770,30 @@ fn a_longer_text_is_not_cut_by_the_clip_of_its_own_line() {
     text::replace_block(&mut doc, 0, 0, "Price 12 and much more").unwrap();
     assert_eq!(clip(&reopen(&doc), "Price 12 and much more").1, [99.0, 119.0]);
 }
+
+/// What an edit wrote says itself where the paragraph goes on: rows that go on though their clip was made wider, and
+/// pieces of one row that touch, are one paragraph again. The same rows and pieces of another producer stay apart.
+#[test]
+fn an_edited_paragraph_reads_back_as_one() {
+    let texts = |content: &str| text::text_blocks(&text_page(content), 0).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>();
+    let clipped = |marker: &str| {
+        format!(
+            "q 0 0 400 780 re W n BT /F1 12 Tf 72 700 Td (The first row of it) Tj ET Q \
+             q 0 -1 401 782 re W n BT /F1 12 Tf 72 686 Td {marker} (and the second row) Tj ET Q"
+        )
+    };
+    assert_eq!(texts(&clipped("/PCSoft << /N 1 >> BDC EMC")), ["The first row of it and the second row"]);
+    assert_eq!(texts(&clipped("")).len(), 2, "text in different clips is not one paragraph");
+    // "One" is 22.68 wide in Helvetica 12: the second piece, in a spacing of its own, starts where the first ends.
+    let pieces = |open: &str, close: &str| format!("{open} BT /F1 12 Tf 72 700 Td (One) Tj ET BT /F1 12 Tf 94.68 700 Td 5 Tw (piece) Tj ET {close}");
+    assert_eq!(texts(&pieces("/P << /MCID 0 >> BDC", "EMC")), ["Onepiece"]);
+    assert_eq!(texts(&pieces("", "")).len(), 2);
+    // A break the edit kept, and the row after it set in a little: still the paragraph it marked.
+    let kept = |marker: &str| {
+        format!(
+            "/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (The first row of it) Tj ET \
+             BT /F1 12 Tf 95 686 Td {marker} (set in) Tj ET EMC"
+        )
+    };
+    assert_eq!(texts(&kept("/PCHard BMC EMC")).len(), 1);
+}
