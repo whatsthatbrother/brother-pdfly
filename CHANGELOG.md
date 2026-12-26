@@ -12,7 +12,7 @@
   level, over the text, and too large on turned pages.
 - **Links:** the actions after a link's script run once the script is done, and scripts after other actions run too.
 - **Sizes on pages with a larger unit:** line widths, borders, dates, marks and signatures are in points as displayed on every page.
-- **Grouped comments** move and change together also when the rest of the group is on other pages (documents up to 300 pages).
+- **Grouped comments** move and change together also when the rest of the group is on other pages (documents up to 100 pages).
 - **Fill & Sign text with a border** of a width the toolbar doesn't list keeps it when the text is selected.
 - **Headings tagged `H`** are headings in Word and HTML, at the level of the sections they are in.
 

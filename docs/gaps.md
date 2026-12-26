@@ -222,7 +222,7 @@ update the numbers.
   own). #7841 did not come back: Alt-drag, then Ctrl+C, copies the column on Windows Server 2025, whichever of Alt and the mouse is let go
   first.
 - **Limits of day 32:** text at any other angle is still edited level; a turned paragraph has no width handles; a link's actions around a
-  script are more than one step to undo; in a document of more than 300 pages a group is still found only from a page that has a
+  script are more than one step to undo; in a document of more than 100 pages a group is still found only from a page that has a
   subordinate. Not done of the small ones: #6916, and edited paragraphs that read back as two (limits of day 23).
 - **Day 31 (2026-12-26), small leftovers and the window's buttons, each with a test but where said:** JPEG 2000 pictures in exports
   (`jpeg_2000` in `crates/create/src/extract.rs`, the limit of day 26); #5934 (`crates/edit/src/text_regions/hyphens.rs`: a hyphen at a row's

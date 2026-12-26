@@ -11,7 +11,7 @@ use super::{AnnotError, Dict, Document, HashMap, ObjRef, Object};
 const MAX_DEPTH: usize = 16;
 
 /// In a document of up to this many pages a group is found whatever pages its members are on.
-const SEARCHED_PAGES: usize = 300;
+const SEARCHED_PAGES: usize = 100;
 
 /// The other members of the group `r`, on page `page`, belongs to, each once: none for a comment that is in no group.
 /// Refused when one of them is locked. In a document of more than [`SEARCHED_PAGES`] pages the others are read only when
