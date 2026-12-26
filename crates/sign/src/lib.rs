@@ -27,7 +27,7 @@ pub mod windows;
 pub mod x509;
 
 pub use der::Time;
-pub use graphic::Graphic;
+pub use graphic::{BLUE_INK, Graphic};
 pub use keys::{DigestAlg, PrivateKey, PublicKey};
 pub use pdf::{
     Appearance, AppearanceLabels, Detail, DigestCache, Fill, Modification, SignOptions, SignatureInfo, Status, TrustSource, TrustStore, WORDINGS,

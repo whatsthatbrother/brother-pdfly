@@ -1259,6 +1259,11 @@ impl PdfCraftApp {
                 }
                 self.closed_tabs.push(path);
             }
+            // Its changes are saved or given up by now: what Will Close says is shown, and what it changes goes with it.
+            let said = self.session.run_document_actions(id, pdfcraft_engine::js::DocumentScriptEvent::WillClose);
+            for alert in said.alerts {
+                self.notify(alert.text);
+            }
             self.placed_signatures.remove(&id);
             self.attachment_zones.remove(&id);
             self.attachment_tabs.remove(&id);

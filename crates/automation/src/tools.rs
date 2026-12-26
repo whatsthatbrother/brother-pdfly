@@ -1061,6 +1061,10 @@ pub fn tools() -> Vec<ToolDef> {
             comment_ref(json!({ "status": { "type": "string", "enum": ["none", "accepted", "rejected", "cancelled", "completed"] }, "author": { "type": "string" } })),
             &["doc", "status"],
         )),
+        t("sign_clear", "Remove digital signatures", "Take every digital signature out of the document, for a copy that is no longer signed: the signature fields stay, empty, and so does everything on the pages except the signatures' own look. Certification, usage rights and validation data go too. The next save rewrites the file; save to a new path to keep the signed one. Undoable.")
+            .cmd("sign.clear")
+            .destructive()
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("sign_list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), read_only (the form marks the field ReadOnly, so sign_document refuses it), signer and certificate, date, reason, location, certification level, page and rect, whether Brother Pdfly draws that state into the signature's own appearance as displayed (verdict_shown; never written to the file), the revision it covers and changes made after signing (none, allowed, disallowed), with Acrobat-style explanations.")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
@@ -1121,6 +1125,7 @@ pub fn tools() -> Vec<ToolDef> {
                             "location": { "type": "boolean", "description": "Default false." },
                             "distinguished_name": { "type": "boolean", "description": "Default false." },
                             "labels": { "type": "boolean", "description": "Default true." },
+                            "blue_ink": { "type": "boolean", "description": "Draw a drawn or typed `graphic` in blue ink instead of black. Default false." },
                         },
                         "additionalProperties": false,
                     },
@@ -1381,8 +1386,9 @@ pub fn tools() -> Vec<ToolDef> {
                     "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
                     "rotation": { "type": "number" },
                     "behind": { "type": "boolean" },
-                    "offset_x": { "type": "number", "description": "Points right of the page centre (negative: left)." },
-                    "offset_y": { "type": "number", "description": "Points above the page centre (negative: below)." },
+                    "offset_x": { "type": "number", "description": "Points right of the page centre (negative: left); from a side given by position, points inwards." },
+                    "offset_y": { "type": "number", "description": "Points above the page centre (negative: below); from the top or bottom given by position, points inwards." },
+                    "position": { "type": "string", "enum": ["center", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right"], "description": "Where on each page the offsets are measured from (default center)." },
                     "replace": { "type": "boolean" },
                 }),
                 &["doc"],

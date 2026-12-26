@@ -499,7 +499,11 @@ impl Session {
             next.require_full_save();
         }
         let rewrites = |c: &pdfcraft_cos::Document| c.full_save_required() || c.encryption_changed();
-        if signed && ((rewrites(&next) && !rewrites(&editor.cos)) || (next.is_modified() && next.revisions().is_empty())) {
+        // Taking the signatures out is meant to end them.
+        if signed
+            && !matches!(edit, Edit::ClearSignatures)
+            && ((rewrites(&next) && !rewrites(&editor.cos)) || (next.is_modified() && next.revisions().is_empty()))
+        {
             discard_edit_callbacks(&cx);
             return Err(EditError::SignedRewrite(edit.label().to_string()));
         }

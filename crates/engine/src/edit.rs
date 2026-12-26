@@ -731,6 +731,9 @@ pub enum Edit {
     RemoveHidden {
         which: Vec<Hidden>,
     },
+    /// Take the digital signatures out: every signature field stays, empty. The next save rewrites the file,
+    /// so the signed revision doesn't stay in it.
+    ClearSignatures,
     /// Sanitize Document: every category, then a full rewrite on save.
     Sanitize,
     /// An XFA form made an ordinary (static) PDF form: the XFA packets, `/NeedsRendering` and

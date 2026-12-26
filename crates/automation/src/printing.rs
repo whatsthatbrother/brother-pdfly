@@ -517,6 +517,14 @@ impl Automation {
                 out["job"] = json!(spool::submit(&bytes, &job).map_err(|e| failed(e.to_string()))?);
             }
         }
+        let after = if self.doc(a)?.allows_printing() {
+            self.session.run_document_actions(id, pdfcraft_engine::js::DocumentScriptEvent::DidPrint)
+        } else {
+            Default::default()
+        };
+        if !after.is_empty() {
+            out["did_print"] = crate::a11y::form_tools::js_output_json(&after);
+        }
         Ok(out)
     }
 

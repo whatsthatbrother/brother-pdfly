@@ -103,7 +103,10 @@ pub use apply::{
 };
 #[cfg(test)]
 use marks::bates_start;
-pub use marks::{Background, Context, HeaderFooter, HeaderFooterMark, MarkKind, MarkSource, Watermark, expand, recorded_header_footer};
+pub use marks::{
+    Background, Context, HeaderFooter, HeaderFooterMark, MarkKind, MarkSource, WATERMARK_PLACES, Watermark, expand, recorded_header_footer,
+    watermark_anchor,
+};
 use marks::{matrix_number, n};
 pub(crate) use place::undrawable;
 #[cfg(test)]

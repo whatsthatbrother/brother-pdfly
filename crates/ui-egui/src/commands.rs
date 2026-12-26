@@ -1036,6 +1036,7 @@ impl PdfCraftApp {
                 self.apply_trusted_certificates(certs);
                 self.choose_right_panel(Some(RightPanel::Signatures));
             }
+            "sign.clear" => crate::sign_ui::open_clear(self),
             "sign.panel" => self.choose_right_panel(Some(RightPanel::Signatures)),
             "form.export_data" => self.export_data_dialog(ctx, false, true),
             "form.merge_data" => self.merge_data_dialog(),

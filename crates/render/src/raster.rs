@@ -635,7 +635,35 @@ fn take_warnings(warnings: &Mutex<Vec<RenderWarning>>) -> Vec<RenderWarning> {
     std::mem::take(&mut *lock(warnings))
 }
 
-/// A single-threaded renderer over one parsed document (used by the CLI and tests).
+/// How long [`PageRenderer`] works on one page before it gives up. Longer than the viewer's
+/// [`STUCK_AFTER`]: exporting, printing and recognizing text draw larger pictures, and nobody waits on screen.
+pub const PAGE_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Raises a page's stop flag when its time is up, unless it is dropped first.
+#[cfg(not(target_arch = "wasm32"))]
+struct Alarm {
+    /// Dropped with the alarm, which ends the waiting thread at once.
+    _done: std::sync::mpsc::Sender<()>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Alarm {
+    /// `None` when no thread could be started: the page then has no limit.
+    fn set(after: std::time::Duration, stop: Arc<std::sync::atomic::AtomicBool>) -> Option<Self> {
+        let (done, waiting) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new()
+            .name("page time limit".into())
+            .spawn(move || {
+                if waiting.recv_timeout(after) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    stop.store(true, std::sync::atomic::Ordering::Release);
+                }
+            })
+            .ok()
+            .map(|_| Self { _done: done })
+    }
+}
+
+/// A single-threaded renderer over one parsed document: export, printing, text recognition, the CLI.
 pub struct PageRenderer {
     bytes: Arc<Vec<u8>>,
     config: RenderConfig,
@@ -643,13 +671,24 @@ pub struct PageRenderer {
     pdf: Result<Pdf, String>,
     settings: InterpreterSettings,
     stats: RenderStats,
+    /// [`PAGE_TIME_LIMIT`]; a test sets another.
+    #[cfg(not(target_arch = "wasm32"))]
+    time_limit: std::time::Duration,
 }
 
 impl PageRenderer {
     pub fn new(bytes: Arc<Vec<u8>>, config: RenderConfig) -> Self {
         let pdf = load(&bytes, config.password.as_deref());
         let settings = config.settings();
-        Self { bytes, config, pdf, settings, stats: RenderStats { parser_builds: 1, ..RenderStats::default() } }
+        Self {
+            bytes,
+            config,
+            pdf,
+            settings,
+            stats: RenderStats { parser_builds: 1, ..RenderStats::default() },
+            #[cfg(not(target_arch = "wasm32"))]
+            time_limit: PAGE_TIME_LIMIT,
+        }
     }
 
     pub fn page_count(&self) -> usize {
@@ -692,7 +731,26 @@ impl PageRenderer {
         let cache = RenderCache::new();
         let warnings = Arc::new(Mutex::new(Vec::new()));
         let settings = warning_settings(&self.settings, warnings.clone());
+        // The page stops at its next operator once its time is up (#3634); a caller's own flag stays.
+        #[cfg(not(target_arch = "wasm32"))]
+        let late = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(not(target_arch = "wasm32"))]
+        let (settings, alarm) = match settings.cancelled {
+            Some(_) => (settings, None),
+            None => (InterpreterSettings { cancelled: Some(late.clone()), ..settings }, Alarm::set(self.time_limit, late.clone())),
+        };
         let r = render_page(pdf, &cache, &settings, &self.config, req);
+        #[cfg(not(target_arch = "wasm32"))]
+        let r = {
+            drop(alarm);
+            // What was drawn so far is not the page.
+            if late.load(std::sync::atomic::Ordering::Acquire) {
+                let reload = matches!(r, Err((_, true)));
+                Err((format!("page {} took too long to draw and was given up", req.page + 1), reload))
+            } else {
+                r
+            }
+        };
         let warnings = take_warnings(&warnings);
         if matches!(r, Err((_, true))) {
             self.pdf = load(&self.bytes, self.config.password.as_deref());

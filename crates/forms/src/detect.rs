@@ -340,11 +340,43 @@ fn clean(label: &str) -> String {
     s.chars().take(40).collect::<String>().trim().to_string()
 }
 
-/// The label for a text field at `rect`: the words to its left on the same line, else the words
-/// just above it.
+/// Whether `text` starts, past digits and signs, with a letter of a right-to-left script: Hebrew, Arabic and
+/// their presentation forms, Syriac, Thaana, NKo.
+fn right_to_left(text: &str) -> bool {
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}'))
+}
+
+/// The words right of `rect` on its line, back to a wide gap, when the nearest is right-to-left: there a
+/// label comes before its blank on the right (#4714).
+fn right_label(words: &[Word], rect: [f64; 4], same_line: impl Fn(&Word) -> bool) -> Option<String> {
+    let mut right: Vec<&Word> = words.iter().filter(|w| same_line(w) && w.rect[0] >= rect[2] - 1.0 && w.rect[0] - rect[2] < 250.0).collect();
+    right.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+    // A colon or dash of its own may stand between.
+    if !right.iter().find(|w| w.text.chars().any(char::is_alphanumeric)).is_some_and(|w| right_to_left(&w.text)) {
+        return None;
+    }
+    let mut picked: Vec<&str> = Vec::new();
+    let mut x = rect[2];
+    for w in right {
+        if (w.rect[0] - x > 24.0 && !picked.is_empty()) || w.text.chars().all(|c| c == '_') {
+            break;
+        }
+        picked.push(w.text.as_str());
+        x = w.rect[2];
+    }
+    // The line reads from its right end.
+    picked.reverse();
+    Some(clean(&picked.join(" "))).filter(|l| !l.is_empty())
+}
+
+/// The label for a text field at `rect`: the words to its left on the same line (to its right in a
+/// right-to-left script), else the words just above it.
 fn label_for(words: &[Word], rect: [f64; 4]) -> String {
     let h = (rect[3] - rect[1]).max(8.0);
     let same_line = |w: &Word| (mid(w.rect) - mid(rect)).abs() < h.max(10.0) * 0.7;
+    if let Some(label) = right_label(words, rect, same_line) {
+        return label;
+    }
     let mut left: Vec<&Word> = words.iter().filter(|w| same_line(w) && w.rect[2] <= rect[0] + 1.0 && rect[0] - w.rect[2] < 250.0).collect();
     left.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
     // The words that end nearest the field, back to a wide gap.
@@ -832,6 +864,24 @@ mod work_bound_tests {
         assert!(candidates.is_empty(), "an exhausted search cannot verify any proposal");
         assert!(INDEX_VISITS.get() <= 64 * MAX_DETECTION_BOXES);
         assert!(COMPARISONS.get() < 5 * MAX_DETECTION_BOXES * MAX_DETECTION_BOXES);
+    }
+
+    /// In a right-to-left form each blank is named by the words on its right, even where another blank's
+    /// label stands closer on its left; a left-to-right line keeps its left label (#4714).
+    #[test]
+    fn right_to_left_labels_stand_right_of_their_blanks() {
+        let word = |text: &str, x: f64, y: f64| Word { text: text.into(), rect: [x, y, x + 40.0, y + 10.0] };
+        let words = [
+            word("العنوان", 200.0, 130.0),
+            word("الكامل:", 408.0, 100.0),
+            word("الاسم", 452.0, 100.0),
+            word("المدينة:", 210.0, 100.0),
+            word("Name:", 100.0, 60.0),
+            word("after", 310.0, 60.0),
+        ];
+        assert_eq!(label_for(&words, [255.0, 98.0, 400.0, 112.0]), "الاسم الكامل");
+        assert_eq!(label_for(&words, [60.0, 98.0, 200.0, 112.0]), "المدينة");
+        assert_eq!(label_for(&words, [145.0, 58.0, 300.0, 72.0]), "Name");
     }
 
     #[test]

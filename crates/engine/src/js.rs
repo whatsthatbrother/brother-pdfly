@@ -846,6 +846,9 @@ pub enum DocumentScriptEvent {
     CatalogOpen,
     WillSave,
     WillPrint,
+    DidSave,
+    DidPrint,
+    WillClose,
 }
 
 impl DocumentScriptEvent {
@@ -854,6 +857,9 @@ impl DocumentScriptEvent {
             Self::CatalogOpen => "Open",
             Self::WillSave => "WillSave",
             Self::WillPrint => "WillPrint",
+            Self::DidSave => "DidSave",
+            Self::DidPrint => "DidPrint",
+            Self::WillClose => "WillClose",
         }
     }
 
@@ -863,6 +869,9 @@ impl DocumentScriptEvent {
             Self::CatalogOpen => pdfcraft_forms::DocumentTrigger::Open,
             Self::WillSave => pdfcraft_forms::DocumentTrigger::WillSave,
             Self::WillPrint => pdfcraft_forms::DocumentTrigger::WillPrint,
+            Self::DidSave => pdfcraft_forms::DocumentTrigger::DidSave,
+            Self::DidPrint => pdfcraft_forms::DocumentTrigger::DidPrint,
+            Self::WillClose => pdfcraft_forms::DocumentTrigger::WillClose,
         }
     }
 }
@@ -1161,8 +1170,8 @@ impl Session {
         }
     }
 
-    /// Run the catalog's JavaScript actions for document event `event` (`/AA /WS` before a save,
-    /// `/AA /WP` before printing, `/OpenAction` on opening) in document `id`'s retained realm.
+    /// Run the catalog's JavaScript actions for document event `event` (`/AA /WS` and `/DS` before and
+    /// after a save, `/WP` and `/DP` around printing, `/WC` before closing, `/OpenAction` on opening) in document `id`'s retained realm.
     /// Each action's field changes are one undoable edit. A failing action is reported in the
     /// output and the next one still runs; it never stops the save or print, which must not
     /// lose the user's work. Requests are limited to what an unasked script may make. With

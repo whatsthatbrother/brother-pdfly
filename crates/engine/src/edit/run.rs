@@ -156,6 +156,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::RemoveLinks { .. }
         | Edit::AddLinks { .. }
         | Edit::Sanitize
+        | Edit::ClearSignatures
         | Edit::XfaToStatic
         | Edit::SetFieldProps { .. }
         | Edit::DeleteField { .. }
@@ -1386,6 +1387,12 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::RemoveHidden { which } => {
             pdfcraft_redact::sanitize::remove_hidden(doc, which)?;
+        }
+        Edit::ClearSignatures => {
+            if pdfcraft_sign::pdf::clear_signatures(doc).map_err(|e| EditError::Sign(e.to_string()))? == 0 {
+                return Err(EditError::Invalid("the document has no digital signatures".into()));
+            }
+            doc.require_full_save();
         }
         Edit::Sanitize => {
             pdfcraft_redact::sanitize::sanitize(doc)?;

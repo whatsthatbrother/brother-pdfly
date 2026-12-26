@@ -1714,6 +1714,19 @@ endstream endobj
 trailer << /Root 1 0 R >>
 %%EOF";
 
+/// A page past its time is an error, not a half-drawn picture, and the next page still renders (#3634).
+#[test]
+fn a_page_that_takes_too_long_is_given_up() {
+    let mut renderer = PageRenderer::new(Arc::new(heavy_vector_pdf(400_000, false)), RenderConfig::default());
+    let request = RenderRequest { page: 0, scale: 1.0, ..RenderRequest::default() };
+    renderer.time_limit = std::time::Duration::from_millis(1);
+    let page = renderer.render(request);
+    assert!(page.error.as_deref().is_some_and(|e| e.contains("too long")), "{:?}", page.error);
+    assert_eq!(page.rgba.len(), 0);
+    renderer.time_limit = PAGE_TIME_LIMIT;
+    assert!(renderer.render(request).error.is_none());
+}
+
 fn heavy_vector_pdf(commands: usize, text_at_end: bool) -> Vec<u8> {
     let mut body = String::with_capacity(commands * 42 + 64);
     for i in 0..commands {

@@ -40,6 +40,8 @@ pub enum Needs {
     HasCommentsCopying,
     /// The document has form fields and allows changes.
     HasFields,
+    /// A document with a digital signature, whose changes its permissions allow.
+    Signed,
     /// Form data that may be exported: exporting copies it out of the document.
     HasFieldsCopying,
     /// The document's security allows some import: comments or changes (ISO 32000-2 Table 22,
@@ -402,6 +404,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("sign.certify", "Certify (visible signature)", None, None, Document, "badge-check"),
     c("sign.certify_invisible", "Certify (invisible signature)", None, None, Document, "badge-check"),
     c("sign.validate", "Validate all signatures", None, None, Document, "badge-check"),
+    c("sign.clear", "Remove digital signatures…", None, None, Signed, "eraser"),
     c("sign.panel", "Signatures panel", VIEW, None, Document, "signature"),
     c("sign.fill.text", "Fill & Sign: add text", None, None, Annotate, "type"),
     c("sign.fill.check", "Fill & Sign: checkmark", None, None, Annotate, "check"),
@@ -511,6 +514,7 @@ pub fn is_enabled(spec: &CommandSpec, session: &Session, active: Option<DocId>) 
         Assembly => doc.is_some_and(|d| d.allows_assembly()),
         PageExtraction => doc.is_some_and(|d| d.allows_page_extraction()),
         Modification => doc.is_some_and(|d| d.allows_modification()),
+        Signed => doc.is_some_and(|d| d.is_signed() && d.allows_modification()),
         Annotate => doc.is_some_and(|d| d.allows_annotation()),
         ModifyAndAnnotate => doc.is_some_and(|d| d.allows_modification() && d.allows_annotation()),
         Copying => doc.is_some_and(|d| d.allows_copying()),

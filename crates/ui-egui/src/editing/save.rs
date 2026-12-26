@@ -708,6 +708,7 @@ impl PdfCraftApp {
                     view.imported_image_dirty.set(None);
                 }
                 self.clear_redaction_counts(id);
+                self.run_document_actions(ctx, id, pdfcraft_engine::js::DocumentScriptEvent::DidSave);
                 true
             }
             Err(e) => {

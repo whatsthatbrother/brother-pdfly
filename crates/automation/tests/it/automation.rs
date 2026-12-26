@@ -9591,6 +9591,14 @@ fn signing_refuses_a_document_certified_with_no_changes() {
         other => panic!("a P 1 certification forbids a second signature: {other:?}"),
     }
     assert!(!dir.join("second.pdf").exists());
+    // Without its signature it is an ordinary document, saved whole, that can be signed (#3445).
+    ok(&mut a, "sign_clear", json!({ "doc": doc }));
+    assert!(matches!(a.call("sign_clear", &json!({ "doc": doc })), Err(ToolError::Failed(m)) if m.contains("no digital signatures")));
+    let saved = ok(&mut a, "doc_save", json!({ "doc": doc, "path": "unsigned.pdf" }));
+    assert_eq!(saved["incremental"], false);
+    let bytes = std::fs::read(dir.join("unsigned.pdf")).unwrap();
+    assert!(!bytes.windows(9).any(|w| w == b"ByteRange"));
+    ok(&mut a, "sign_document", json!({ "doc": doc, "id": "ada.p12", "password": "secret12", "out": "second.pdf" }));
 }
 
 #[test]

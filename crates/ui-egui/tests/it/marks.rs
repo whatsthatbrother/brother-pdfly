@@ -348,7 +348,7 @@ fn watermark_and_background_dialogs() {
     h.execute("edit.watermark");
     h.steps(2);
     assert!(ok_disabled(&h), "OK waits for text");
-    h.get_by_label("Horizontal offset from centre");
+    h.get_by_label("Horizontal offset");
     type_into(&mut h, WATERMARK_TEXT, "DRAFT");
     h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Add Watermark").get_by_label("OK").click();
     h.steps(3);
@@ -373,7 +373,7 @@ fn multiline_watermark_keeps_dialog_controls_visible() {
 
     let dialog = h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Add Watermark");
     let viewport = h.ctx.viewport_rect();
-    for label in ["Horizontal offset from centre", "OK", "Cancel"] {
+    for label in ["Horizontal offset", "OK", "Cancel"] {
         let rect = dialog.get_by_label(label).rect();
         assert!(viewport.contains_rect(rect), "{label} is outside the viewport: {rect:?}");
     }

@@ -847,7 +847,7 @@ fn visible_signatures_show_a_drawn_typed_or_image_graphic() {
         assert_eq!(im.dict.get(b"SMask").is_some(), translucent);
     }
     // With no text at all, the graphic has the whole box (194 x 44): 176 x 44, centred.
-    let bare = Appearance { name: false, date: false, reason: false, location: false, distinguished_name: false, labels: false };
+    let bare = Appearance { name: false, date: false, reason: false, location: false, distinguished_name: false, labels: false, blue_ink: false };
     let signed = pdfcraft_sign::sign(&open(&fixture()), &id, &SignOptions { graphic: Some(picture(false)), appearance: bare, ..opts() }).unwrap();
     assert!(appearance_of(&signed, "Signature1").0.contains("q 176 0 0 44 12 3 cm /Im1 Do Q"));
     // An invisible signature has nothing to show: no image is embedded.
@@ -4172,4 +4172,40 @@ fn the_catalogs_perms_do_not_change_under_no_changes() {
             s.modification
         );
     }
+}
+
+/// Clearing the signatures of a certified document leaves an unsigned one with its fields and pages, which can
+/// be signed again (#3445).
+#[test]
+fn a_document_whose_signatures_were_cleared_is_unsigned_and_can_be_signed_again() {
+    let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
+    let signed = pdfcraft_sign::sign(&open(&fixture()), &id, &SignOptions { certify: Some(1), ..opts() }).unwrap();
+    let mut doc = open(&signed);
+    assert_eq!(pdfcraft_sign::pdf::clear_signatures(&mut doc).unwrap(), 1);
+    assert_eq!(pdfcraft_sign::pdf::clear_signatures(&mut doc).unwrap(), 0, "nothing is left to clear");
+    let cleared = pdfcraft_cos::write_full(&doc, &SaveOptions::default()).unwrap();
+    assert!(!cleared.windows(9).any(|w| w == b"ByteRange"), "the signature is not in the file");
+    let doc = open(&cleared);
+    let left = signatures(&doc, &cleared, &TrustStore::default());
+    assert_eq!(left.iter().map(|s| (s.field.as_str(), s.signed)).collect::<Vec<_>>(), [("Approval", false), ("Signature1", false)]);
+    let catalog = doc.get(doc.root().unwrap());
+    assert!(!catalog.as_dict().unwrap().contains(b"Perms"));
+    assert_eq!(pdfcraft_model::pages(&doc).len(), 1);
+    let again = pdfcraft_sign::sign(&doc, &id, &opts()).unwrap();
+    assert!(signatures(&open(&again), &again, &TrustStore::default()).iter().any(|s| s.signed));
+}
+
+/// A drawn signature is stroked in the ink chosen, black unless told (#8002).
+#[test]
+fn a_drawn_signature_can_be_in_blue_ink() {
+    let id = pkcs12::open(&data("ec-p256.p12"), "test").unwrap();
+    let look = |blue_ink| {
+        let graphic = Some(pdfcraft_sign::Graphic::Strokes(vec![vec![[0.1, 0.1], [0.5, 0.4], [0.9, 0.1]]]));
+        let appearance = pdfcraft_sign::Appearance { blue_ink, ..pdfcraft_sign::Appearance::default() };
+        let signed = pdfcraft_sign::sign(&open(&fixture()), &id, &SignOptions { graphic, appearance, ..opts() }).unwrap();
+        appearance_in(&open(&signed), "Signature1").0
+    };
+    let blue = pdfcraft_sign::BLUE_INK.map(|v| v.to_string()).join(" ") + " RG";
+    assert!(look(true).contains(&blue), "{}", look(true));
+    assert!(look(false).contains("0 G") && !look(false).contains(" RG"));
 }

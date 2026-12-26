@@ -438,7 +438,9 @@ fn preview(ui: &mut egui::Ui, name: &str, a: &Appearance, lines: &[String], grap
                 // The page's paper, not a theme colour: the signature shows as it will print.
                 pcx.with_draw(|draw| {
                     draw.data_fill(&PaintShape::Rect(rect, egui::CornerRadius::ZERO), DataColor::new(egui::Color32::WHITE));
-                    paint_signature(&ctx, draw, rect, saved, DataColor::new(egui::Color32::BLACK));
+                    let ink = if a.blue_ink { pdfcraft_engine::sign::BLUE_INK } else { [0.0; 3] };
+                    let [r, g, b] = ink.map(|v| (v * 255.0).round() as u8);
+                    paint_signature(&ctx, draw, rect, saved, DataColor::new(egui::Color32::from_rgb(r, g, b)));
                 });
             })
             .extent(PictureSize::Sample(ThumbSize::Medium))
@@ -488,6 +490,7 @@ fn sign_as(
             (tl!("Location"), &mut a.location),
             (tl!("Distinguished name"), &mut a.distinguished_name),
             (tl!("Labels"), &mut a.labels),
+            (tl!("Drawn or typed signature in blue ink"), &mut a.blue_ink),
         ] {
             Checkbox::new(Bind::bound(value)).label(label).show(ui);
         }

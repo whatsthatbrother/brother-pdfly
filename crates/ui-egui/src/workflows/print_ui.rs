@@ -596,6 +596,10 @@ impl PdfCraftApp {
         // What this printer printed with is what it starts with next time (#2001).
         if to_printer {
             self.print_draft.remember_setup();
+            // Sent off: the form's Did Print script runs. A print saved as a PDF still waits for its file.
+            if self.session.get(id).is_some_and(|d| d.allows_printing()) {
+                self.run_document_actions(ctx, id, pdfcraft_engine::js::DocumentScriptEvent::DidPrint);
+            }
         }
         Ok(sent)
     }
