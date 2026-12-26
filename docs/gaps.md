@@ -214,6 +214,17 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 35 (2026-12-26), medium reports, second group, each with a test but where said:** #3445 (`crates/sign/src/pdf/clear.rs`,
+  `Edit::ClearSignatures`, `sign_clear`), #3634 (`PAGE_TIME_LIMIT` in `crates/render/src/raster.rs`), #4714 (`right_label` in
+  `crates/forms/src/detect.rs`), #8002 (`blue_ink`), #2527 (`Watermark::anchor`), #7933 (Did Save, Did Print and Will Close; Did Print
+  has no test, as it needs a printer), #6267 (`preset` of `doc_print`; its command-line half), #7925 (memory only, no test of its own).
+  Right already by tests we have: #5706, #3798, #4254, #3602, #3895, #2959, #6018, #4978, #2636, #5695.
+- **Limits of day 35:** all the signatures go at once, not one of several. The time limit stops a page between two drawing steps, so one
+  single step that never ends is not cut, and the web build has none. A row of check boxes in a right-to-left form is still labelled from
+  the nearest words. The Print dialog has no named presets yet; it remembers the last settings only. Will Close scripts can show a message,
+  but what they change is not saved. Not done, with the reason: #3945 (passwords in exported form data: Acrobat's formats have no way to say a
+  value was left out, so an import would empty the field), #3504 (two size limits for one page's content, met only by files made for
+  it), #5215 (macOS only), #7229 (needs the reporter's file).
 - **Day 34 (2026-12-26), medium reports, first group, each with a test but where said:** #6739 (`cells_reaching_in` in `vendor/hayro`: the
   cells before one that reach into it are drawn too), #7219 (`needs_smooth_turn`, same file), #3510 (`emptied_block` in
   `crates/edit/src/text/lines.rs`), #7279 (`crates/organize/src/import/field_fonts.rs`), #4996 (`in_appearances` in

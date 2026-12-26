@@ -485,7 +485,7 @@ pub(crate) fn picture_size(src: &MarkSource, (w, h): (f64, f64), scale: f64) -> 
 /// `rotation` degrees. Returns the content and the resource name it uses.
 pub(crate) fn picture(src: &MarkSource, page: (f64, f64), scale: f64, rotation: f64, offset: [f64; 2]) -> String {
     let (w, h) = page;
-    let (sw, sh) = (src.size.0.max(0.01), src.size.1.max(0.01));
+    let sw = src.size.0.max(0.01);
     let (dw, dh) = picture_size(src, page, scale);
     let k = dw / sw;
     let (s, c) = rotation.to_radians().sin_cos();

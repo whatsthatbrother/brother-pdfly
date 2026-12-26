@@ -821,6 +821,7 @@ pub fn tools() -> Vec<ToolDef> {
         .with(schema(
             json!({
                 "doc": doc(),
+                "preset": { "type": "string", "description": "A .json file of doc_print settings to print with, such as {\"printer\": \"Epson\", \"paper\": \"A6\", \"layout\": \"actual\", \"options\": {…}}; settings given here win. It may not set doc or path." },
                 "pages": { "type": "string" },
                 "subset": { "type": "string", "enum": ["all", "odd", "even"] },
                 "with_comments": { "type": "boolean" },
