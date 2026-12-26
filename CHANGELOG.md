@@ -43,6 +43,9 @@
   table row.
 - **Tags panel:** the selected tag is outlined on its pages, with everything in it.
 
+- **Export to SVG:** each page as a drawing, with the text as outlines and pictures embedded.
+- **Watched folders**, from the command line: `brother-pdfly-cli watch` runs a script on every PDF put in a folder.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.

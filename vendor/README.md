@@ -48,6 +48,12 @@ Their own unit tests run by hand, as hayro's do; craft-pdf's with
 `--features cos,crypt,filters,test-support`. When craft-libs moves to a new `rev`, copy the crates here and put the
 patches back.
 
+## hayro-svg
+
+Pages as SVG drawings, version 0.7.0 from crates.io, by the authors of hayro, under its MIT and Apache-2.0 licences; its example is left
+out. Changes of ours, marked `Brother Pdfly patch`: it knows the clipping text mode craft-libs' interpreter adds, and reads a Type 3 glyph
+once, not at every use. Tested in `crates/render`.
+
 ## craft-update
 
 The updater (check, download, install, restart), from storytold/craft-libs

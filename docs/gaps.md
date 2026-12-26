@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 37 (2026-12-26), medium reports, fourth group, each with a test:** #2879 (`crates/render/src/svg.rs`, over `vendor/hayro-svg`), #3613
+  (`apps/pdfcraft-cli/src/watch.rs`).
+- **Limits of day 37:** an SVG leaves out overprint and knockout groups, and a very detailed page makes a large file. A watched folder is
+  only a command: there is no window for it, and Windows' Task Scheduler or systemd has to start it with the computer. It takes `.pdf`
+  files in the folder itself, not in folders in it.
 - **Day 36 (2026-12-26), medium reports, third group, each with a test:** #5264 (`onto_page_under` in `crates/ui-egui/src/tools/object_ui.rs`,
   `move_objects_to_page` in the engine, `to_page` of `object_move`), #8007 (`crates/a11y/src/tagged_text.rs`), #7070
   (`crates/a11y/src/tag_boxes.rs`). Right already, tried with the command-line app: #4078, #3685 and #2098 (text in Polish, Greek, Cyrillic,

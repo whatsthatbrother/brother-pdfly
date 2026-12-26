@@ -108,6 +108,8 @@ pdfcraft-prc-render = { path = "crates/prc-render", version = "0.24.1" }
 # pdf
 hayro = "0.7.1"
 hayro-syntax = "0.7.2"
+# Pages as SVG, over the same patched interpreter.
+hayro-svg = { version = "0.7", default-features = false }
 lopdf = "0.45"
 # zlib-rs: miniz_oxide took about 1.7 µs for every fixed-Huffman block, empty or not
 # (`pdfcraft_filters::FLATE_READ_WORK`). Other dependencies still build flate2's default
@@ -205,6 +207,7 @@ krilla = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e148
 hayro = { path = "vendor/hayro" }
 hayro-interpret = { path = "vendor/hayro-interpret" }
 hayro-syntax = { path = "vendor/hayro-syntax" }
+hayro-svg = { path = "vendor/hayro-svg" }
 hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
 hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
 hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }

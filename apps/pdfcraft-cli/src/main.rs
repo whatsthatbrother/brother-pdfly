@@ -68,6 +68,7 @@ mod commands;
 mod options;
 mod run;
 mod ui;
+mod watch;
 
 use check::{audit, check, check_one};
 use commands::{combine, edit, extract, info, render, split, text};
@@ -95,6 +96,9 @@ brother-pdfly-cli audit  <file.pdf> [--password PW]            find faux redacti
 brother-pdfly-cli batch <files or dirs...> --steps convert,ocr,optimize --out-dir DIR
                       [--recursive] [--root DIR] [--stop-on-error]
                       [--ppi 150] [--quality 60] [--dpi 300] [--language en] [--ocr-all-pages] [--log FILE] [--dry-run]
+brother-pdfly-cli watch  --in DIR --script steps.json --out DIR [--done DIR] [--errors DIR] [--every 2] [--log FILE] [--once]
+                      run a script on every PDF put in a folder, until stopped (--once: on those there now); in its
+                      steps {file}, {name} and {out} stand for the file, its name without .pdf and the --out folder
 brother-pdfly-cli tools                                       automation tools and their JSON Schemas
 brother-pdfly-cli run    <tool> [key=value …] [--root DIR] [--out image.png]
 brother-pdfly-cli run    --script steps.json [--root DIR] [--report]
@@ -158,6 +162,7 @@ fn main() -> ExitCode {
         Some("tools") => tools(),
         Some("run") => run(&args[1..]),
         Some("batch") => batch::run(&args[1..]),
+        Some("watch") => watch::run(&args[1..]),
         Some("ui") => ui(&args[1..]),
         #[cfg(feature = "mcp")]
         Some("mcp") => mcp(&args[1..]),

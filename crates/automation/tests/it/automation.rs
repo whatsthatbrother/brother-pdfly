@@ -18166,3 +18166,16 @@ fn a_range_is_made_bold_without_naming_a_font() {
     };
     assert!(bold("Fern") && !bold("stays"), "{lines}");
 }
+
+/// Pages go out as SVG drawings, which have no resolution to lower (#2879).
+#[test]
+fn pages_export_as_svg_through_tools() {
+    let dir = workdir("export-svg");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let r = ok(&mut a, "doc_export_images", json!({ "doc": doc, "folder": "svg", "format": "svg", "dpi": 1200, "pages": [1] }));
+    assert_eq!(r["count"], 1);
+    let svg = std::fs::read_to_string(dir.join("svg/a_page_1.svg")).unwrap();
+    assert!(svg.starts_with("<svg") && svg.contains("<path"), "{svg}");
+    assert!(r["lower_dpi"].as_array().is_none_or(Vec::is_empty), "{r}");
+}

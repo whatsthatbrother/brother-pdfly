@@ -12083,3 +12083,20 @@ trailer << /Root 1 0 R >>
     assert!(red("/OC << /Type /OCMD /OCGs [5 0 R 8 0 R] >>", vec![]), "one of its layers is on");
     assert!(red("/OC 5 0 R", vec![(5, 0, true)]) && !red("/OC 8 0 R", vec![(8, 0, false)]), "as the layer is switched");
 }
+
+/// A page exports as a drawing: its shapes as paths, its text as outlines, over nothing (#2879).
+#[test]
+fn a_page_is_drawn_as_svg() {
+    let mut renderer = PageRenderer::new(Arc::new(heavy_vector_pdf(3, true)), RenderConfig::default());
+    let (svg, warnings) = renderer.svg(0).unwrap();
+    assert!(svg.starts_with("<svg") && svg.trim_end().ends_with("</svg>"), "{svg}");
+    assert!(warnings.is_empty());
+    assert!(!svg.contains("<text") && svg.matches("<path").count() > 3, "{svg}");
+    assert!(!svg.contains("<image"));
+    assert!(renderer.svg(1).unwrap_err().contains("does not exist"));
+    renderer = PageRenderer {
+        time_limit: std::time::Duration::from_millis(1),
+        ..PageRenderer::new(Arc::new(heavy_vector_pdf(400_000, false)), RenderConfig::default())
+    };
+    assert!(renderer.svg(0).unwrap_err().contains("too long"));
+}
