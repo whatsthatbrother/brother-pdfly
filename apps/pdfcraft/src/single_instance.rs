@@ -5,7 +5,7 @@
 //! a file manager or `xdg-open` starts `pdfcraft <file>` the same way, so until now every file got
 //! its own process and window. The first Brother Pdfly listens on a Unix domain socket. On Windows (10
 //! 1803 and later) it is in `%LOCALAPPDATA%\Brother Pdfly` (a portable copy's too, as
-//! `portable-instance-…` and never in its own folder, #889) and is named after the Windows
+//! `portable-instance-…` and never in its own folder, #889; a Microsoft Store copy's in its package's folder) and is named after the Windows
 //! session (`instance-s1.sock` for session 1), so two sign-ins of the same
 //! user never open files in each other's windows. On Linux and the BSDs it is in
 //! `$XDG_RUNTIME_DIR/pdfcraft` and is named after the display (`instance-wayland-0.sock`), so a
@@ -185,6 +185,13 @@ fn socket_path(profile_root: Option<&std::path::Path>) -> Option<std::path::Path
     // user's file paths or send it files to open. A portable copy uses it too (#889), under its
     // own name so it never hands files to an installed copy (which keeps its settings elsewhere).
     // Never the portable folder itself: it may sit where other accounts can write (`C:\Tools`).
+    // A Microsoft Store copy: the rest of %LOCALAPPDATA% is a private view to it, where Windows makes the socket but no
+    // one can connect to it.
+    if let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA"))
+        && let Some(folder) = pdfcraft_ui_egui::store::own_folder(&exe, std::path::Path::new(&local))
+    {
+        return Some(folder.join(name.trim_start_matches("instance-")));
+    }
     let name = if pdfcraft_ui_egui::settings::portable_dir().is_some() { format!("portable-{name}") } else { name };
     std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| std::path::PathBuf::from(d).join("Brother Pdfly").join(name))
 }

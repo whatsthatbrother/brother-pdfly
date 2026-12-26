@@ -454,6 +454,8 @@ impl PdfCraftApp {
 /// Strings the pages borrow, built once per pass from the app and the draft.
 struct Texts {
     auto_scale: String,
+    #[cfg(not(target_arch = "wasm32"))]
+    from_store: bool,
     scale_ids: Vec<(String, String)>,
     date_samples: Vec<String>,
     date_follow: String,
@@ -482,6 +484,8 @@ impl Texts {
         };
         Self {
             auto_scale: i18n::fmt(tl!("Auto ({percent}%)"), &[("percent", &auto_percent.to_string())]),
+            #[cfg(not(target_arch = "wasm32"))]
+            from_store: app.from_store,
             scale_ids: ui_scale::PRESETS.iter().map(|p| (p.to_string(), format!("{p}%"))).collect(),
             date_samples: DATE_FORMATS.iter().map(|f| sample(f)).collect(),
             date_follow: i18n::fmt(tl!("Same as interface ({language})"), &[("language", interface)]),
@@ -1042,7 +1046,14 @@ impl Prefs<'_> {
                 RowKind::Bool(d.restore_last_view),
             ));
             rows.push(RowSpec::new("general.reload", tl!("Reload documents when their files change on disk"), RowKind::Bool(d.reload_changed_files)));
-            rows.push(RowSpec::new("general.updates", tl!("Check for updates when Brother Pdfly starts"), RowKind::Bool(d.update_check_at_start)));
+            // The Microsoft Store updates its own copies, so there is nothing to choose.
+            if !t.from_store {
+                rows.push(RowSpec::new(
+                    "general.updates",
+                    tl!("Check for updates when Brother Pdfly starts"),
+                    RowKind::Bool(d.update_check_at_start),
+                ));
+            }
         }
         rows.push(RowSpec::new("general.secured_notice", tl!("Show a notice when a document is secured"), RowKind::Bool(d.show_secured_notice)));
         // Viewer chrome only: validation and the Signatures panel are the same either way (#4221).

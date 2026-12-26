@@ -117,6 +117,8 @@ mod region_dates;
 #[cfg(not(target_arch = "wasm32"))]
 mod script_dialog;
 mod state;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod store;
 mod tools;
 mod workflows;
 
@@ -455,6 +457,9 @@ pub struct PdfCraftApp {
     /// Whether update checks run (`AppServices`: only with a feed of Brother Pdfly's own).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) updates_on: bool,
+    /// The Microsoft Store installed this copy and updates it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) from_store: bool,
     /// The desktop app asks for a newer release once it has started (Preferences permitting).
     pub(crate) startup_check: bool,
     /// Lists the Print dialog's printers in the background (the desktop app sets it; see

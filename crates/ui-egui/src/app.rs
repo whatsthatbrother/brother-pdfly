@@ -65,6 +65,9 @@ pub struct AppServices {
     /// feed is Brother Pdfly's ([`pdfcraft_brand::UPDATES`]); a source passed in (tests) counts as one.
     #[cfg(not(target_arch = "wasm32"))]
     updates_on: bool,
+    /// The Microsoft Store installed this copy and updates it.
+    #[cfg(not(target_arch = "wasm32"))]
+    from_store: bool,
     intake: FileIntake,
     #[cfg(not(target_arch = "wasm32"))]
     watch: craft::platform::watch::FileWatch<DocId>,
@@ -83,8 +86,9 @@ impl AppServices {
         #[cfg(not(target_arch = "wasm32"))] watch: craft::platform::watch::FileWatch<DocId>,
     ) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
+        let from_store = std::env::current_exe().is_ok_and(|exe| crate::store::owns(&exe));
         #[cfg(not(target_arch = "wasm32"))]
-        let updates_on = pdfcraft_brand::updates_enabled() || update_source.is_some();
+        let updates_on = (pdfcraft_brand::updates_enabled() && !from_store) || update_source.is_some();
         #[cfg(not(target_arch = "wasm32"))]
         let updater = {
             let updater = craft::update::updater::Updater::new(&UPDATE_APP, pdfcraft_engine::build_info::version().to_string());
@@ -101,6 +105,8 @@ impl AppServices {
             updater,
             #[cfg(not(target_arch = "wasm32"))]
             updates_on,
+            #[cfg(not(target_arch = "wasm32"))]
+            from_store,
             intake,
             #[cfg(not(target_arch = "wasm32"))]
             watch: reload::document_watch(watch),
@@ -113,6 +119,14 @@ impl AppServices {
     pub fn with_updater(mut self, updater: craft::update::updater::Updater) -> Self {
         self.updater = updater;
         self.updates_on = true;
+        self
+    }
+
+    /// These services as a copy from the Microsoft Store has them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn as_store_copy(mut self) -> Self {
+        self.from_store = true;
+        self.updates_on = false;
         self
     }
 
@@ -245,6 +259,8 @@ impl PdfCraftApp {
             updater,
             #[cfg(not(target_arch = "wasm32"))]
             updates_on,
+            #[cfg(not(target_arch = "wasm32"))]
+            from_store,
             intake,
             #[cfg(not(target_arch = "wasm32"))]
             watch,
@@ -391,6 +407,8 @@ impl PdfCraftApp {
             updater,
             #[cfg(not(target_arch = "wasm32"))]
             updates_on,
+            #[cfg(not(target_arch = "wasm32"))]
+            from_store,
             startup_check: false,
             printer_source: None,
             options_source: None,

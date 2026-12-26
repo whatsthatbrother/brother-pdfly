@@ -282,3 +282,30 @@ fn saving_at_the_restart_question_writes_the_file_and_quits() {
     assert_eq!(name.as_deref(), Some("Changed"), "the change is in the file");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+/// A copy from the Microsoft Store leaves its updates to the Store: it asks GitHub nothing, says who
+/// updates it, and has no choice about the check at start.
+#[test]
+fn a_store_copy_leaves_its_updates_to_the_store() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let source = counting_source(&calls);
+    let mut h = Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let host = Arc::new(Host::builder(info()).build());
+        let mut app = PdfCraftApp::with_host(host, services_asking(Some(source)).as_store_copy());
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.set_startup_update_check(true);
+        app
+    });
+    h.run_steps(3);
+    assert!(h.execute("help.check_updates"));
+    h.run_steps(3);
+    assert!(!update_dialog_open(&h));
+    let cards = craft::ui::runtime::toast::cards(&h.ctx, &craft::ui::runtime::env::WindowKey::main());
+    assert!(cards.iter().any(|card| card.toast.title.iter().chain([&card.toast.message]).any(|text| text.as_str().contains("Microsoft Store"))));
+    h.state_mut().set_option(&egui::Context::default(), "dialog", "preferences").unwrap();
+    h.run_steps(3);
+    assert!(h.query_by_label("Reload documents when their files change on disk").is_some());
+    assert!(h.query_by_label("Check for updates when Brother Pdfly starts").is_none());
+    assert_eq!(calls.load(SeqCst), 0);
+}

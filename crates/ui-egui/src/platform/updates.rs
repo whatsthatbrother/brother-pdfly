@@ -32,6 +32,11 @@ impl PdfCraftApp {
             self.updater.check_now();
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.from_store {
+            self.notify_tr("Brother Pdfly came from the Microsoft Store, which installs its updates.");
+            return;
+        }
         self.open_url(RELEASES_PAGE);
     }
 

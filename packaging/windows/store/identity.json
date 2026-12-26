@@ -1,0 +1,8 @@
+{
+  "about": "What Partner Center gives under Product management > Product identity. These are public: every Store package carries them. Until the name is reserved they are stand-ins, and msix.ps1 makes a test package only.",
+  "reserved": false,
+  "name": "DiarFazliu.BrotherPdfly",
+  "publisher": "CN=00000000-0000-0000-0000-000000000000",
+  "publisherDisplayName": "Diar Fazliu",
+  "displayName": "Brother Pdfly"
+}

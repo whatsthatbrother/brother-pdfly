@@ -4,11 +4,13 @@
 #   pwsh packaging/windows/check-printing.ps1 -Portable <portable.zip>
 #
 # Meant for a throwaway Windows: it adds a printer.
-param([Parameter(Mandatory)] [string] $Portable)
+param([string] $Portable, [string] $Cli) # -Cli: the command-line program itself, in place of a portable zip
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'print-check'
-Expand-Archive $Portable $dir -Force
-$cli = Get-ChildItem $dir -Recurse -Filter 'brother-pdfly-cli.exe' | Select-Object -First 1
+if ($Cli) { New-Item -ItemType Directory -Force $dir | Out-Null; $program = Get-Item $Cli } else {
+  Expand-Archive $Portable $dir -Force
+  $program = Get-ChildItem $dir -Recurse -Filter 'brother-pdfly-cli.exe' | Select-Object -First 1
+}
 $out = Join-Path $dir 'printed.pdf'
 $driver = 'Microsoft Print To PDF'
 if (-not (Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) { Add-PrinterDriver -Name $driver }
@@ -30,10 +32,10 @@ $step = @(
 $script = Join-Path $dir 'print.json'
 ConvertTo-Json $step -Depth 5 | Set-Content $script
 $log = Join-Path $dir 'log.txt'
-$run = Start-Process $cli.FullName -ArgumentList 'run', '--script', "`"$script`"", '--root', "`"$dir`"" -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
+$run = Start-Process $program.FullName -ArgumentList 'run', '--script', "`"$script`"", '--root', "`"$dir`"" -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
 $helper = $false
 while (-not $run.HasExited) {
-  if (Get-CimInstance Win32_Process -Filter "Name = '$($cli.Name)'" | Where-Object CommandLine -like '*--craft-print-helper*') { $helper = $true }
+  if (Get-CimInstance Win32_Process -Filter "Name = '$($program.Name)'" | Where-Object CommandLine -like '*--craft-print-helper*') { $helper = $true }
   Start-Sleep -Milliseconds 100
 }
 Get-Content $log, "$log.err" | Select-Object -First 40 | Write-Output

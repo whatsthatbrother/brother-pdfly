@@ -52,7 +52,7 @@ jobs:
         shell: pwsh
         run: |
           $msix = Get-ChildItem store -Filter '*.msix' | Select-Object -First 1
-          pwsh -NoProfile -File packaging/windows/check-store-package.ps1 -Package $msix.FullName -Out check
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/check-store-package.ps1 -Package $msix.FullName -Out check
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
