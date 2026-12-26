@@ -2031,6 +2031,7 @@ fn places_fill_text(edit: &Edit, draft: &crate::fill_sign::TypeBox) -> bool {
 fn comment_page(edit: &Edit) -> Option<usize> {
     match edit {
         Edit::AddAnnotation(a) => Some(a.page),
+        Edit::AddCountMark(m) => Some(m.page),
         Edit::DeleteAnnotation { page, .. }
         | Edit::SetAnnotationContents { page, .. }
         | Edit::ReplyToAnnotation { page, .. }

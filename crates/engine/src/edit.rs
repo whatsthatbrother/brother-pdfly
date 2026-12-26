@@ -179,6 +179,8 @@ pub enum Edit {
     MeasurementGroup(measure::groups::GroupEdit),
     /// Add a comment (sticky note, highlight, shape, drawing, text box…).
     AddAnnotation(NewAnnotation),
+    /// Put a dot on a thing that is counted.
+    AddCountMark(pdfcraft_annot::CountMark),
     /// A custom stamp from a picture file (a PDF page or an image) on `page`. A zero-size
     /// `rect` is a point: the stamp is centred there at its natural size (at most 200 pt).
     /// Any other `rect` is a box: the picture is scaled to fit inside it, keeping its shape,

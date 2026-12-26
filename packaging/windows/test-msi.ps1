@@ -260,14 +260,15 @@ try {
 } finally { [void] $actionView.Close() }
 
 # "Combine files in Brother Pdfly" (#585): in the PDF menu's component, so the one switch covers both
-# verbs. Each selected file starts `pdfcraft --combine "<file>"` (Document), and the running
+# verbs. Each selected file starts `pdfcraft --combine "<file>"` (Player: also for more than 15 files, where Explorer
+# hides a Document verb, upstream #7297), and the running
 # Brother Pdfly collects them into its Combine files tab.
 $combineKey = 'Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Combine'
 $combineMenu = Read-Row ('SELECT `Value`, `Component_`, `Root` FROM `Registry` WHERE `Key` = ''' + $combineKey + ''' AND `Name` IS NULL') 3
 Assert-Equal $combineMenu[0] 'Combine files in Brother Pdfly' 'Combine verb label'
 Assert-Equal $combineMenu[1] 'PdfcraftPdfContextMenu' 'Combine verb component'
 Assert-Equal $combineMenu[2] '-1' 'Combine verb context-sensitive root'
-foreach ($value in @(@('Icon', '"[#PdfcraftExe]",0'), @('MultiSelectModel', 'Document'))) {
+foreach ($value in @(@('Icon', '"[#PdfcraftExe]",0'), @('MultiSelectModel', 'Player'))) {
   $row = Read-Row ('SELECT `Value`, `Component_` FROM `Registry` WHERE `Key` = ''' + $combineKey + ''' AND `Name` = ''' + $value[0] + '''') 2
   Assert-Equal $row[0] $value[1] "Combine verb $($value[0])"
   Assert-Equal $row[1] 'PdfcraftPdfContextMenu' "Combine verb $($value[0]) component"

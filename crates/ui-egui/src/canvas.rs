@@ -384,6 +384,8 @@ pub struct PageSession {
     /// Edit text: the lines per page (with the document generation they were read at), and the
     /// line being edited.
     pub(crate) edit_lines: HashMap<usize, (u64, Vec<pdfcraft_engine::TextBlock>)>,
+    /// Where the rows of those paragraphs have words, for the Text tool, which adds text beside them.
+    pub(crate) edit_rows: HashMap<usize, (u64, crate::edit_text_ui::Rows)>,
     /// Edit text: a click on grouped artwork with text queued [`Edit::PrepareText`] for its page:
     /// the page and the point clicked (user space), whose paragraph opens once the page is
     /// prepared, so one click on grouped text starts editing it.
@@ -489,6 +491,7 @@ impl PageSession {
             redaction_refused: false,
             marks_across_pages: None,
             edit_lines: HashMap::new(),
+            edit_rows: HashMap::new(),
             grouped_text_click: None,
             line_editor: None,
             applied_editor: None,
@@ -1159,6 +1162,9 @@ fn page_parts_of(ui: &mut egui::Ui, body: &PageBody<'_>, session: &mut PageSessi
         let cropping = session.image_selection.as_ref().filter(|s| s.crop.is_some()).map(|s| s.page);
         for placed in body.pages.iter().filter(|placed| Some(placed.page) != cropping) {
             if cx.can_modify && matches!(cx.tool, QuickTool::EditText | QuickTool::AddText) {
+                if cx.tool == QuickTool::AddText {
+                    crate::edit_text_ui::keep_rows(session, cx.doc, placed.page);
+                }
                 parts.extend(crate::edit_text_ui::page_parts(session, cx.doc, placed.page, placed, geo, cx.tool == QuickTool::AddText));
             }
         }

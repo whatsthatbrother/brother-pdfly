@@ -18240,3 +18240,24 @@ fn pages_are_compared_with_themselves_past_an_added_page() {
     assert_eq!(pairs, [(1, Some(1)), (2, None), (3, Some(2)), (4, Some(3))]);
     assert_eq!(r["visual"], json!([]), "the pages kept look the same");
 }
+
+/// #2631: things are counted by name through the tool, each mark a comment one Undo takes back with the rest of its call.
+#[test]
+fn things_are_counted_by_name_and_page() {
+    let dir = workdir("counting");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
+    ok(&mut a, "measure_count", json!({"doc":doc,"page":1,"points":[[20,20],[40,20],[60,20]],"label":"Lamp"}));
+    ok(&mut a, "measure_count", json!({"doc":doc,"page":2,"points":[[20,20]],"label":"Socket"}));
+    let r = ok(&mut a, "measure_count", json!({"doc":doc,"page":2,"points":[[80,80]],"label":"Lamp"}));
+    assert_eq!(
+        r["counted"],
+        json!([
+            {"label":"Lamp","count":4,"pages":[{"page":1,"count":3},{"page":2,"count":1}]},
+            {"label":"Socket","count":1,"pages":[{"page":2,"count":1}]}
+        ])
+    );
+    ok(&mut a, "edit_undo", json!({"doc":doc}));
+    let r = ok(&mut a, "measure_count", json!({"doc":doc}));
+    assert_eq!(r["counted"][0]["count"], 3);
+}

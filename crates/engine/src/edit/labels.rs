@@ -49,6 +49,7 @@ pub const EDIT_LABELS: &[&str] = &[
     "New bookmarks from structure",
     "New bookmarks from text styles",
     "Number pages",
+    "Count",
     "Measure distance",
     "Measure perimeter",
     "Measure area",
@@ -185,6 +186,7 @@ pub const EDIT_LABELS: &[&str] = &[
 /// [`EDIT_LABELS`] and so translates the same way. A batch built in the interface itself arrives
 /// already worded in the interface's language.
 pub const BATCH_LABELS: &[&str] = &[
+    "Count",
     "Set document title",
     "Mark differences",
     "Detect form fields",
@@ -254,6 +256,7 @@ impl Edit {
                 pdfcraft_measure::groups::GroupEdit::Assign { .. } => "Move to measurement group",
             }),
             Edit::AddAnnotation(a) => Label::of(add_annotation(&a.shape)),
+            Edit::AddCountMark(_) => Label::of("Count"),
             Edit::AddCustomStamp { .. } => Label::of("Add stamp"),
             Edit::AddModel3d { .. } => Label::of("Add 3D model"),
             Edit::DeleteAnnotation { .. } => Label::of("Delete comment"),

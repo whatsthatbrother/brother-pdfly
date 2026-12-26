@@ -51,6 +51,9 @@
 
 - **Compare** matches the pages of the two files by their words, so a page put in or taken out no longer makes every page after it differ.
 
+- **Measure ▸ Count:** click things on a page, such as the lights of a plan, to count them by name. The panel keeps the totals. Each mark
+  is a comment.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.
@@ -58,6 +61,11 @@
 
 ### Fixed
 
+- **Narrow windows:** the bars no longer cut off the last modes, the search field and the names at the bottom.
+- **Add text:** a click beside a short line of a paragraph starts new text there. It opened the paragraph.
+- **"Combine files in Brother Pdfly"** stays in File Explorer's menu for up to 100 selected files. It went away after 15.
+- **Text in vertical columns:** numbers set across the column are read, copied and found in it, not as rows of their own.
+- **Poster printing:** the preview no longer draws the page's edge as stripes.
 - **A page that never finishes drawing** no longer holds up an export, a print or text recognition for ever: it is given up after three
   minutes, and named.
 - **Finding form fields** in Arabic and Hebrew forms names each blank after the words on its right.

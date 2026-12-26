@@ -55,16 +55,24 @@ impl DisplayOrder<usize> for ModeTabs {
 
 impl ItemSource<usize> for ModeTabs {}
 
+/// The room the menu titles take, and Properties, Save and Print at the end of the row.
+const MENUS: f32 = 335.0;
+const DOCUMENT_BUTTONS: f32 = 160.0;
+/// The room the seven modes take with the note after them. In a narrower window the modes need the note's room.
+const MODES_AND_NOTE: f32 = 740.0;
+
 /// The second row: the menus, the command search in the middle, and the document buttons at the end;
 /// then the command palette over the window while it is open.
 pub(super) fn show_menus(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let hidden = app.hidden_interface();
     let menus = app.native_menu.is_none() && !hidden.menubar;
+    // What the menus leave of the row.
+    let room = ui.available_width() - if menus { MENUS } else { 0.0 };
     // Production replaces the search field with its icon when the field cannot keep its minimum width.
-    let compact_search = ui.available_width() < 140.0 + 116.0;
+    let compact_search = room < 140.0 + DOCUMENT_BUTTONS;
     // Below room for the search icon and the three document buttons, the buttons give way (their commands
     // stay in the menus and on their shortcuts) so the search never lands on the menus.
-    let document_buttons = ui.available_width() >= 200.0;
+    let document_buttons = room >= 40.0 + DOCUMENT_BUTTONS;
     Bar::new(tl!("Menus"), BarKind::Tool)
         .compact()
         .align(RowAlign::Center)
@@ -113,9 +121,13 @@ pub(super) fn show_modes(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     // The page grid counts as Organize pages, however it was opened (tool, thumbnails, command).
     let current = if crate::panels::organize_panel::showing(app) { Mode::Organize } else { app.mode };
     let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == current);
+    let note = ui.available_width() >= MODES_AND_NOTE;
     Bar::new(tl!("Modes"), BarKind::Tool)
         .compact()
         .trailing(|ui, _| {
+            if !note {
+                return;
+            }
             // Nothing in the app reports to anyone: no account, no telemetry, and documents stay on this computer.
             Text::new(format!("● {}", tl!("Works offline · no telemetry"))).role(TypeRole::Caption).tone(Tone::Good).show(ui);
         })

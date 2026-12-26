@@ -4,6 +4,7 @@ pub(super) mod camera_ui;
 mod caret_rows;
 pub mod comments;
 pub(super) mod content_ui;
+pub(super) mod count_ui;
 pub(super) mod edit_text_tool;
 pub(super) mod edit_text_ui;
 pub mod field_table_ui;
