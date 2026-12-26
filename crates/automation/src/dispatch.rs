@@ -877,6 +877,7 @@ impl Automation {
             "measure_angle" => self.measurement_add(&a, pdfcraft_engine::measure::Kind::Angle)?,
             "measure_radius" => self.measurement_add(&a, pdfcraft_engine::measure::Kind::Radius)?,
             "measure_diameter" => self.measurement_add(&a, pdfcraft_engine::measure::Kind::Diameter)?,
+            "measure_count" => self.measurement_count(&a)?,
             "measure_info" => self.measurement_info(&a)?,
             "measure_list" => self.measurement_list(&a)?,
             "measure_scale" => self.measurement_scale(&a)?,

@@ -6730,3 +6730,22 @@ fn a_picture_on_a_turned_page_is_turned_once() {
     let Object::Stream(ap) = &*doc.get(ap) else { panic!("an appearance") };
     assert!(ap.dict.get(b"Matrix").is_none());
 }
+
+/// #2631: things are counted by name, over the pages, and a mark taken away or turned into another comment counts no more.
+#[test]
+fn counted_things_are_totalled_by_name() {
+    let mut doc = fixture();
+    let mark =
+        |label: &str, x: f64| CountMark { page: 0, at: [x, 100.0], radius: 5.0, label: label.into(), color: [1.0, 0.0, 0.0], author: "A".into() };
+    for (i, (label, x)) in [("Lamp", 50.0), ("Socket", 80.0), (" Lamp ", 110.0), ("Lamp", 140.0)].into_iter().enumerate() {
+        add_count_mark(&mut doc, &mark(label, x), &meta(&format!("c{i}"))).unwrap();
+    }
+    add_annotation(&mut doc, &new(0, Shape::Oval { rect: [10.0, 10.0, 20.0, 20.0] }), &meta("oval")).unwrap();
+    let doc = &mut reopen(&doc);
+    let totals = |doc: &Document| counted(doc).into_iter().map(|c| (c.label, c.total)).collect::<Vec<_>>();
+    assert_eq!(totals(doc), [("Lamp".to_owned(), 3), ("Socket".to_owned(), 1)], "an oval drawn by hand is no count");
+    let first = summaries(doc).into_iter().find(|s| s.contents.as_deref() == Some("Lamp")).unwrap();
+    delete_annotation(doc, first.page, first.index).unwrap();
+    assert_eq!(totals(doc)[0].1, 2);
+    assert!(add_count_mark(doc, &CountMark { at: [f64::NAN, 0.0], ..mark("Lamp", 0.0) }, &meta("bad")).is_err());
+}

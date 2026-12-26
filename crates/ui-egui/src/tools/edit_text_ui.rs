@@ -834,6 +834,40 @@ fn page_blocks(session: &mut PageSession, doc: &pdfcraft_engine::Document, page:
     blocks
 }
 
+/// For every paragraph of a page, the box of the words of each of its rows, in user space.
+pub(crate) type Rows = Vec<Vec<[f64; 4]>>;
+
+/// Keeps where the words of `page`'s rows are, for [`page_parts`], while the document is unchanged.
+pub(crate) fn keep_rows(session: &mut PageSession, doc: &pdfcraft_engine::Document, page: usize) {
+    let generation = doc.edit_generation();
+    if session.edit_rows.get(&page).is_some_and(|(g, _)| *g == generation) {
+        return;
+    }
+    let lines = doc.text_lines(page);
+    let union = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    let row = |row: &Vec<usize>| row.iter().filter_map(|&l| lines.get(l)).flat_map(|l| l.ink.iter().copied()).reduce(union);
+    let level = |b: &pdfcraft_engine::TextBlock| b.rotation.abs() <= 0.5;
+    let rows = page_blocks(session, doc, page).iter().map(|b| b.rows.iter().filter(|_| level(b)).filter_map(row).collect()).collect();
+    session.edit_rows.insert(page, (generation, rows));
+}
+
+/// The outline of `rows` (screen boxes, top to bottom): each as wide as its words, meeting the next halfway. The room
+/// beside a short row is outside.
+fn outline(rows: &[Rect]) -> Option<HitShape> {
+    let between = |i: usize| rows.get(i).zip(rows.get(i + 1)).map(|(a, b)| (a.bottom() + b.top()) / 2.0);
+    let end = |i: usize, r: &Rect| (i.checked_sub(1).and_then(between).unwrap_or(r.top()), between(i).unwrap_or(r.bottom()));
+    let mut points = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let (top, bottom) = end(i, r);
+        points.extend([egui::pos2(r.right(), top), egui::pos2(r.right(), bottom)]);
+    }
+    for (i, r) in rows.iter().enumerate().rev() {
+        let (top, bottom) = end(i, r);
+        points.extend([egui::pos2(r.left(), bottom), egui::pos2(r.left(), top)]);
+    }
+    (rows.len() > 1).then_some(HitShape::Polygon(points))
+}
+
 /// Where a press at the closed paragraph `i` of `boxes` reaches: its box and, on an upright page, the
 /// reach of its edges ([`EDGE_REACH`]). Where that reach runs toward a box above or below, it ends
 /// halfway between them: of two boxes the pointer is level with the nearer one, and the arena's own
@@ -885,6 +919,14 @@ pub(crate) fn page_parts(
     let boxes: Vec<Rect> = blocks_of(session, doc, page).iter().map(|l| paragraph_box(&xf, info, page, l)).collect();
     let upright = has_edges(info, page);
     let cursor = if open.is_some() { CursorIcon::Text } else { CursorIcon::Move };
+    let rows = session.edit_rows.get(&page).filter(|(g, _)| adding_text && upright && xf.rot % 180 == 0 && *g == doc.edit_generation());
+    // Beside a short row the Text tool adds text; only the words themselves open the paragraph (#2903).
+    let words = |block: usize| {
+        let mut rows: Vec<Rect> =
+            rows?.1.get(block)?.iter().map(|r| xf.user_rect(info, page, r.map(|v| v as f32)).expand(2.0).intersect(placed.rect)).collect();
+        rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        outline(&rows)
+    };
     boxes
         .iter()
         .enumerate()
@@ -894,7 +936,9 @@ pub(crate) fn page_parts(
             if !reach.is_positive() {
                 return None;
             }
-            let shape = if adding_text || !upright {
+            let shape = if let Some(words) = words(block) {
+                words
+            } else if adding_text || !upright {
                 HitShape::Rect(reach)
             } else {
                 let inner = (bounds.width() / 4.0).min(EDGE_REACH);

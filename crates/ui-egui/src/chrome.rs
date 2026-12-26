@@ -156,16 +156,28 @@ fn title_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     }
 }
 
+/// The room the view controls take at the end of the status bar.
+const VIEW_CONTROLS: f32 = 460.0;
+
 /// The status bar: the app's name and the text-recognition language at the start; the view controls (page, zoom,
 /// display) and the side panel's switch at the end.
 fn status_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let ocr = format!("{}: {}", tl!("Text recognition"), app.ocr_draft.language.to_uppercase());
-    let start = |ui: &mut egui::Ui| {
-        Text::new(format!("{} · {}", pdfcraft_brand::NAME, pdfcraft_brand::SUITE)).role(TypeRole::Caption).show(ui);
-        Text::new("·").role(TypeRole::Caption).show(ui);
-        Text::new(ocr.clone()).role(TypeRole::Caption).show(ui);
-    };
     let document = app.active_ids().is_some();
+    // What the view controls leave. The names give way before they wrap to two lines or run under the controls.
+    let room = ui.available_width() - if document { VIEW_CONTROLS } else { 0.0 };
+    let start = |ui: &mut egui::Ui| {
+        let caption = |ui: &mut egui::Ui, text: &str| drop(Text::new(text.to_owned()).role(TypeRole::Caption).show(ui));
+        if room >= 220.0 {
+            caption(ui, &format!("{} · {}", pdfcraft_brand::NAME, pdfcraft_brand::SUITE));
+        } else if room >= 100.0 {
+            caption(ui, pdfcraft_brand::NAME);
+        }
+        if room >= 380.0 {
+            caption(ui, "·");
+            caption(ui, &ocr);
+        }
+    };
     Bar::new(tl!("Status"), BarKind::Status)
         .trailing(|ui, _| {
             if document {

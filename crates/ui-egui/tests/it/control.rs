@@ -2282,3 +2282,23 @@ fn format_text_size_field_keeps_room_for_its_value() {
     let align = h.get_by_label_contains("Alignment").rect();
     assert!(align.max.x <= 330.0, "the alignment menu stays inside the pane: {align:?}");
 }
+
+/// #2631: with Count, each click puts a mark on the page and the panel says how many there are.
+#[test]
+fn clicking_with_count_counts_the_things_clicked() {
+    let (mut h, c) = harness();
+    let doc = h.state().views[0].id;
+    ok(&mut h, &c, "ui.command", json!({"id":"measure.count"}));
+    h.run_steps(3);
+    h.state_mut().views[0].session.measure.label = "Lamp".into();
+    for x in [30.0, 80.0, 130.0] {
+        let r = h.state().views[0].page_screen_rect(0).unwrap();
+        ok(&mut h, &c, "ui.click", json!({"x":r.left()+x*r.width()/200.0,"y":r.top()+60.0*r.height()/300.0}));
+        h.run_steps(3);
+    }
+    assert_eq!(h.state().session.get(doc).unwrap().counted()[0].total, 3);
+    assert!(h.query_by_label_contains("Lamp: 3").is_some(), "the panel says so");
+    ok(&mut h, &c, "ui.command", json!({"id":"edit.undo"}));
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Lamp: 2").is_some(), "Undo takes one back");
+}

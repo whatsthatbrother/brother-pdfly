@@ -12854,3 +12854,45 @@ fn text_that_runs_up_the_page_is_edited_as_it_stands() {
         assert!(after.rect[3] > block.rect[3] + 20.0 && (after.rect[2] - block.rect[2]).abs() < 1.0, "it grew up the page: {:?}", after.rect);
     }
 }
+
+/// #2903: the Text tool adds text in the room beside a short line of a paragraph. A click on the words still opens the
+/// paragraph.
+#[test]
+fn text_tool_adds_text_beside_a_short_line_of_a_paragraph() {
+    let _gpu = gpu();
+    let bytes = source_font_fixture_with_text(
+        "BT /F1 12 Tf 14 TL 20 220 Td (This line of the paragraph is long) Tj T* (Name) Tj T* (and this one is long too, as is) Tj ET",
+    );
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "short-line.pdf", None, bytes).unwrap();
+        app
+    });
+    h.run_steps(4);
+    let id = h.state().views[0].id;
+    let blocks = h.state().session.get(id).unwrap().text_blocks(0);
+    assert_eq!((blocks.len(), blocks[0].rows.len()), (1, 3), "one paragraph of three lines: {blocks:?}");
+    assert!(h.execute("edit.text"));
+    h.run_steps(3);
+    let page = h.state().views[0].page_screen_rect(0).unwrap();
+    let at = |x: f32| egui::pos2(page.left() + x / 300.0 * page.width(), page.top() + 90.0 / 300.0 * page.height());
+    let click = |h: &mut Harness<'static, PdfCraftApp>, p: egui::Pos2| {
+        h.hover_at(p);
+        h.run_steps(1);
+        h.drag_at(p);
+        h.run_steps(1);
+        h.drop_at(p);
+        h.run_steps(4);
+    };
+    click(&mut h, at(150.0));
+    assert!(h.state().views[0].session.line_editor.is_none(), "the paragraph stays closed");
+    assert!(h.state().views[0].session.content.draft.is_some(), "new text starts beside the short line");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(h.execute("edit.text"));
+    h.run_steps(3);
+    click(&mut h, at(30.0));
+    assert!(h.state().views[0].session.line_editor.is_some(), "the word opens its paragraph");
+}

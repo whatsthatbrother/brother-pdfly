@@ -162,10 +162,11 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Edit\command" Value="&quot;[#PdfcraftExe]&quot; &quot;%1&quot;" Type="string" />
         <!-- "Combine files in Brother Pdfly" (#585), on the same switch: each selected file starts one
              launch of brother-pdfly.exe with the combine option, and the running Brother Pdfly collects them into its Combine
-             files tab (single_instance). -->
+             files tab (single_instance). Player: Explorer hides a Document verb once more than 15 files are
+             selected (upstream #7297). -->
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Combine" Value="Combine files in Brother Pdfly" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Combine" Name="Icon" Value="&quot;[#PdfcraftExe]&quot;,0" Type="string" />
-        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Combine" Name="MultiSelectModel" Value="Player" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\BrotherPdfly.Combine\command" Value="&quot;[#PdfcraftExe]&quot; --combine &quot;%1&quot;" Type="string" />
       </Component>
 

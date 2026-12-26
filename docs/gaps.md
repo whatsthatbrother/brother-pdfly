@@ -214,6 +214,14 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 40 (2026-12-27), medium reports, seventh group, each with a test:** #2631 (`crates/annot/src/count.rs`, `Edit::AddCountMark`,
+  `measure_count`, `tools/count_ui.rs`), #2903 (`keep_rows` and `outline` in `edit_text_ui.rs`), #7297 (`MultiSelectModel` in `pdfcraft.wxs`),
+  #4028 and #4082 (`tests/it/narrow_window.rs`: the old toolbar is gone, but the new bars cut their labels off too).
+- **Limits of day 40:** counting is by hand, nothing is recognized; all marks look alike, the name tells them apart, and the measurements' CSV
+  leaves them out (the comment summary has them). With the Text tool, text over the words of a paragraph still needs a click beside them
+  and a drag. Windows itself hides a menu entry above 100 files, and only a real Explorer can show the new limit: the check reads
+  the installer's value. #4843 (an eco preset) has no button: grayscale, two sides, pages per sheet and resolution are there, and the print
+  dialog keeps them.
 - **Day 39 (2026-12-27), medium reports, sixth group, each with a test:** #3738 (`crates/compare/src/pages.rs`), #3711
   (`crates/render/src/text/across.rs`), #7952 (`on_page` in `print_ui/sheet.rs`; only the preview was wrong).
 - **Limits of day 39:** pages are matched by their words only, so scans without text, and a chosen range of pages, are compared by number, and

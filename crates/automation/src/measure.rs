@@ -1,7 +1,7 @@
 //! Measurement tools share the engine's PDF user-space geometry and scale semantics.
 use crate::{Args, Automation, Result, ToolError, failed};
 use pdfcraft_engine::{
-    Edit, Style,
+    CountMark, Edit, Style,
     measure::{self, Kind, NewMeasurement, PageUnit, Scale, length::parse_length},
 };
 use serde_json::{Value, json};
@@ -73,6 +73,22 @@ impl Automation {
             author: a.opt_str("author")?.unwrap_or(super::comments::DEFAULT_AUTHOR).into(),
         });
         self.apply(a, edit)
+    }
+    /// Dots on the `points` under `label`, and what is counted then, by name and page.
+    pub(crate) fn measurement_count(&mut self, a: &Args) -> Result<Value> {
+        if a.get("points").is_some() {
+            let (page, points) = self.measurement_points(a)?;
+            let radius = 5.0 / self.doc(a)?.page_user_unit(page);
+            let label = a.opt_str("label")?.unwrap_or("").to_owned();
+            let author = a.opt_str("author")?.unwrap_or(super::comments::DEFAULT_AUTHOR).to_owned();
+            let mark =
+                |at| Edit::AddCountMark(CountMark { page, at, radius, label: label.clone(), color: [0.0, 0.47, 0.84], author: author.clone() });
+            let edits = points.into_iter().map(mark).collect();
+            self.apply(a, Edit::Batch { label: "Count".into(), edits })?;
+        }
+        let counted = self.doc(a)?.counted();
+        let by_page = |c: &pdfcraft_engine::Counted| c.pages.iter().map(|(p, n)| json!({"page":p + 1,"count":n})).collect::<Vec<_>>();
+        Ok(json!({"counted":counted.iter().map(|c| json!({"label":c.label,"count":c.total,"pages":by_page(c)})).collect::<Vec<_>>()}))
     }
     pub(crate) fn measurement_info(&self, a: &Args) -> Result<Value> {
         let (page, points) = self.measurement_points(a)?;

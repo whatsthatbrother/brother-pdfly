@@ -4532,6 +4532,18 @@ evidence = ["crates/automation/tests/it/automation.rs::measurements_calibrate_dr
 notes = "Two-point distance annotations with saved numeric captions and rectilinear scales. Partial: only single-unit decimal formats; compound (ft-in) and fractional formats are not supported (listed as unsupported, data kept), no leader lines or caption placement options, geospatial scales unsupported, and interop with Acrobat-authored measurements (reading theirs, Acrobat reading ours) is untested."
 
 [[feature]]
+id = "comment.count"
+title = "Counting tool"
+area = "E"
+tier = "P2"
+milestone = "M12"
+status = "shipped"
+commands = ["measure.count"]
+tools = ["measure_count"]
+evidence = ["crates/annot/src/tests.rs::counted_things_are_totalled_by_name", "crates/automation/tests/it/automation.rs::things_are_counted_by_name_and_page", "crates/ui-egui/tests/it/control.rs::clicking_with_count_counts_the_things_clicked"]
+notes = "A click puts a mark on a thing, saved as an oval comment with the subject Count and the name in its text; the panel and the tool total the marks by name and page. Nothing is recognized automatically."
+
+[[feature]]
 id = "comment.measure-perimeter"
 title = "Perimeter measuring tool"
 area = "E"

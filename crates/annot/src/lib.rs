@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use pdfcraft_cos::{Dict, Document, ObjRef, Object, PdfString, Stream};
 
+mod count;
 mod create;
 mod draw;
 mod group;
@@ -29,6 +30,7 @@ mod threed;
 mod turn;
 mod types;
 
+pub use count::{CountMark, Counted, add_count_mark, counted};
 #[cfg(test)]
 use create::num_array;
 pub use create::{

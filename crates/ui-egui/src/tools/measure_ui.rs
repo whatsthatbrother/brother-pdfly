@@ -30,6 +30,7 @@ pub enum Tool {
     Distance,
     Perimeter,
     Area,
+    Count,
     Calibrate,
 }
 impl Tool {
@@ -38,6 +39,7 @@ impl Tool {
             Self::Distance => "distance",
             Self::Perimeter => "perimeter",
             Self::Area => "area",
+            Self::Count => "count",
             Self::Calibrate => "calibrate",
         }
     }
@@ -46,6 +48,7 @@ impl Tool {
             "distance" => Some(Self::Distance),
             "perimeter" => Some(Self::Perimeter),
             "area" => Some(Self::Area),
+            "count" => Some(Self::Count),
             "calibrate" => Some(Self::Calibrate),
             _ => None,
         }
@@ -97,6 +100,8 @@ pub struct MeasureView {
     pending_read: Option<(usize, u64)>,
     /// Saved measurements per edit generation, for the panel.
     listing: Option<(u64, Result<measure::Listing, String>)>,
+    /// The things counted per edit generation, for the panel.
+    pub(crate) counted: Option<(u64, Vec<pdfcraft_engine::Counted>)>,
     /// The pointer's page, point (user space) and snap kind at its last hover or press. It lives here, not on the tool: the
     /// tool is rebuilt every pass, and a pass without a hover of its own (a second pass of the frame, or a pointer at rest)
     /// still shows the point the pointer rests on.
@@ -132,6 +137,7 @@ impl Default for MeasureView {
             reads: None,
             pending_read: None,
             listing: None,
+            counted: None,
             hover: None,
             hover_at: None,
         }
@@ -413,6 +419,15 @@ impl<'a> MeasureTool<'a> {
         }
     }
 
+    /// One more of what is counted, where the pointer is: not snapped, and once for a double click.
+    fn count(&mut self, pointer: &ToolPointer) {
+        let screen = kurbo::Point::new(f64::from(pointer.pos.x), f64::from(pointer.pos.y));
+        let at = self.pages.page_at(screen).and_then(|page| Some((page, self.pages.to_user(page, self.pages.to_page(page, screen)?))));
+        if let Some((page, at)) = at.filter(|_| pointer.clicks < 2) {
+            self.edit = Some(crate::count_ui::mark(self.view, self.doc, page, at, &self.author, &self.style));
+        }
+    }
+
     fn finish(&mut self, page: usize) {
         finish(self.view, &mut self.edit, self.doc, page, self.tool, (&self.author, &self.style), self.units);
     }
@@ -426,6 +441,10 @@ impl CanvasTool for MeasureTool<'_> {
     fn press(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolAction {
         if !self.doc.allows_annotation() {
             return ToolAction::Ignored;
+        }
+        if self.tool == Tool::Count {
+            self.count(pointer);
+            return ToolAction::Done;
         }
         let Some((page, point, snap)) = self.locate(pointer.pos, cx) else { return ToolAction::Done };
         self.view.hover = Some((page, point, snap));
@@ -475,7 +494,7 @@ impl CanvasTool for MeasureTool<'_> {
     fn release(&mut self, _pointer: &ToolPointer, _cx: &mut ToolContext<'_>) {}
 
     fn hover(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
-        self.view.hover = self.locate(pointer.pos, cx);
+        self.view.hover = if self.tool == Tool::Count { None } else { self.locate(pointer.pos, cx) };
         self.view.hover_at = Some(pointer.pos);
         self.refresh_reading(true);
     }
@@ -629,29 +648,42 @@ fn page_unit_of_kind(kind: UnitKind) -> Option<PageUnit> {
     PageUnit::ALL.into_iter().find(|u| unit_kind(*u) == kind)
 }
 
+/// The row of tools: the one in use, and another one picked.
+fn tool_row(app: &PdfCraftApp, ui: &mut egui::Ui) -> (Option<Tool>, Option<Tool>) {
+    let current = match app.quick_tool {
+        QuickTool::Measure(t) => Some(t),
+        _ => None,
+    };
+    let tools = [
+        Entry::new(Tool::Distance, tl!("Distance")),
+        Entry::new(Tool::Perimeter, tl!("Perimeter")),
+        Entry::new(Tool::Area, tl!("Area")),
+        Entry::new(Tool::Count, tl!("Count")),
+    ];
+    let picked = Segmented::new(tl!("Measure"), Bind::given(current.unwrap_or(Tool::Distance)), &tools).show(ui);
+    (current, picked.value().copied().filter(|t| Some(*t) != current))
+}
+
 /// Draw the measurement panel: tool selection, scale calibration, snapping and the current reading.
 pub(crate) fn panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let Some((index, id)) = app.active_ids() else {
         Notice::new(Tone::Info, tl!("Open a PDF to measure it.")).show(ui);
         return;
     };
-    let current = match app.quick_tool {
-        QuickTool::Measure(t) => Some(t),
-        _ => None,
-    };
-    let mut tool = None;
-    let tools = [Entry::new(Tool::Distance, tl!("Distance")), Entry::new(Tool::Perimeter, tl!("Perimeter")), Entry::new(Tool::Area, tl!("Area"))];
-    let picked = Segmented::new(tl!("Measure"), Bind::given(current.unwrap_or(Tool::Distance)), &tools).show(ui);
-    if let Some(t) = picked.value().copied()
-        && Some(t) != current
-    {
-        tool = Some(t);
-    }
+    let (current, mut tool) = tool_row(app, ui);
     let Some(doc) = app.session.get(id) else { return };
     let units = app.units;
     let page = app.views[index].current();
     let info = doc.info.pages.get(page).cloned();
     let state = &mut app.views[index].session.measure;
+    if tool.or(current) == Some(Tool::Count) {
+        crate::count_ui::panel(ui, state, doc);
+        if let Some(tool) = tool {
+            app.views[index].session.measure.cancel();
+            app.quick_tool = QuickTool::Measure(tool);
+        }
+        return;
+    }
     if state.listing.as_ref().is_none_or(|(g, _)| *g != doc.edit_generation()) {
         state.listing = Some((doc.edit_generation(), doc.measurements()));
     }
