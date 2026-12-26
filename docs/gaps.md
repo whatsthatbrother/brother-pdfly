@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 30 (2026-12-26), Microsoft Store package (`docs/microsoft-store.md`):** made from a finished build and tried on Windows Server
+  2025 by a workflow: install, start, open, combine, print, remove, and Microsoft's certification kit, which passes. Found there: a
+  packaged program's `%LOCALAPPDATA%` is a private view in which a socket can be made but not reached, so a second PDF opened a second
+  window; the Store copy now meets in its package's own folder.
+- **Limits of day 30:** not tried on Windows 10 or on a Windows 11 computer of a person. The package is x64 only. The kit reports, without
+  failing the package, that the programs can start other programs (printing and opening links do). An account name longer than about 20
+  letters can make the socket's path too long; a second PDF then opens a window of its own. The name's trademark risk is open.
 - **Day 29 (2026-12-25), the rest of #7790 and #4071, each with a test:** a damaged file's structure (bookmarks, comments, fields,
   links, layers, fonts, attachments, named destinations) is read by the light reader that reads whole ones. The two readers were compared
   on the pdf.js files up to 3 MB, as they are and damaged in four ways (end cut off, cut at 80%, bytes put in after the header, wrong

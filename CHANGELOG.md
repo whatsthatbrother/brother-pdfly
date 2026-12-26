@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Microsoft Store package**, not published yet. The Store updates that copy, so it does not look for updates itself.
+
 ### Fixed
 
 - **Very large scans** in black and white, such as plans of 300 megapixels, are drawn. They stayed blank.
