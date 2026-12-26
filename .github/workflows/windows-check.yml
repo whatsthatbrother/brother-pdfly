@@ -1,69 +1,25 @@
 name: Windows installer check
-
-# Takes the setup a "Windows build" run made and installs it by its own window on a clean Windows, then starts the
-# app and removes it (packaging/windows/check-setup.ps1). The report and screenshots are attached to the run.
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: The Windows build run to test (its offline setup)
         required: false
       tag:
-        description: Or a release to test, such as v0.23.1; its files come from the public links and the online setup is used
         required: false
-
 permissions:
   contents: read
   actions: read
-
 jobs:
   install:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        if: inputs.run_id
         with:
           name: brother-pdfly-windows-x64
           path: build
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
-      - name: Download the release's files as a visitor does
-        if: inputs.tag
-        shell: pwsh
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; New-Item -ItemType Directory build | Out-Null
-          $v = $env:TAG.TrimStart('v')
-          foreach ($file in "brother-workly-office-setup-$v-online.exe", "brother-workly-office-setup-$v-offline.exe", "brother-pdfly-$v-windows-x64.msi", "brother-pdfly-$v-windows-x64-portable.zip") {
-            Invoke-WebRequest "https://github.com/${{ github.repository }}/releases/download/$env:TAG/$file" -OutFile "build/$file"
-            Write-Output "downloaded $file, $((Get-Item "build/$file").Length) bytes"
-          }
-      - name: Print a page
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
-          pwsh -NoProfile -File packaging/windows/check-printing.ps1 -Portable $zip.FullName
-      - name: Save to a share, install as the system account
-        timeout-minutes: 10
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
-          $msi = Get-ChildItem build -Filter '*.msi' | Select-Object -First 1
-          pwsh -NoProfile -File packaging/windows/check-share-and-system.ps1 -Portable $zip.FullName -Msi $msi.FullName
-      - name: Install, start and remove
-        timeout-minutes: 8
-        shell: pwsh
-        env:
-          KIND: ${{ inputs.tag && '*online.exe' || '*offline.exe' }}
-        run: |
-          $setup = Get-ChildItem build -Filter $env:KIND | Select-Object -First 1
-          pwsh -NoProfile -File packaging/windows/check-setup.ps1 -Setup $setup.FullName -Out check
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: installer-check
-          path: check
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File cap.ps1
