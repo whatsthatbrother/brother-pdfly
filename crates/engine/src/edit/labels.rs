@@ -105,6 +105,7 @@ pub const EDIT_LABELS: &[&str] = &[
     "Move comment pop-up",
     "Change marked text",
     "Resize comment",
+    "Rotate comment",
     "Change comment properties",
     "Fill in {name}",
     "Set the image of {name}",
@@ -114,6 +115,7 @@ pub const EDIT_LABELS: &[&str] = &[
     "Delete field",
     "Duplicate field",
     "Paste field",
+    "Paste fields",
     "Set tab order",
     "Set calculation order",
     "Change initial view",
@@ -278,6 +280,7 @@ impl Edit {
             Edit::SetAnnotationPopup { open: Some(true), .. } => Label::of("Open comment pop-up"),
             Edit::SetAnnotationPopup { .. } => Label::of("Close comment pop-up"),
             Edit::SetMarkupRange { .. } => Label::of("Change marked text"),
+            Edit::TurnAnnotation { .. } => Label::of("Rotate comment"),
             Edit::ResizeAnnotation { .. } => Label::of("Resize comment"),
             Edit::StyleAnnotation { .. }
             | Edit::FillAnnotation { .. }
@@ -294,6 +297,7 @@ impl Edit {
             Edit::DeleteField { .. } | Edit::DeleteWidget { .. } => Label::of("Delete field"),
             Edit::DuplicateField { .. } => Label::of("Duplicate field"),
             Edit::PasteField { .. } => Label::of("Paste field"),
+            Edit::PasteFieldsFrom { clip, .. } => plural("Paste field", "Paste fields", clip.len()),
             Edit::CopyField { .. } => Label::of("Duplicate field"),
             Edit::SetTabOrder { .. } | Edit::MoveInTabOrder { .. } => Label::of("Set tab order"),
             Edit::SetCalculationOrder { .. } => Label::of("Set calculation order"),

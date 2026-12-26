@@ -1097,7 +1097,7 @@ const MAX_STORED_INK_POINTS: usize = 1_000_000;
 const MAX_ERASE_SAMPLES: usize = 4_000_000;
 
 /// The strokes of an ink annotation's `/InkList`, at most [`MAX_STORED_INK_POINTS`] points.
-fn ink_strokes(doc: &Document, d: &Dict) -> Result<Vec<Vec<[f64; 2]>>, AnnotError> {
+pub(crate) fn ink_strokes(doc: &Document, d: &Dict) -> Result<Vec<Vec<[f64; 2]>>, AnnotError> {
     let too_many = || AnnotError::Invalid(format!("the drawing has more than {MAX_STORED_INK_POINTS} points"));
     let list = d.get(b"InkList").map(|l| doc.resolve(l));
     let mut points = 0usize;

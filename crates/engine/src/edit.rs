@@ -283,6 +283,12 @@ pub enum Edit {
         index: usize,
         quads: Vec<[f64; 8]>,
     },
+    /// Turn a signature, a drawing or a picture stamp about its middle, `degrees` counterclockwise.
+    TurnAnnotation {
+        page: usize,
+        index: usize,
+        degrees: f64,
+    },
     /// Resize a rectangle, oval or text box.
     ResizeAnnotation {
         page: usize,
@@ -384,6 +390,13 @@ pub enum Edit {
     PasteField {
         name: String,
         widgets: Vec<usize>,
+        page: usize,
+        offset: [f64; 2],
+    },
+    /// Paste of fields copied in this document or another ([`Document::copy_fields`](crate::Document::copy_fields)):
+    /// fields of their own on `page`, moved by `offset` (user space) from where they were.
+    PasteFieldsFrom {
+        clip: Arc<crate::FieldClip>,
         page: usize,
         offset: [f64; 2],
     },

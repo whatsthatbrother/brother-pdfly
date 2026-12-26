@@ -18179,3 +18179,41 @@ fn pages_export_as_svg_through_tools() {
     assert!(svg.starts_with("<svg") && svg.contains("<path"), "{svg}");
     assert!(r["lower_dpi"].as_array().is_none_or(Vec::is_empty), "{r}");
 }
+
+/// A field goes into another document with its value, options and look, and with nothing else of the page it
+/// was on; undo takes it out again (#2543).
+#[test]
+fn a_field_is_copied_into_another_document_through_tools() {
+    let dir = workdir("copy-field-across");
+    let mut a = auto(&dir);
+    let from = ok(&mut a, "doc_create", json!({ "from": "blank", "width": 300, "height": 300 }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_add_text", json!({ "doc": from, "page": 1, "text": "Private words", "at": [10, 10] }));
+    ok(
+        &mut a,
+        "form_add_field",
+        json!({ "doc": from, "page": 1, "type": "combo", "rect": [50, 60, 150, 80], "name": "shade", "options": ["red", "green"] }),
+    );
+    ok(&mut a, "form_add_field", json!({ "doc": from, "page": 1, "type": "text", "rect": [50, 100, 150, 120], "name": "other" }));
+    ok(&mut a, "form_fill", json!({ "doc": from, "values": { "shade": "green" } }));
+    let to = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let pages = ok(&mut a, "doc_info", json!({ "doc": to }))["document"]["pages"].clone();
+    let copy = |a: &mut Automation| ok(a, "form_copy_field", json!({ "doc": from, "field": "shade", "to_doc": to, "page": 1 }))["field"].clone();
+    assert_eq!(copy(&mut a), "shade");
+    assert_eq!(copy(&mut a), "shade1");
+    let fields = |a: &mut Automation, doc: u64| ok(a, "form_fields", json!({ "doc": doc }))["fields"].as_array().unwrap().clone();
+    let there = fields(&mut a, to);
+    assert_eq!(there.iter().map(|f| f["name"].as_str().unwrap()).collect::<Vec<_>>(), ["shade", "shade1"], "no field but the copies");
+    let source = fields(&mut a, from).into_iter().find(|f| f["name"] == "shade").unwrap();
+    for key in ["type", "value", "options"] {
+        assert_eq!(there[0][key], source[key], "{key}");
+    }
+    assert_eq!(ok(&mut a, "doc_info", json!({ "doc": to }))["document"]["pages"], pages, "no page of the source stays");
+    ok(&mut a, "doc_save", json!({ "doc": to, "path": "with-field.pdf", "full": true }));
+    let saved = ok(&mut a, "doc_open", json!({ "path": "with-field.pdf" }))["doc"].as_u64().unwrap();
+    assert_eq!(fields(&mut a, saved).len(), 2);
+    assert!(!page_text(&mut a, saved).concat().contains("Private"));
+    ok(&mut a, "edit_undo", json!({ "doc": to }));
+    assert_eq!(fields(&mut a, to).len(), 1);
+    assert!(a.call("form_copy_field", &json!({ "doc": from, "field": "none", "to_doc": to, "page": 1 })).is_err());
+    assert!(a.call("form_copy_field", &json!({ "doc": from, "field": "shade", "to_doc": to, "page": 99 })).is_err());
+}

@@ -21,7 +21,7 @@ mod draft;
 mod properties;
 mod tabs;
 pub(crate) mod tool;
-pub(crate) use clip::{copy_selected, paste_copied, pastes_fields};
+pub(crate) use clip::{copy_selected, paste_copied, paste_from_elsewhere, pastes_fields};
 pub use dialog::FieldPropsDialog;
 
 pub use draft::{ACTION_KINDS, ActionDraft, FieldDraft, FieldTab};
@@ -173,7 +173,7 @@ pub struct PrepareView {
     select_pasted: Option<usize>,
     /// The widgets Copy took, as they were selected: field name and widget object, so a paste
     /// after the field's widgets change still finds the same one.
-    copied: Vec<(String, Option<pdfcraft_cos::ObjRef>)>,
+    pub(crate) copied: Vec<(String, Option<pdfcraft_cos::ObjRef>)>,
     /// The text Copy put on the clipboard.
     clip: String,
     /// Paste count per destination page: each paste there lands one step further.

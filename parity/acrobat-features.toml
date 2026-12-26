@@ -4405,11 +4405,11 @@ title = "Rotate stamps with a handle"
 area = "E"
 tier = "P2"
 milestone = "M5"
-status = "planned"
+status = "partial"
 commands = []
-tools = []
-evidence = []
-notes = ""
+tools = ["comment_edit"]
+evidence = ["crates/annot/src/tests.rs::signatures_and_drawings_turn_about_their_middle", "crates/annot/src/tests.rs::a_picture_on_a_turned_page_is_turned_once", "crates/ui-egui/tests/it/comments.rs::a_signature_is_rotated_from_its_menu"]
+notes = "Rotate in the comment's menu (rotate in comment_edit) turns picture stamps, signatures and drawings by any angle. Missing: a handle to drag, the built-in stamps, and custom stamps with a line of text."
 
 [[feature]]
 id = "comment.import-fdf-xfdf"

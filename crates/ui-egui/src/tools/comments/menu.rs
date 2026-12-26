@@ -66,6 +66,8 @@ pub enum CanvasAction {
     OpenComments,
     /// Repeat the selected comments on other pages.
     Repeat,
+    /// Ask for the angle to turn the selected signatures, drawings and picture stamps by.
+    Turn,
     /// Run this command of the command board (Copy and Paste of the comments).
     Command(&'static str),
     /// Comment Properties for (page, index).
@@ -89,6 +91,8 @@ pub(crate) struct CommentMenuCx<'a> {
     /// Whether Delete would delete the comment at (page, index) (the engine's `Document::annotation_deletable`:
     /// unlocked, and no locked reply to it).
     pub(crate) deletable: &'a dyn Fn(usize, usize) -> bool,
+    /// Whether Rotate turns the comment at (page, index).
+    pub(crate) turnable: &'a dyn Fn(usize, usize) -> bool,
     pub(crate) prefs: &'a CommentPrefs,
     pub(crate) rights: MenuRights,
     pub(crate) recent: &'a RecentColours,
@@ -122,7 +126,7 @@ fn mark_selection_row(ui: &mut egui::Ui, view: &mut DocView, info: &DocInfo, a: 
 
 /// Rows of the canvas context menu for the selected comment (or the page), inside `Menu::context`.
 pub(crate) fn context_rows(ui: &mut egui::Ui, cx: CommentMenuCx<'_>) -> Option<CanvasAction> {
-    let CommentMenuCx { view, info, deletable, prefs, rights, recent, tool } = cx;
+    let CommentMenuCx { view, info, deletable, turnable, prefs, rights, recent, tool } = cx;
     let MenuRights { allowed, can_modify, can_paste } = rights;
     let mut action = None;
     // Connected lines, a polygon or a cloud being drawn: finish it from the menu, as other editors do (Enter
@@ -217,6 +221,9 @@ pub(crate) fn context_rows(ui: &mut egui::Ui, cx: CommentMenuCx<'_>) -> Option<C
             }
             if paste.show(ui).ran {
                 action = Some(CanvasAction::Command("edit.paste"));
+            }
+            if view.session.comments.selection().iter().any(|&(p, i)| turnable(p, i)) && row(ui, tl!("Rotate…"), allowed) {
+                action = Some(CanvasAction::Turn);
             }
             // One page's comments onto the others: none to repeat on in a document of one page.
             if info.pages.len() > 1

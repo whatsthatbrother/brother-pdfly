@@ -99,6 +99,18 @@ fn copy_base(name: &str) -> &str {
     if base.trim().is_empty() { "Field" } else { base }
 }
 
+/// The name a field called `name` gets in a form that has the fields `taken`: its own last part where that is
+/// free, else the next in line, as [`paste_field`] counts.
+pub fn name_for_copy(name: &str, taken: &[String]) -> String {
+    let free = |n: &str| !taken.iter().any(|t| t == n || t.strip_prefix(n).is_some_and(|rest| rest.starts_with('.')));
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    if free(leaf) {
+        return leaf.to_string();
+    }
+    let base = copy_base(name);
+    (1..=u64::MAX).map(|n| format!("{base}{n}")).find(|n| free(n)).unwrap_or_else(|| leaf.to_string())
+}
+
 /// Copy and paste a field (#1571): a new field of its own, with its own name and value, made of
 /// copies of widgets `widgets` (indices in [`Field::widgets`]; every widget when empty), placed
 /// on `page` (0-based) and moved by `offset` in user space. Type, flags, options, value,

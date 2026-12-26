@@ -1,6 +1,6 @@
 //! Copy and paste the selected fields while preparing a form (#1571).
 
-use pdfcraft_engine::{Edit, FormField};
+use pdfcraft_engine::{Edit, FieldClip, FormField};
 use pdfcraft_render::PageInfo;
 
 use super::PrepareView;
@@ -52,13 +52,7 @@ pub(crate) fn paste_copied(view: &mut DocView, form: &[FormField], pages: &[Page
     let steps = paste_steps(&mut prepare.pastes, from_page, current);
     let d = PASTE_STEP * f64::from(steps);
     let (dx, dy) = unturned_step(d, rotation);
-    let offset = match pages.get(current) {
-        Some(p) => {
-            let (o, m) = (p.view_to_user_f64(0.0, 0.0), p.view_to_user_f64(dx, dy));
-            [m[0] - o[0], m[1] - o[1]]
-        }
-        None => [dx, -dy],
-    };
+    let offset = user_offset(pages.get(current), dx, dy);
     let mut edits: Vec<Edit> = sources.into_iter().map(|(name, widgets)| Edit::PasteField { name, widgets, page: current, offset }).collect();
     prepare.selected = None;
     prepare.also.clear();
@@ -67,6 +61,26 @@ pub(crate) fn paste_copied(view: &mut DocView, form: &[FormField], pages: &[Page
         return edits.pop();
     }
     Some(Edit::Batch { label: "Paste fields".into(), edits })
+}
+
+/// Paste of fields copied in another document (#2543): on the current page where they were on theirs, and each
+/// further paste one step right and down. The copies are selected once the edit is applied.
+pub(crate) fn paste_from_elsewhere(view: &mut DocView, clip: std::sync::Arc<FieldClip>, form: &[FormField], pages: &[PageInfo]) -> Edit {
+    let page = view.current();
+    let rotation = view.view.rotation;
+    let prepare = &mut view.session.prepare;
+    let (dx, dy) = unturned_step(PASTE_STEP * f64::from(paste_steps(&mut prepare.pastes, None, page)), rotation);
+    prepare.selected = None;
+    prepare.also.clear();
+    prepare.select_pasted = Some(form.len());
+    Edit::PasteFieldsFrom { clip, page, offset: user_offset(pages.get(page), dx, dy) }
+}
+
+/// A move of `dx` right and `dy` down on `page` as displayed, in its user space.
+fn user_offset(page: Option<&PageInfo>, dx: f64, dy: f64) -> [f64; 2] {
+    let Some(p) = page else { return [dx, -dy] };
+    let (o, m) = (p.view_to_user_f64(0.0, 0.0), p.view_to_user_f64(dx, dy));
+    [m[0] - o[0], m[1] - o[1]]
 }
 
 /// Count pastes independently so visiting another destination starts in place.

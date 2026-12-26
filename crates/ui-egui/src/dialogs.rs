@@ -31,6 +31,7 @@ pub(crate) mod shortcuts;
 pub(crate) mod signature;
 pub(super) mod standards_ui;
 pub(crate) mod summarize;
+pub(crate) mod turn_comment;
 pub(super) mod word_count_ui;
 
 pub(crate) use prompts::shorten_middle;

@@ -2040,6 +2040,7 @@ fn comment_page(edit: &Edit) -> Option<usize> {
         | Edit::SetAnnotationPopup { page, .. }
         | Edit::SetMarkupRange { page, .. }
         | Edit::ResizeAnnotation { page, .. }
+        | Edit::TurnAnnotation { page, .. }
         | Edit::StyleAnnotation { page, .. }
         | Edit::FillAnnotation { page, .. }
         | Edit::PartOpacity { page, .. }
@@ -2077,6 +2078,7 @@ fn is_form_edit(edit: &Edit) -> bool {
             | Edit::DuplicateField { .. }
             | Edit::CopyField { .. }
             | Edit::PasteField { .. }
+            | Edit::PasteFieldsFrom { .. }
             | Edit::SetFieldProps { .. }
             | Edit::SetFieldImage { .. }
             | Edit::SetFieldImageTarget { .. }

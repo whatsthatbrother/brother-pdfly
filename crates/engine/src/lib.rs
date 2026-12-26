@@ -32,6 +32,7 @@ mod document;
 mod edit;
 mod error;
 pub mod export;
+mod field_clip;
 pub mod field_table;
 mod fill_sign;
 pub mod find_replace;
@@ -132,6 +133,7 @@ pub use pdfcraft_edit::{
 pub use pdfcraft_measure as measure;
 pub use pdfcraft_xfa::Report as XfaLayout;
 
+pub use field_clip::FieldClip;
 pub use object_clip::{ObjectClip, ObjectClipboard};
 pub use pdfcraft_edit::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget};
 

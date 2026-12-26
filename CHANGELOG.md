@@ -46,6 +46,9 @@
 - **Export to SVG:** each page as a drawing, with the text as outlines and pictures embedded.
 - **Watched folders**, from the command line: `brother-pdfly-cli watch` runs a script on every PDF put in a folder.
 
+- **Signatures, drawings and picture stamps** can be rotated by any angle, from their menu.
+- **Form fields** copied in one document can be pasted into another. They keep their names where those are free.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.

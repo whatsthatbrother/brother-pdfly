@@ -594,6 +594,11 @@ impl Document {
         self.editor.as_ref().map_or(a11y::Listing { items: Vec::new(), truncated: false }, |e| a11y::tag_listing(&e.cos))
     }
 
+    /// Whether [`Edit::TurnAnnotation`](crate::Edit::TurnAnnotation) turns the comment: a signature, a drawing or a picture stamp.
+    pub fn can_turn_comment(&self, page: usize, index: usize) -> bool {
+        self.editor.as_ref().is_some_and(|e| pdfcraft_annot::can_turn(&e.cos, page, index))
+    }
+
     /// The box around what a tag and the tags in it hold, on each page they are on (user space).
     pub fn tag_boxes(&self, object: pdfcraft_cos::ObjRef) -> Vec<(usize, [f64; 4])> {
         self.editor.as_ref().map(|e| a11y::tag_boxes(&e.cos, object)).unwrap_or_default()

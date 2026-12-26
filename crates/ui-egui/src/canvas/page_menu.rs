@@ -356,6 +356,7 @@ fn rows(ui: &mut egui::Ui, view: &mut DocView, cx: &PageMenuCx<'_>, menu_for: Op
                 view,
                 info: cx.info,
                 deletable: &|page, index| cx.doc.annotation_deletable(page, index),
+                turnable: &|page, index| cx.doc.can_turn_comment(page, index),
                 prefs: cx.prefs,
                 rights: cx.rights,
                 recent: cx.recent,

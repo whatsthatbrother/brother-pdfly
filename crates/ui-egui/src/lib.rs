@@ -765,6 +765,8 @@ pub struct PdfCraftApp {
     pub comment_clipboard: Option<CommentClip>,
     /// Objects copied together in Edit a PDF, to paste into this or another document (#5989).
     pub object_clipboard: Option<pdfcraft_engine::ObjectClipboard>,
+    /// The fields Prepare a form copied last, with the names Copy put on the clipboard, for another document.
+    pub(crate) fields_clip: Option<(String, std::sync::Arc<pdfcraft_engine::FieldClip>)>,
     /// What copying them put on the system clipboard (see [`app::ObjectClipMark`]).
     pub(crate) object_clip_mark: app::ObjectClipMark,
     /// The last snapshot (width, height, RGBA), also put on the clipboard.

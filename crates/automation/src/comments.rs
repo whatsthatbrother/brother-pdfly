@@ -840,6 +840,9 @@ impl Automation {
                 doc.info.annotations.iter().find(|c| c.page == page && c.index == index).map_or(rect, |c| c.rect_for_shown(rect, info.rotation));
             edits.push(Edit::ResizeAnnotation { page, index, rect });
         }
+        if let Some(degrees) = a.opt_num("rotate")? {
+            edits.push(Edit::TurnAnnotation { page, index, degrees: -degrees });
+        }
         if let Some([dx, dy]) = a.nums::<2>("move")? {
             let (o, d) = (to_user(&info, 0.0, 0.0), to_user(&info, dx, dy));
             edits.push(Edit::MoveAnnotation { page, index, dx: d[0] - o[0], dy: d[1] - o[1] });
