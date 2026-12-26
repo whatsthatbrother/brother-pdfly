@@ -47,6 +47,13 @@ jobs:
         run: |
           $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
           pwsh -NoProfile -File packaging/windows/check-printing.ps1 -Portable $zip.FullName
+      - name: The window's buttons
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem build -Filter '*-portable.zip' | Select-Object -First 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/check-window-buttons.ps1 -Portable $zip.FullName -Out check/window
+          exit $LASTEXITCODE
       - name: Save to a share, install as the system account
         timeout-minutes: 10
         shell: pwsh
