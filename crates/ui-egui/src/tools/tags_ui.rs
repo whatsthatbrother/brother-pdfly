@@ -19,6 +19,9 @@ use pdfcraft_cos::ObjRef;
 use pdfcraft_engine::a11y::{Listing, MAX_STRUCTURE_ELEMENTS, TagContentItem, TagInfo, TagPlacement, TagProperty};
 use pdfcraft_engine::{DocId, Edit};
 
+/// The boxes a tag's content lies in, by page (user space).
+pub(crate) type Outline = Arc<Vec<(usize, [f64; 4])>>;
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
     doc: Option<DocId>,
@@ -32,6 +35,7 @@ pub(crate) struct State {
     /// The selected tag's marked content per (document, edit generation, tag): reading it parses
     /// page content, so it isn't repeated every frame either.
     content_cache: Option<(DocId, u64, ObjRef, Arc<Vec<TagContentItem>>)>,
+    outline_cache: Option<(DocId, u64, ObjRef, Outline)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -91,6 +95,20 @@ impl State {
         self.content_cache = Some((doc.id, generation, object, content.clone()));
         content
     }
+    /// Where the selected tag lies on the pages, read again only after an edit or a new selection.
+    pub(crate) fn outline(&mut self, doc: &pdfcraft_engine::Document) -> Outline {
+        let Some(object) = self.selected else { return Arc::default() };
+        let of = (doc.id, doc.edit_generation(), object);
+        if let Some((id, generation, tag, boxes)) = &self.outline_cache
+            && (*id, *generation, *tag) == of
+        {
+            return boxes.clone();
+        }
+        let boxes = Arc::new(doc.tag_boxes(object));
+        self.outline_cache = Some((of.0, of.1, of.2, boxes.clone()));
+        boxes
+    }
+
     /// The document's tags, and whether the walk stopped at its limit; walked again only after an edit.
     pub(crate) fn tags(&mut self, doc: &pdfcraft_engine::Document) -> Arc<Listing<TagInfo>> {
         let generation = doc.edit_generation();
@@ -418,6 +436,34 @@ trailer << /Root 1 0 R >>
     /// The live notices that say a list stops at the structure-walk limit.
     pub(crate) fn limit_notices(h: &Harness<'static, PdfCraftApp>) -> usize {
         h.query_all_by_label_contains("the most Brother Pdfly reads").filter(|n| n.accesskit_node().role() == Role::Status).count()
+    }
+
+    /// The tag picked is outlined where it lies, and not once the panel is closed (#7070).
+    #[test]
+    fn the_picked_tag_is_outlined_on_its_page() {
+        let mut h = figures_app();
+        let ctx = h.ctx.clone();
+        let id = h.state().views[0].id;
+        let boxes = h.state().session.get(id).unwrap().tag_boxes(pdfcraft_cos::ObjRef::new(7, 0));
+        let [(0, at)] = boxes[..] else { panic!("one box on page 1: {boxes:?}") };
+        // The box as wide and as far from the left edge as the figure on the page, at any zoom.
+        let outlined = |h: &Harness<'static, PdfCraftApp>| {
+            let page = h.state().views[0].page_screen_rect(0).unwrap();
+            let zoom = page.width() / h.state().session.get(id).unwrap().info.pages[0].width;
+            let near = |a: f32, b: f64| (a - b as f32 * zoom).abs() < 6.0;
+            let outline =
+                |r: &egui::epaint::RectShape| r.stroke.width > 0.0 && near(r.rect.width(), at[2] - at[0]) && near(r.rect.left() - page.left(), at[0]);
+            h.output().shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if outline(r)))
+        };
+        assert!(!outlined(&h));
+        assert!(h.state_mut().execute(&ctx, "a11y.tags"));
+        h.run_steps(2);
+        h.get_by_label("Figure · 7").click();
+        h.run_steps(3);
+        assert!(outlined(&h));
+        h.state_mut().choose_right_panel(None);
+        h.run_steps(3);
+        assert!(!outlined(&h));
     }
 
     #[test]

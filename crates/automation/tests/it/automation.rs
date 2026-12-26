@@ -5102,6 +5102,11 @@ trailer << /Root 1 0 R >>
         let page_content = ok(&mut a, "accessibility_tag_content", json!({ "doc": fd, "object": 21, "generation": 0 }));
         assert_eq!(page_content["content"][0]["stream"], Value::Null);
         assert_eq!(page_content["content"][0]["text"], "Page paragraph");
+        // Where the form's figure lies on the page, and the text in the tags' order (#7070, #8007).
+        assert_eq!(content["boxes"], json!([{ "page": 1, "bbox_user_space": [300.0, 600.0, 360.0, 660.0] }]));
+        ok(&mut a, "doc_export_text", json!({ "doc": fd, "path": "tags.txt", "from_tags": true }));
+        assert_eq!(std::fs::read_to_string(dir.join("tags.txt")).unwrap(), "Page figure\nPage paragraph\nForm figure\n");
+        assert!(a.call("doc_export_text", &json!({ "doc": fd, "path": "no.txt", "from_tags": true, "pages": [1] })).is_err());
         if tool == "accessibility_set_alt" {
             let form_figure = figs["figures"][1]["figure"].clone();
             ok(&mut a, tool, json!({ "doc": fd, "figure": form_figure, "decorative": true }));
@@ -14035,6 +14040,13 @@ fn mixed_objects_move_through_tools_with_generation_and_one_undo() {
     let reopened = ok(&mut a, "doc_open", json!({"path":"moved.pdf"}))["doc"].as_u64().unwrap();
     assert_eq!(ok(&mut a, "object_list", json!({"doc":reopened,"page":1}))["objects"], after["objects"]);
     assert!(page_text(&mut a, reopened)[0].contains("Added label"));
+    // Or to another page, in one step too (#5264).
+    ok(&mut a, "page_insert_blank", json!({"doc":doc,"at":2}));
+    ok(&mut a, "object_move", json!({"doc":doc,"page":1,"objects":objects,"offset":[0,0],"to_page":2}));
+    let counts = |a: &mut Automation| [1, 2].map(|p| ok(a, "object_list", json!({"doc":doc,"page":p}))["count"].as_u64().unwrap());
+    assert_eq!(counts(&mut a), [0, 2]);
+    ok(&mut a, "edit_undo", json!({"doc":doc}));
+    assert_eq!(counts(&mut a), [2, 0]);
 }
 
 /// Edit a PDF's ⌘A, ⌘C / ⌘X and ⌘V headlessly: every object of a page copied, pasted into

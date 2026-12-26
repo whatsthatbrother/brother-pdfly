@@ -351,6 +351,9 @@ pub struct PageSession {
     pub highlight_fields: bool,
     /// Briefly outline an annotation after navigating to it from a panel.
     pub flash: Option<(usize, [f32; 4], f64)>,
+    /// Where the tag selected in the Tags panel lies: the panel gives it every pass it is shown, and the page
+    /// view takes it.
+    pub(crate) tag_outline: crate::tags_ui::Outline,
     /// Compare files: differences shaded on this document's pages (page, user-space box, colour).
     pub compare_marks: Vec<(usize, [f32; 4], Color32)>,
     /// Full screen's transitions, display times, pointer and click turns (see [`presenter`]).
@@ -476,6 +479,7 @@ impl PageSession {
             text_renderer: Default::default(),
             highlight_fields,
             flash: None,
+            tag_outline: std::sync::Arc::default(),
             compare_marks: Vec::new(),
             presenter: Default::default(),
             pending_edit: None,
@@ -1632,6 +1636,7 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
     .show_at(ui, body.rect);
     let view_picked = session.picked_image;
     let kept = session.area_pick.filter(|_| !session.box_drag.is_active());
+    let tag_outline = std::mem::take(&mut session.tag_outline);
     for (page, xf, page_tabs) in &tabs {
         let mut overlays = PageOverlays::new(*page, *xf, cx.doc, page_tabs, &session.compare_marks, &mut session.flash)
             .highlight_fields(session.highlight_fields)
@@ -1641,6 +1646,9 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
         }
         if let Some((_, area)) = kept.filter(|(p, _)| p == page) {
             overlays = overlays.kept_area(area);
+        }
+        if let Some((_, tag)) = tag_outline.iter().find(|(p, _)| p == page) {
+            overlays = overlays.tag(*tag);
         }
         overlays.show_at(ui, body.rect);
     }
@@ -2234,6 +2242,10 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         });
     }
 
+    if let Some(edit) = view.session.pending_edit.take() {
+        let geo = PageGeometry { sizes: &view.page_sizes, rotation: view.view.rotation, viewport: view.viewport };
+        view.session.pending_edit = Some(crate::object_ui::onto_page_under(&mut view.session, doc, edit, geo));
+    }
     let refused = view.session.objects.notice.take();
     let form_notice = view.session.forms.notice.take();
     let mut tool = app.quick_tool;

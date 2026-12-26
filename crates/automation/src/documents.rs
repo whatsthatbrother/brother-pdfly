@@ -995,6 +995,16 @@ impl Automation {
             None => (0..doc.info.pages.len()).collect(),
         };
         let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
+        if tool == "doc_export_text" && a.opt_bool("from_tags")?.unwrap_or(false) {
+            // Tags run through the document, not page by page.
+            if a.get("pages").is_some() {
+                return Err(ToolError::InvalidArgs("from_tags reads the whole document: leave pages out".into()));
+            }
+            let path = self.resolve(a.str("path")?, true)?;
+            let (text, unread) = self.doc_to_copy(a)?.export_source().tagged_text().map_err(failed)?;
+            write_atomic(&path, text.as_bytes())?;
+            return Ok(json!({ "path": path.to_string_lossy(), "pages": pages.len(), "bytes": text.len(), "unread": unread }));
+        }
         let mut ex = pdfcraft_engine::export::Exporter::new(doc);
         if tool == "doc_export_text" {
             let path = self.resolve(a.str("path")?, true)?;

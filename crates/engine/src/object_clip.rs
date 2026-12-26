@@ -68,6 +68,9 @@ impl ObjectClip {
     }
 }
 
+/// The name of a move to another page in the history, one of [`crate::BATCH_LABELS`].
+pub(crate) const MOVE_TO_PAGE: &str = "Move to another page";
+
 impl Document {
     /// Edit ▸ Copy of `targets` (references from one [`Document::editable_objects`] inventory of
     /// `page`). Refused when the document doesn't allow copying. Changes nothing.
@@ -76,6 +79,27 @@ impl Document {
         let editor = self.editor.as_ref().ok_or_else(|| EditError::ReadOnly("the document can't be read".into()))?;
         let copied = pdfcraft_edit::copy_objects(&editor.cos, page, targets)?;
         Ok(ObjectClip { copied, source: editor.cos.clone(), doc: self.id, page })
+    }
+
+    /// The one-step move of `targets` from `page` to page `to` (#5264): drawn there on top, displaced by
+    /// `offset` (from where they are in `page`'s user space to where they go in that of `to`). A document that
+    /// allows changes but no copying takes it: nothing leaves it.
+    pub fn move_objects_to_page(&self, page: usize, targets: &[ObjectTarget], to: usize, offset: [f64; 2]) -> Result<Edit, EditError> {
+        if to == page || to >= self.info.pages.len() {
+            return Err(EditError::Invalid("the objects need another page of the document to go to".into()));
+        }
+        let editor = self.editor.as_ref().ok_or_else(|| EditError::ReadOnly("the document can't be read".into()))?;
+        let copied = pdfcraft_edit::copy_objects(&editor.cos, page, targets)?;
+        let clip = Arc::new(ObjectClip { copied, source: editor.cos.clone(), doc: self.id, page });
+        let delete = Edit::delete_objects(page, targets.to_vec()).ok_or_else(|| EditError::Invalid("no objects to move".into()))?;
+        Ok(Edit::Batch { label: MOVE_TO_PAGE.into(), edits: vec![Edit::PasteObjects { page: to, clip, offset }, delete] })
+    }
+
+    /// [`Self::move_objects_to_page`] for the added text `index` of `page`, which stays added text: it goes to
+    /// page `to` as `content`, whose box is in that page's display space.
+    pub fn move_added_to_page(&self, page: usize, index: usize, to: usize, content: crate::AddedContent) -> Edit {
+        let paste = Edit::PasteContent { page: to, content, file: None };
+        Edit::Batch { label: MOVE_TO_PAGE.into(), edits: vec![paste, Edit::DeleteContent { page, index }] }
     }
 
     /// Where Paste puts `clip` on `page`: the user-space offset that moves it `steps` × 18 pt down

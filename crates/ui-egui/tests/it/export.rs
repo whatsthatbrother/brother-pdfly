@@ -75,6 +75,11 @@ fn export_dialogs_write_images_and_text() {
         assert!(files.file(Path::new(&format!("/out/ten_Page_1_Image_{k}.png"))).is_some(), "Image_{k}");
     }
     assert!(files.file(Path::new("/out/ten_Page_1_Image_1.png")).is_none());
+    // The text can be read from the tags instead.
+    h.state_mut().export_draft.from_tags = true;
+    assert!(h.execute("export.text"));
+    h.run_steps(2);
+    h.get_by_label_contains("in the order of its tags");
 }
 
 /// A one-page PDF drawing `n` distinct 1×1 gray images side by side, for exports whose names

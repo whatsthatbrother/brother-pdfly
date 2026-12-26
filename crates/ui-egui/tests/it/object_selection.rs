@@ -2,7 +2,7 @@
 use egui::{Key, Modifiers, Pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use pdfcraft_engine::{AddedText, Edit, EditableObject};
+use pdfcraft_engine::{AddedText, Edit, EditableObject, ObjectKind};
 use pdfcraft_ui_egui::PdfCraftApp;
 
 use crate::editing::{Copies, clipboard_app, copied_text};
@@ -671,4 +671,43 @@ fn a_picture_for_a_native_edit_paste_with_a_context_menu_open_lands_on_the_page(
     h.run_steps(3);
     assert_ne!(can_undo(&h, 0), before, "the picture was dropped");
     assert_eq!(can_undo(&h, 0).as_deref(), Some("Add image"), "the picture landed on the page");
+}
+
+/// Anything dropped on another page goes there: a paragraph, a picture, added text and a group, each in one
+/// step, where it was let go (#5264).
+#[test]
+fn objects_dropped_on_another_page_move_to_it() {
+    let mut h = harness();
+    let ctx = h.ctx.clone();
+    h.state_mut().apply_edit(&ctx, Edit::InsertBlankPage { at: 1, width: 400.0, height: 500.0 });
+    h.state_mut().set_option(&ctx, "zoom", "50").unwrap();
+    crate::support::settle(&mut h);
+    let here = objects(&h);
+    let there = |h: &Harness<'static, PdfCraftApp>| {
+        let app = h.state();
+        app.session.get(app.views[0].id).unwrap().editable_objects(1).unwrap()
+    };
+    assert_eq!(there(&h).len(), 0);
+    let second = h.state().views[0].page_screen_rect(1).expect("both pages on screen");
+    let first = h.state().views[0].page_screen_rect(0).unwrap();
+    // One point inside each object, from the page's top left.
+    for (inside, kind) in [([70.0, 145.0], ObjectKind::Image), ([250.0, 407.0], ObjectKind::Text), ([150.0, 142.0], ObjectKind::Added)] {
+        let from = at(&h, inside[0], inside[1]);
+        // A picture is picked first: a drag moves the picked one.
+        if kind == ObjectKind::Image {
+            click(&mut h, from, Modifiers::NONE);
+        }
+        let to = from + (second.min - first.min) + egui::vec2(20.0, 10.0);
+        drag(&mut h, from, to);
+        let moved = there(&h);
+        assert_eq!(moved.iter().map(|o| o.target.kind).collect::<Vec<_>>(), [kind], "{kind:?} on page 2");
+        let old = here.iter().find(|o| o.target.kind == kind && (kind != ObjectKind::Text || o.text.as_deref() == Some("Keep here"))).unwrap();
+        let scale = f64::from(first.width()) / 400.0;
+        assert!((moved[0].rect[0] - old.rect[0] - 20.0 / scale).abs() < 1.0, "{kind:?}: {:?} from {:?}", moved[0].rect, old.rect);
+        assert!((moved[0].rect[1] - old.rect[1] + 10.0 / scale).abs() < 1.0, "{kind:?}: {:?} from {:?}", moved[0].rect, old.rect);
+        assert_eq!(objects(&h).len(), here.len() - 1);
+        h.state_mut().undo(&ctx);
+        crate::support::settle(&mut h);
+        assert_eq!(objects(&h), here, "one step back");
+    }
 }

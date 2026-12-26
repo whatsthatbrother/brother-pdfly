@@ -429,7 +429,14 @@ impl Automation {
             .ok_or_else(|| bad("offset must contain two finite numbers [dx, dy] in displayed points"))?;
         let offset = self.doc(a)?.object_move_offset(page, delta).map_err(failed)?;
         let count = targets.len();
-        let mut result = self.apply(a, Edit::MoveObjects { page, objects: targets, offset })?;
+        let edit = match a.opt_int("to_page")? {
+            None => Edit::MoveObjects { page, objects: targets, offset },
+            Some(to) => {
+                let to = usize::try_from(to).ok().and_then(|n| n.checked_sub(1)).ok_or_else(|| bad("to_page must be a page number"))?;
+                self.doc(a)?.move_objects_to_page(page, &targets, to, offset).map_err(failed)?
+            }
+        };
+        let mut result = self.apply(a, edit)?;
         result["moved"] = json!(count);
         Ok(result)
     }

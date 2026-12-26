@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 36 (2026-12-26), medium reports, third group, each with a test:** #5264 (`onto_page_under` in `crates/ui-egui/src/tools/object_ui.rs`,
+  `move_objects_to_page` in the engine, `to_page` of `object_move`), #8007 (`crates/a11y/src/tagged_text.rs`), #7070
+  (`crates/a11y/src/tag_boxes.rs`). Right already, tried with the command-line app: #4078, #3685 and #2098 (text in Polish, Greek, Cyrillic,
+  Chinese, Arabic, Hebrew and mathematical signs is added and read back), #3586 (a Chinese watermark), #5311.
+- **Limits of day 36:** a paragraph or picture moved to a page turned another way keeps its own direction, not the look it had; it goes on top of
+  what is there; tags stay on the page it left. The pointer shows only the outline over the other page until it is let go. In the text of the
+  tags, `/ActualText` set inside a page's content is not read.
 - **Day 35 (2026-12-26), medium reports, second group, each with a test but where said:** #3445 (`crates/sign/src/pdf/clear.rs`,
   `Edit::ClearSignatures`, `sign_clear`), #3634 (`PAGE_TIME_LIMIT` in `crates/render/src/raster.rs`), #4714 (`right_label` in
   `crates/forms/src/detect.rs`), #8002 (`blue_ink`), #2527 (`Watermark::anchor`), #7933 (Did Save, Did Print and Will Close; Did Print

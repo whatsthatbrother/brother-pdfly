@@ -7505,11 +7505,11 @@ title = "Export accessible text (from tags)"
 area = "J"
 tier = "P1"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["export.text"]
+tools = ["doc_export_text"]
+evidence = ["crates/a11y/src/tagged_text.rs::text_follows_the_tags_not_the_page", "crates/automation/tests/it/automation.rs::tag_tools_act_on_the_form_an_mcr_names", "crates/ui-egui/tests/it/export.rs::export_dialogs_write_images_and_text"]
+notes = "Export to Text, Order: as its tags say (from_tags in doc_export_text). Actual text, and alternate text for figures, formulas and form fields, stand for what they describe; a table row is one line with tabs. Annotations hold no text and are counted. /ActualText on marked content inside a page is not read."
 
 [[feature]]
 id = "create.export-xml"

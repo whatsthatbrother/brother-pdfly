@@ -255,3 +255,31 @@ fn several_objects_delete_last_first() {
     .unwrap();
     assert_eq!(order, [('t', 3), ('t', 1), ('i', 0), ('a', 2), ('a', 0)]);
 }
+
+/// Objects moved to another page are drawn there and gone here, in one step (#5264).
+#[test]
+fn objects_move_to_another_page_in_one_step() {
+    let fonts = "<< /Font << /F1 5 0 R >> >>";
+    let bytes = pdf(&[("BT /F1 12 Tf 20 200 Td (Stays) Tj ET BT /F1 12 Tf 20 100 Td (Goes) Tj ET", fonts), ("", "<< >>")], &[]);
+    // The font is the object after the two pages and their content.
+    let bytes = Arc::new(String::from_utf8(bytes.to_vec()).unwrap().replace("/F1 5 0 R", "/F1 7 0 R").into_bytes());
+    let mut s = Session::default();
+    let id = s.open("two.pdf", None, bytes, None).unwrap();
+    let texts = |s: &Session, page: usize| -> Vec<(String, [f64; 4])> {
+        s.get(id).unwrap().editable_objects(page).unwrap().into_iter().map(|o| (o.text.unwrap_or_default(), o.rect)).collect()
+    };
+    let doc = s.get(id).unwrap();
+    let goes = doc.editable_objects(0).unwrap().into_iter().find(|o| o.text.as_deref() == Some("Goes")).unwrap();
+    assert!(doc.move_objects_to_page(0, &[goes.target], 0, [0.0, 0.0]).is_err(), "the same page is no move to another");
+    assert!(doc.move_objects_to_page(0, &[goes.target], 2, [0.0, 0.0]).is_err());
+    let edit = doc.move_objects_to_page(0, &[goes.target], 1, [30.0, 40.0]).unwrap();
+    s.apply(id, edit).unwrap();
+    assert_eq!(texts(&s, 0).into_iter().map(|t| t.0).collect::<Vec<_>>(), ["Stays"]);
+    let there = texts(&s, 1);
+    assert_eq!(there.len(), 1);
+    assert_eq!(there[0].0, "Goes");
+    assert!((there[0].1[0] - goes.rect[0] - 30.0).abs() < 0.1 && (there[0].1[1] - goes.rect[1] - 40.0).abs() < 0.1, "{there:?}");
+    assert_eq!(s.get(id).unwrap().can_undo(), Some("Move to another page"));
+    s.undo(id).unwrap();
+    assert_eq!((texts(&s, 0).len(), texts(&s, 1).len()), (2, 0));
+}

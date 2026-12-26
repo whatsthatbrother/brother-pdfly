@@ -506,6 +506,9 @@ pub(crate) struct PageOverlays<'a> {
     /// The selected picture on this page (user space): tinted like production's selection.
     #[prop]
     picked: Option<[f64; 4]>,
+    /// The box of the tag selected in the Tags panel, in user space.
+    #[prop]
+    tag: Option<[f64; 4]>,
 }
 
 impl<'a> PageOverlays<'a> {
@@ -532,6 +535,7 @@ impl<'a> PageOverlays<'a> {
             signature_badges: true,
             kept_area: None,
             picked: None,
+            tag: None,
         }
     }
 }
@@ -592,6 +596,13 @@ impl Component for PageOverlays<'_> {
         }
         if let Some(area) = self.kept_area {
             let rect = self.xf.view_rect(area);
+            if rect.is_finite() {
+                draw.stroke(&PaintShape::Rect(rect, CornerRadius::ZERO), StrokeWidth::Thick, style.flash);
+            }
+        }
+        if let Some(tag) = self.tag {
+            // Clear of the letters it is around.
+            let rect = self.xf.user_rect_f64(&self.doc.info, self.page, tag).expand(2.0);
             if rect.is_finite() {
                 draw.stroke(&PaintShape::Rect(rect, CornerRadius::ZERO), StrokeWidth::Thick, style.flash);
             }

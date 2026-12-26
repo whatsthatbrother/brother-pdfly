@@ -53,11 +53,13 @@ pub struct ExportDraft {
     pub format: ImageFormat,
     /// Export all images ▸ skip images with fewer pixels than this on their shorter side.
     pub min_side: u32,
+    /// Export to Text ▸ the tags' order, for the whole document, instead of the pages'.
+    pub from_tags: bool,
 }
 
 impl Default for ExportDraft {
     fn default() -> Self {
-        Self { dpi: 150.0, range: PageRange::default(), format: ImageFormat::Png, min_side: 0 }
+        Self { dpi: 150.0, range: PageRange::default(), format: ImageFormat::Png, min_side: 0, from_tags: false }
     }
 }
 
@@ -107,9 +109,17 @@ fn params(kind: ExportKind, count: usize, current: usize) -> Vec<Param> {
             let sides = MIN_SIDES.iter().map(|n| (n.to_string(), Label::from(min_side_label(*n)))).collect();
             rows.push(Param::new("min", tl!("Exclude images smaller than"), ParamKind::choice(sides, Some("0".into()))));
         }
-        ExportKind::Text => {}
+        ExportKind::Text => {
+            let orders = vec![
+                ("pages".to_string(), Label::from(tl!("As it reads on the pages"))),
+                ("tags".to_string(), Label::from(tl!("As its tags say, like a screen reader"))),
+            ];
+            rows.push(Param::new("order", tl!("Order"), ParamKind::choice(orders, Some("pages".into()))));
+        }
     }
-    rows.push(PageRangeOptions::param("pages", tl!("Pages"), count, current, PageRangeChoices::Acrobat));
+    let range = PageRangeOptions::param("pages", tl!("Pages"), count, current, PageRangeChoices::Acrobat);
+    // Tags run through the whole document.
+    rows.push(if kind == ExportKind::Text { range.visible_when("order", "pages") } else { range });
     rows
 }
 
@@ -122,6 +132,7 @@ fn fields_of(d: &ExportDraft) -> DialogFields {
         fields.set("quality", FieldValue::Number(f64::from(quality)));
     }
     fields.set("min", FieldValue::Text(d.min_side.to_string()));
+    fields.set("order", FieldValue::Text(if d.from_tags { "tags" } else { "pages" }.into()));
     fields.set("pages", PageRangeOptions::field_value(&d.range));
     fields
 }
@@ -134,7 +145,8 @@ pub(crate) fn open(app: &mut PdfCraftApp, ctx: &egui::Context, kind: ExportKind)
     };
     let fields = fields_of(&app.export_draft);
     let dialog = HostedParamDialog::new(ctx, kind.key(), fields, move |fields| {
-        let usable = PageRangeOptions::value(fields, "pages").is_some_and(|r| !r.pages(count, current, &[]).is_empty());
+        let usable = (kind == ExportKind::Text && fields.text("order") == Some("tags"))
+            || PageRangeOptions::value(fields, "pages").is_some_and(|r| !r.pages(count, current, &[]).is_empty());
         let (title, note) = match kind {
             ExportKind::Image => {
                 let f = match fields.text("format") {
@@ -143,6 +155,9 @@ pub(crate) fn open(app: &mut PdfCraftApp, ctx: &egui::Context, kind: ExportKind)
                     _ => ImageFormat::Png,
                 };
                 (tl!("Export to Image"), crate::i18n::fmt(tl!("One {f} file per page, named after the document."), &[("f", f.label())]))
+            }
+            ExportKind::Text if fields.text("order") == Some("tags") => {
+                (tl!("Export to Text"), tl!("The whole document in the order of its tags, with alternate text for pictures.").to_string())
             }
             ExportKind::Text => (tl!("Export to Text"), tl!("Plain text in reading order; pages are separated by form feeds.").to_string()),
             ExportKind::AllImages => (
@@ -181,6 +196,9 @@ pub(crate) fn pass(ctx: &egui::Context, app: &mut PdfCraftApp) {
         if let Some(n) = f.text("min").and_then(|t| t.parse::<u32>().ok()) {
             d.min_side = n;
         }
+        if let Some(order) = f.text("order") {
+            d.from_tags = order == "tags";
+        }
         match f.text("format") {
             Some("jpeg") => {
                 let quality = f.number("quality").unwrap_or(f64::from(DEFAULT_QUALITY)).clamp(10.0, 100.0).round() as u8;
@@ -201,6 +219,7 @@ struct ExportTask<'a> {
     dpi: f64,
     format: ImageFormat,
     min_side: u32,
+    from_tags: bool,
     pages: Vec<usize>,
     stem: String,
     status: &'a JobCount,
@@ -210,7 +229,7 @@ struct ExportTask<'a> {
 /// Run one export, handing each file it makes to `sink` by name, and return the message that
 /// says how it went. The status shows how many pages are done while it runs.
 fn run(task: ExportTask<'_>, mut sink: impl FnMut(&str, Vec<u8>) -> Result<(), String>) -> String {
-    let ExportTask { src, kind, dpi, format, min_side, pages, stem, status, lang } = task;
+    let ExportTask { src, kind, dpi, format, min_side, from_tags, pages, stem, status, lang } = task;
     // Runs on a worker thread: messages are drawn in the UI's language.
     crate::i18n::set_current(lang);
     let total = pages.len();
@@ -239,6 +258,17 @@ fn run(task: ExportTask<'_>, mut sink: impl FnMut(&str, Vec<u8>) -> Result<(), S
             ));
         }
         return msg;
+    }
+    if kind == ExportKind::Text && from_tags {
+        set(0);
+        let written = src.tagged_text().and_then(|(text, unread)| sink(&format!("{stem}.txt"), text.into_bytes()).map(|()| unread));
+        return match written {
+            Ok(0) => tl!("Exported the text of the document's tags").to_string(),
+            Ok(n) => {
+                crate::i18n::fmt(tl!("Exported the text of the document's tags ({n} tagged items hold no text to read)"), &[("n", &n.to_string())])
+            }
+            Err(e) => crate::i18n::fmt(tl!("Export stopped: {e}"), &[("e", &e)]),
+        };
     }
     let mut ex = Exporter::from_source(src);
     match kind {
@@ -368,8 +398,9 @@ impl PdfCraftApp {
         let pages = self.export_draft.range.pages(src.pages, current, &[]);
         let dpi = self.export_draft.dpi;
         let format = self.export_draft.format;
-        let min_side = self.export_draft.min_side;
-        let task = move |app: &mut Self, dir: PathBuf| app.submit_export(id, ExportTask_ { src, kind, dpi, format, min_side, pages, stem }, dir);
+        let (min_side, from_tags) = (self.export_draft.min_side, self.export_draft.from_tags);
+        let task =
+            move |app: &mut Self, dir: PathBuf| app.submit_export(id, ExportTask_ { src, kind, dpi, format, min_side, from_tags, pages, stem }, dir);
         // The web has no folder to pick: the files download.
         #[cfg(target_arch = "wasm32")]
         task(self, PathBuf::new());
@@ -389,7 +420,7 @@ impl PdfCraftApp {
 
     /// Submits the export of `task` into `dir` (empty on the web).
     fn submit_export(&mut self, id: crate::DocId, task: ExportTask_, dir: PathBuf) {
-        let ExportTask_ { src, kind, dpi, format, min_side, pages, stem } = task;
+        let ExportTask_ { src, kind, dpi, format, min_side, from_tags, pages, stem } = task;
         let count = Arc::new(JobCount::default());
         let job_count = count.clone();
         let host = self.host.clone(); // PLAN: assumed `PdfCraftApp::host: Arc<Host>` (pdf-hub-w1)
@@ -400,7 +431,7 @@ impl PdfCraftApp {
             let sink = |name: &str, bytes: Vec<u8>| {
                 host.files().write(&dir.join(name), &bytes, WriteIntent::SaveAs).map(|_| ()).map_err(|e| format!("{name}: {e}"))
             };
-            let msg = run(ExportTask { src, kind, dpi, format, min_side, pages, stem, status: &job_count, lang }, sink);
+            let msg = run(ExportTask { src, kind, dpi, format, min_side, from_tags, pages, stem, status: &job_count, lang }, sink);
 
             if shown.is_empty() { msg } else { crate::i18n::fmt(tl!("{msg} to {dir}"), &[("msg", &msg), ("dir", &shown)]) }
         });
@@ -434,6 +465,7 @@ struct ExportTask_ {
     dpi: f64,
     format: ImageFormat,
     min_side: u32,
+    from_tags: bool,
     pages: Vec<usize>,
     stem: String,
 }
