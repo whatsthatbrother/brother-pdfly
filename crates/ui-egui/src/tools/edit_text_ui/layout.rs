@@ -172,7 +172,7 @@ pub(super) fn editor_job(
     // An unchanged PDF row already has an authoritative line break. Do not rewrap it
     // because font rounding or a fallback face measures a fraction of a pixel wider.
     job.wrap.max_width = if text == ed.original && ed.look == ed.look0 && ed.extras == ed.extras0 { f32::INFINITY } else { width };
-    if let Some((block, lines)) = &ed.source {
+    if let Some((block, lines)) = ed.layout_source() {
         let lefts: Vec<_> = block.rows.iter().filter_map(|r| r.first().and_then(|i| lines.get(*i)).map(|l| l.rect[0])).collect();
         let left_span = lefts.iter().copied().fold(f64::NEG_INFINITY, f64::max) - lefts.iter().copied().fold(f64::INFINITY, f64::min);
         let centered = block.rows.len() > 1
@@ -307,7 +307,7 @@ pub(super) fn editor_galley(
     let mut job = editor_job(ctx, ed, faces, text, scale, width);
     let centered = job.halign == egui::Align::Center;
     job.halign = egui::Align::LEFT;
-    let Some((block, lines)) = &ed.source else { return ctx.fonts_mut(|fonts| fonts.layout_job(job)) };
+    let Some((block, lines)) = ed.layout_source() else { return ctx.fonts_mut(|fonts| fonts.layout_job(job)) };
     let reflows = text != ed.original && block.rows.len() > 1 && ed.look.aligns.is_empty();
     let mut galley = ctx.fonts_mut(|fonts| fonts.layout_job(job.clone()));
     if reflows && run_over_wraps(&mut job, &galley, block, lines, text) {

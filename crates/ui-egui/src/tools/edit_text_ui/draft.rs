@@ -12,6 +12,7 @@ use craft::ui::style::{ComponentStyle, Metrics, StyleCx};
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Shape, Vec2, vec2};
 
 use super::LineEditor;
+use super::frame::TextFrame;
 use super::layout::{color32, editor_fill, editor_galley, editor_job, source_faces};
 
 /// The style of the paragraph's paint: it paints the document's own colours and nothing of the theme.
@@ -89,11 +90,11 @@ impl<'a> ParagraphCover<'a> {
             let natural = ctx.fonts_mut(|f| f.layout_job(job)).size().x;
             natural.max(ed.size * 0.4).min(self.room)
         } else {
-            ed.rect.width().max(1.0)
+            ed.frame.size.x.max(1.0)
         };
         let measured = editor_galley(ctx, ed, &faces, &ed.text, scale, width);
-        let overflow = ed.has_changes() && (measured.rect.width() > ed.rect.width() + 1.5 || measured.rect.height() > ed.rect.height() + 1.5);
-        let visible = Rect::from_min_size(ed.rect.min, measured.rect.size().max(vec2(1.0, 1.0)));
+        let overflow = ed.has_changes() && (measured.rect.width() > ed.frame.size.x + 1.5 || measured.rect.height() > ed.frame.size.y + 1.5);
+        let visible = ed.frame.covers(measured.rect.size().max(vec2(1.0, 1.0)));
         // Unsupported source programs use an interface fallback whose glyph advances can differ from the PDF's. Keep
         // every visible row inside the growing frame.
         let live = self.draft_rect.map_or(visible, |bounds| bounds.union(visible));
@@ -150,6 +151,11 @@ impl Component for ParagraphCover<'_> {
     }
 }
 
+/// `galley` from its top left at `pos`, turned `angle` radians clockwise about it.
+pub(super) fn turned_galley(pos: Pos2, galley: Arc<egui::Galley>, color: Color32, angle: f32) -> Shape {
+    egui::epaint::TextShape::new(pos, galley, color).with_angle(angle).into()
+}
+
 /// The open paragraph's changed text, in its own colour, shown over the page after the editor so it paints over the
 /// selection, clipped to the page.
 // `unregistered`: it paints a galley the open paragraph lays out, so the suite has no sample of it.
@@ -158,14 +164,14 @@ impl Component for ParagraphCover<'_> {
 pub(super) struct ParagraphText {
     #[common]
     common: Common,
-    origin: Pos2,
+    frame: TextFrame,
     galley: Arc<egui::Galley>,
     color: Color32,
 }
 
 impl ParagraphText {
-    pub(super) fn new(origin: Pos2, galley: Arc<egui::Galley>, color: Color32) -> Self {
-        ParagraphText { common: Common::new(), origin, galley, color }
+    pub(super) fn new(frame: TextFrame, galley: Arc<egui::Galley>, color: Color32) -> Self {
+        ParagraphText { common: Common::new(), frame, galley, color }
     }
 }
 
@@ -194,7 +200,7 @@ impl Component for ParagraphText {
     }
 
     fn paint(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
-        ui.content_painter(cx).data_shapes([Shape::galley(self.origin, Arc::clone(&self.galley), self.color)]);
+        ui.content_painter(cx).data_shapes([turned_galley(self.frame.origin, Arc::clone(&self.galley), self.color, self.frame.angle())]);
     }
 
     fn access(&self, access: &mut Access, _: &Cx<'_, Self>) {

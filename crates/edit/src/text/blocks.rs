@@ -1,7 +1,7 @@
-use super::interp::{Carry, interpret};
+use super::interp::{Carry, interpret, to_frame};
 use super::lines::{content_streams, joined, page_dict, reading_lines, rewritten_contents, show_side_effects, splice, text_lines};
 use super::rewrite::{LineEdit, coincident_ops, rewrite_block};
-use super::{Document, EditError, HashMap, Object, Op, TextLine, group_blocks, regions};
+use super::{Document, EditError, HashMap, Matrix, Object, Op, TextLine, group_blocks, regions};
 
 /// An editable text region: adjacent runs on visual rows, followed by aligned rows.
 /// A region may contain several source fonts, sizes, colours and weights.
@@ -43,6 +43,34 @@ pub struct TextBlock {
 }
 
 impl TextBlock {
+    /// The block and `lines`, its page's, laid level where its text runs up, down or upside down in user space: as if
+    /// each point were read along and across its baseline. An editor lays the text out by it as it does level text,
+    /// and turns the outcome back. `None` for level text, and for text at any other angle.
+    pub fn level(&self, lines: &[TextLine]) -> Option<(TextBlock, Vec<TextLine>)> {
+        let quarters = (self.rotation / 90.0).round();
+        if quarters == 0.0 || (self.rotation - quarters * 90.0).abs() > 0.5 {
+            return None;
+        }
+        let dir = match quarters.rem_euclid(4.0) as u8 {
+            1 => (0.0, 1.0),
+            2 => (-1.0, 0.0),
+            3 => (0.0, -1.0),
+            _ => return None,
+        };
+        let turned = |r: [f64; 4]| {
+            let (a, b) = (to_frame(dir, (r[0], r[1])), to_frame(dir, (r[2], r[3])));
+            [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)]
+        };
+        let mut lines = lines.to_vec();
+        for line in &mut lines {
+            line.rect = turned(line.rect);
+            line.ink.iter_mut().for_each(|ink| *ink = turned(*ink));
+            (line.origin.x, line.origin.baseline) = to_frame(dir, (line.origin.x, line.origin.baseline));
+            line.origin.ctm = Matrix(line.origin.ctm).then(&Matrix([dir.0, -dir.1, dir.1, dir.0, 0.0, 0.0])).0;
+        }
+        Some((TextBlock { rect: turned(self.rect), rotation: 0.0, ..self.clone() }, lines))
+    }
+
     /// The one size a rewrite and the editor set an OCR phrase in, in place of each word's own
     /// (#3313): the block's size, which for invisible text is its words' median. `None` for
     /// visible text, whose runs keep their sizes.

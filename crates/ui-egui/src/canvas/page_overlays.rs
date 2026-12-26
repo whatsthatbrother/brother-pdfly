@@ -21,7 +21,7 @@ use pdfcraft_render::{DocInfo, Link, LinkTarget};
 
 use super::area::{MARK_ICON_SHARE, SignTab, mark_anchor, sign_tab_on_page, sign_tabs, signature_badges, verdict_mark_rect};
 use super::page_parts::{Owner, PageLayer, PagePart, PagePress};
-use super::{DocView, PageSession, PageXform};
+use super::{DocView, LinkSteps, PageSession, PageXform};
 use crate::link_ui::{LINK_TOOL_MARGIN, target_label};
 use crate::sign_ui::status_tone;
 
@@ -44,14 +44,8 @@ pub(crate) enum LinkMode {
 /// What a press on a link part came to.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum LinkEvent {
-    /// A click followed the link, or the web address written as page text. `javascript` is the page and
-    /// index of the link when its action is a script, which the caller runs with the link's identity.
-    Follow {
-        /// Where the link goes, then the actions chained after that.
-        chain: Vec<LinkTarget>,
-        /// The page and index of a link whose action is JavaScript.
-        javascript: Option<(usize, usize)>,
-    },
+    /// A click followed the link, or the web address written as page text.
+    Follow(LinkSteps),
     /// A primary click selected the link; `clicks` of 2 or more opens it.
     Select {
         /// The link's page.
@@ -281,13 +275,13 @@ impl LinksOnPage<'_> {
         match owner {
             Owner::Link { index } => {
                 let link = self.info.links.iter().find(|l| l.page == self.page && l.index == index)?;
-                let javascript = matches!(link.target, LinkTarget::JavaScript(_)).then_some((link.page, link.index));
-                Some(LinkEvent::Follow { chain: std::iter::once(&link.target).chain(&link.then).cloned().collect(), javascript })
+                let chain = std::iter::once(&link.target).chain(&link.then).cloned().collect();
+                Some(LinkEvent::Follow(LinkSteps { chain, link: Some((link.page, link.index)), done: 0 }))
             }
             Owner::TextLink { index } => {
                 let (_, found) = self.session.text_links.get(&self.page)?;
                 let uri = found.get(index)?.uri.clone();
-                Some(LinkEvent::Follow { chain: vec![LinkTarget::Uri(uri)], javascript: None })
+                Some(LinkEvent::Follow(LinkSteps { chain: vec![LinkTarget::Uri(uri)], link: None, done: 0 }))
             }
             _ => None,
         }

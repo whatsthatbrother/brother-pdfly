@@ -206,8 +206,11 @@ fn to_user(xf: &PageXform, info: &DocInfo, page: usize, p: Pos2) -> [f64; 2] {
     [u[0] as f64, u[1] as f64]
 }
 
-fn new(page: usize, shape: Shape, contents: String, author: &str) -> Edit {
-    let style = Style::default_for(&shape);
+/// `shape` in its usual look, its line as wide on every page, whose units are of `unit` points.
+fn new(page: usize, shape: Shape, unit: f64, author: &str) -> Edit {
+    let mut style = Style::default_for(&shape);
+    style.width /= unit;
+    let contents = String::new();
     Edit::AddAnnotation(NewAnnotation { page, shape, style, contents, author: author.to_string() })
 }
 
@@ -247,9 +250,9 @@ pub fn typed_with(page: usize, at: [f64; 2], text: &str, size: f64, rotation: i6
 
 /// Place a saved signature (strokes from the screen-space signature pad) with its left edge at `at`,
 /// 150 pt wide. Left, centred and upright are as displayed on a page turned by `rotation` (its
-/// `/Rotate`), so the strokes are turned back into user space.
-pub fn signature_at(page: usize, at: [f64; 2], strokes: &[Vec<[f32; 2]>], rotation: i64, author: &str) -> Option<Edit> {
-    let w = 150.0;
+/// `/Rotate`), so the strokes are turned back into user space, of `unit` points a unit.
+fn signature_at(page: usize, at: [f64; 2], strokes: &[Vec<[f32; 2]>], rotation: i64, unit: f64, author: &str) -> Option<Edit> {
+    let w = 150.0 / unit;
     let mut points = strokes.iter().flatten().copied().map(pdf_stroke_point);
     let first_y = points.next()?[1];
     let (min_y, max_y) = points.fold((first_y, first_y), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
@@ -269,27 +272,21 @@ pub fn signature_at(page: usize, at: [f64; 2], strokes: &[Vec<[f32; 2]>], rotati
                 .collect()
         })
         .collect();
-    (!strokes.is_empty()).then(|| new(page, Shape::Signature { strokes }, String::new(), author))
-}
-
-/// Place typed text in the script font with its left edge at `at`, `height` points tall, upright
-/// as displayed on a page turned by `rotation`.
-pub fn typed_signature_at(page: usize, at: [f64; 2], text: &str, height: f64, rotation: i64, author: &str) -> Option<Edit> {
-    pdfcraft_engine::typed_signature_shape(at, text, height, rotation).map(|shape| new(page, shape, String::new(), author))
+    (!strokes.is_empty()).then(|| new(page, Shape::Signature { strokes }, unit, author))
 }
 
 /// Place a saved signature or initials, upright as `info`'s page is displayed.
 pub fn place(page: usize, info: &PageInfo, at: [f64; 2], sig: &SavedSignature, initials: bool, author: &str) -> Option<Edit> {
-    let rotation = i64::from(info.rotation);
+    let (rotation, unit) = (i64::from(info.rotation), info.user_unit());
     match sig {
-        SavedSignature::Drawn(strokes) => signature_at(page, at, strokes, rotation, author),
+        SavedSignature::Drawn(strokes) => signature_at(page, at, strokes, rotation, unit, author),
         SavedSignature::Image(image) => engine_image(image)?.edit(page, info, at, initials, author),
         SavedSignature::Typed(text) => {
             let [left, bottom, right, top] = pdfcraft_engine::script_outline(text).bounds();
             let height = if initials { 24.0_f64 } else { 32.0_f64 };
             // Keep long names within the same placement width as drawn signatures.
             let height = height.min(150.0 * (top - bottom).max(0.1) / (right - left).max(0.01));
-            typed_signature_at(page, at, text, height, rotation, author)
+            pdfcraft_engine::typed_signature_shape(at, text, height / unit, rotation).map(|shape| new(page, shape, unit, author))
         }
     }
 }
@@ -469,8 +466,9 @@ impl<'a> FillSignTool<'a> {
         let (tool, text_size, text_color, text_border) = (self.input.tool, self.input.text_size, self.input.text_color, self.input.text_border);
         let (signature, initials, author, date_text) = (self.input.signature, self.input.initials, self.input.author, self.input.date_text);
         let rotation = i64::from(p.rotation);
-        let top = pdfcraft_engine::displayed_offset(rotation, at, 0.0, text_size * 0.6);
-        let look = TypedLook { color: text_color, border: text_border };
+        // Sizes are chosen in points as displayed, and kept in the page's units (#7277).
+        let unit = p.user_unit();
+        let top = pdfcraft_engine::displayed_offset(rotation, at, 0.0, text_size * 0.6 / unit);
         match tool {
             FillTool::Text => {
                 // Clicking away from an open box commits it: the page sees this click before the box
@@ -482,7 +480,10 @@ impl<'a> FillSignTool<'a> {
                 submit_text(self.input.fill_text, self.input.fill_placement, Some(next), info, author).map(|edit| FillOutcome::Edit(Box::new(edit)))
             }
             FillTool::Date => Some(match date_text {
-                Ok(text) => FillOutcome::Edit(Box::new(typed_with(page, top, text, text_size, rotation, author, look))),
+                Ok(text) => {
+                    let date = TypeBox { page, at: top, text: text.clone(), size: text_size, color: text_color, border: text_border, focus: false };
+                    FillOutcome::Edit(Box::new(typed_box(&date, unit, rotation, author)))
+                }
                 Err(why) => FillOutcome::Refused(why.clone()),
             }),
             FillTool::Signature => match signature {
@@ -495,8 +496,8 @@ impl<'a> FillSignTool<'a> {
             },
             mark => {
                 let mark = mark.mark()?;
-                let rect = mark.rect_at(at, rotation);
-                Some(FillOutcome::Edit(Box::new(new(page, Shape::Mark { rect, mark }, String::new(), author))))
+                let rect = mark.rect_at(at, rotation, unit);
+                Some(FillOutcome::Edit(Box::new(new(page, Shape::Mark { rect, mark }, unit, author))))
             }
         }
     }

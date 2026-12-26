@@ -427,8 +427,11 @@ fn fill_text_border_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, picked: O
     // change only it. Without one they set what new text gets until Brother Pdfly quits; Make Current Properties Default
     // on typed text keeps it.
     let selected = picked.and_then(|(page, annotation)| {
-        let p = app.active_ids().and_then(|(_, id)| app.session.get(id))?.comment_props(page, annotation)?;
-        let own = crate::fill_sign::TextBorder { width: p.width.unwrap_or(0.0), color: p.border_color, shape: p.border_shape.unwrap_or_default() };
+        let doc = app.active_ids().and_then(|(_, id)| app.session.get(id))?;
+        let p = doc.comment_props(page, annotation)?;
+        // In points as displayed, as the choices are (#7277).
+        let width = p.width.unwrap_or(0.0) * doc.page_user_unit(page);
+        let own = crate::fill_sign::TextBorder { width, color: p.border_color, shape: p.border_shape.unwrap_or_default() };
         Some((page, annotation, own))
     });
     let was = selected.map_or(
@@ -438,9 +441,11 @@ fn fill_text_border_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, picked: O
     let mut border = was;
     let border_label = |w: f64| if w > 0.0 { format!("{w} pt") } else { tl!("None").to_string() };
     let widths: Vec<Entry<usize>> = crate::fill_sign::TEXT_BORDERS.iter().enumerate().map(|(i, w)| Entry::new(i, border_label(*w))).collect();
-    let mut width_at = crate::fill_sign::TEXT_BORDERS.iter().position(|w| *w == was.width).unwrap_or(0);
+    let mut width_at = crate::fill_sign::TEXT_BORDERS.iter().position(|w| (w - was.width).abs() < 1e-3).unwrap_or(usize::MAX);
+    let shown_at = width_at;
     Select::new(tl!("Border:").to_string(), Bind::bound(&mut width_at), &widths).show(ui);
-    if let Some(width) = crate::fill_sign::TEXT_BORDERS.get(width_at) {
+    // A width the list doesn't have (Comment Properties sets any) stays until another is picked.
+    if let Some(width) = crate::fill_sign::TEXT_BORDERS.get(width_at).filter(|_| width_at != shown_at) {
         border.width = *width;
     }
     // The border's own colour (the text's unless picked).
@@ -483,7 +488,9 @@ fn fill_text_border_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, picked: O
             // One undo step for what one choice changed (Border ▸ None takes a circle's line and its shape).
             let mut edits = Vec::new();
             if border.width != was.width {
-                edits.push(Edit::StyleAnnotation { page, index, color: None, opacity: None, width: Some(border.width), endings: None });
+                let unit = app.active_ids().and_then(|(_, id)| app.session.get(id)).map_or(1.0, |doc| doc.page_user_unit(page));
+                let width = Some(border.width / unit);
+                edits.push(Edit::StyleAnnotation { page, index, color: None, opacity: None, width, endings: None });
             }
             if border.color != was.color {
                 edits.push(Edit::BorderColorAnnotation { page, index, color: border.color });

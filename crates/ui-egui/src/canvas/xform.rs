@@ -195,6 +195,18 @@ impl PageXform {
         self.user_rect(info, page, r.map(|v| v as f32))
     }
 
+    /// How many quarter turns clockwise text of `page` stands at on screen when its baseline runs at `rotation`
+    /// degrees counterclockwise in user space; 0 when that is no quarter turn.
+    pub(crate) fn text_turn(&self, info: &DocInfo, page: usize, rotation: f64) -> u8 {
+        let quarters = (rotation / 90.0).round();
+        if !rotation.is_finite() || (rotation - quarters * 90.0).abs() > 0.5 {
+            return 0;
+        }
+        let page = info.pages.get(page).map_or(0, |p| p.rotation);
+        let turned = i32::from(page) / 90 + i32::from(self.rot) / 90 - quarters as i32;
+        turned.rem_euclid(4) as u8
+    }
+
     /// Draw a texture covering the normalised page region, rotated with the view.
     pub fn paint_image(&self, painter: &egui::Painter, tex: egui::TextureId, u0: f32, v0: f32, u1: f32, v1: f32) {
         let mut mesh = egui::Mesh::with_texture(tex);

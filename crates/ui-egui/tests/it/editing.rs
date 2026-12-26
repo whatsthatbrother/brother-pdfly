@@ -12820,3 +12820,37 @@ fn closing_with_a_comment_being_typed_asks_and_save_posts_it() {
     assert!(saved.annotations.iter().any(|a| a.contents.as_deref() == Some("Please check this page")));
     let _ = std::fs::remove_file(out);
 }
+
+/// #5763: text that runs up the page is edited as it stands: the press lands on the letter under it, the frame follows
+/// the text up the page as it grows, and what is typed goes where the caret was, however the page and the view turn it.
+#[test]
+fn text_that_runs_up_the_page_is_edited_as_it_stands() {
+    let content = "BT /F1 24 Tf 0 1 -1 0 200 150 Tm (Moving alpha) Tj ET";
+    for (rotation, view_rotation) in [(0, 0), (90, 0), (0, 90), (180, 270)] {
+        let mut h = paragraph_drag_harness(paragraph_drag_fixture(content, rotation, 1), view_rotation);
+        let block = dragged_paragraphs(&h).remove(0);
+        // Just past the "M", at the start of the text: near the bottom of the box in user space.
+        let at = {
+            let app = h.state();
+            let view = &app.views[0];
+            let info = &app.session.get(view.id).unwrap().info;
+            let [x0, y0, x1, _] = block.rect.map(|v| v as f32);
+            view.page_xform(0).unwrap().user_rect(info, 0, [x0, y0 + 20.0, x1, y0 + 21.0]).center()
+        };
+        // The first click opens the paragraph; a later one, no double click, puts the caret.
+        click_at(&mut h, at);
+        h.run_steps(60);
+        click_at(&mut h, at);
+        h.run_steps(6);
+        let editor = |h: &Harness<'static, PdfCraftApp>| h.state().views[0].session.line_editor.clone().expect("the paragraph is open");
+        assert_eq!(editor(&h).selection.map(|s| s.caret), Some(1), "{rotation} {view_rotation}");
+        h.event(egui::Event::Text("mm".into()));
+        h.run_steps(6);
+        assert_eq!(editor(&h).text, "Mmmoving alpha");
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+        h.run_steps(6);
+        let after = dragged_paragraphs(&h).remove(0);
+        assert_eq!(after.text, "Mmmoving alpha", "{rotation} {view_rotation}");
+        assert!(after.rect[3] > block.rect[3] + 20.0 && (after.rect[2] - block.rect[2]).abs() < 1.0, "it grew up the page: {:?}", after.rect);
+    }
+}

@@ -78,29 +78,36 @@ pub(crate) fn posted(view: &mut DocView, info: &DocInfo, prefs: &CommentPrefs, t
         }
         ComposerKind::Note => {
             view.session.comments.tool_done = true;
-            Some(new_comment(page, prefs, CommentTool::Note, Shape::Note { at: c.at, icon: NoteIcon::Comment }, text))
+            Some(new_comment(info, page, prefs, CommentTool::Note, Shape::Note { at: c.at, icon: NoteIcon::Comment }, text))
         }
         ComposerKind::TextNote { quads } => {
             view.session.comments.tool_done = true;
-            Some(new_comment(page, prefs, CommentTool::Highlight, Shape::TextMarkup { kind: Markup::Highlight, quads }, text))
+            Some(new_comment(info, page, prefs, CommentTool::Highlight, Shape::TextMarkup { kind: Markup::Highlight, quads }, text))
         }
         ComposerKind::TextBox { size } => {
             view.session.comments.tool_done = true;
             let rotation = page_rotation(info, page);
-            let border = prefs.style(CommentTool::TextBox).width;
+            let border = prefs.style(CommentTool::TextBox).width / unit;
             let font_size = prefs.font_size(CommentTool::TextBox).unwrap_or(12.0) / unit;
             let rect = match (size, info.pages.get(page)) {
                 (Some(size), Some(p)) => drawn_text_box_rect(p, c.at, size, &text, font_size, border),
                 _ => text_box_rect(c.at, &text, font_size, rotation),
             };
-            Some(new_comment(page, prefs, CommentTool::TextBox, Shape::TextBox { rect, font_size }, text))
+            Some(new_comment(info, page, prefs, CommentTool::TextBox, Shape::TextBox { rect, font_size }, text))
         }
         ComposerKind::Callout { point } => {
             view.session.comments.tool_done = true;
             let font_size = prefs.font_size(CommentTool::Callout).unwrap_or(10.0) / unit;
             let rect = text_box_rect(c.at, &text, font_size, page_rotation(info, page));
             let knee = pdfcraft_engine::callout_knee(rect, point);
-            Some(new_comment(page, prefs, CommentTool::Callout, Shape::Callout { rect, knee, point, font_size, ending: LineEnding::OpenArrow }, text))
+            Some(new_comment(
+                info,
+                page,
+                prefs,
+                CommentTool::Callout,
+                Shape::Callout { rect, knee, point, font_size, ending: LineEnding::OpenArrow },
+                text,
+            ))
         }
         ComposerKind::Replace => {
             view.session.comments.tool_done = true;
@@ -121,7 +128,7 @@ pub(crate) fn posted(view: &mut DocView, info: &DocInfo, prefs: &CommentPrefs, t
             view.session.comments.tool_done = true;
             let [x, y] = c.at;
             let half = size / 2.0;
-            Some(new_comment(page, prefs, CommentTool::Caret, Shape::Caret { rect: [x - half, y - size, x + half, y] }, text))
+            Some(new_comment(info, page, prefs, CommentTool::Caret, Shape::Caret { rect: [x - half, y - size, x + half, y] }, text))
         }
     }
 }

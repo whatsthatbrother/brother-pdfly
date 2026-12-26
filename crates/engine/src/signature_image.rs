@@ -245,7 +245,8 @@ impl SignatureImage {
 }
 
 /// The user-space box for an image of `size` pixels with its left edge at `at` on `page`,
-/// vertically centered, with the 150 pt width cap of typed names. Left and centered are as
+/// vertically centered, with the 150 pt width cap of typed names: points as displayed, whatever the page's unit
+/// (#7277). Left and centered are as
 /// displayed: on a page with `/Rotate` the box runs along the turned page's axes. `None` for a
 /// non-finite point. One rule for the placed image and the ghost that follows the pointer.
 pub fn image_signature_box(size: [usize; 2], page: &PageInfo, at: [f64; 2], initials: bool) -> Option<[f64; 4]> {
@@ -253,7 +254,7 @@ pub fn image_signature_box(size: [usize; 2], page: &PageInfo, at: [f64; 2], init
         return None;
     }
     let [w, h] = size;
-    let scale = (150.0 / w as f64).min(if initials { 24.0 } else { 32.0 } / h as f64);
+    let scale = (150.0 / w as f64).min(if initials { 24.0 } else { 32.0 } / h as f64) / page.user_unit();
     upright_box(i64::from(page.rotation), at, w as f64 * scale, h as f64 * scale)
 }
 

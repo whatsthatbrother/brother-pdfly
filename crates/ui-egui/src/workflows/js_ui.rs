@@ -560,15 +560,18 @@ impl PdfCraftApp {
         self.notify_tr("Local cross-PDF links require the desktop app");
     }
 
-    /// Run the JavaScript action of link `index` on page `page` (0-based; its place in the page's
-    /// annotations), clicked in document `id` (#2081). A failed script changes nothing.
-    pub fn run_link_script(&mut self, ctx: &egui::Context, id: DocId, page: usize, index: usize) {
+    /// Run the JavaScript action `step` (0: its own; then those chained after it) of the link at `(page, index)`
+    /// (0-based; its place in the page's annotations), clicked in document `id` (#2081). A failed script changes
+    /// nothing. `false` when the click goes no further: a typed value was refused, or another script is running.
+    pub(crate) fn run_link_script(&mut self, ctx: &egui::Context, id: DocId, (page, index): (usize, usize), step: usize) -> bool {
         if !self.commit_form_typing(ctx) {
-            return;
+            return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.start_link_script(id, page, index);
+            let free = self.script_pending.is_none();
+            self.start_link_script(id, page, index, step);
+            free
         }
         // Script getters read the clicked view's zoom, page and field highlight, as on the
         // desktop, where starting the script sets them.
@@ -578,24 +581,41 @@ impl PdfCraftApp {
             self.session.set_javascript_view(id, zoom * 100.0, highlight, current);
         }
         #[cfg(target_arch = "wasm32")]
-        match self.session.run_link_javascript(id, page, index, &[]) {
-            Ok(o) => {
-                if let Some(i) = self.views.iter().position(|v| v.id == id)
-                    && let Some(info) = self.session.get(id).map(|d| d.info.clone())
-                {
-                    self.views[i].document_changed(ctx, &info);
+        {
+            match self.session.run_link_step(id, page, index, step, &[]) {
+                Ok(o) => {
+                    if let Some(i) = self.views.iter().position(|v| v.id == id)
+                        && let Some(info) = self.session.get(id).map(|d| d.info.clone())
+                    {
+                        self.views[i].document_changed(ctx, &info);
+                    }
+                    let out = JsOutput {
+                        alerts: o.alerts,
+                        console: o.console,
+                        requests: o.requests,
+                        errors: o.error.into_iter().chain(o.doc_errors.iter().cloned()).collect(),
+                        doc_errors: o.doc_errors,
+                    };
+                    self.handle_js(ctx, id, out);
                 }
-                let out = JsOutput {
-                    alerts: o.alerts,
-                    console: o.console,
-                    requests: o.requests,
-                    errors: o.error.into_iter().chain(o.doc_errors.iter().cloned()).collect(),
-                    doc_errors: o.doc_errors,
-                };
-                self.handle_js(ctx, id, out);
+                Err(e) => self.notify(e.to_string()),
             }
-            Err(e) => self.notify(e.to_string()),
+            true
         }
+    }
+
+    /// Leaves what a clicked link still does, `steps`, for when the script it has just started is done. `false` when no
+    /// script is running: they go on now.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn steps_after_script(&mut self, steps: &crate::canvas::LinkSteps) -> bool {
+        let Some(pending) = self.script_pending.as_mut() else { return false };
+        pending.then = Some(steps.clone());
+        true
+    }
+    /// The web build's scripts are done when they return.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn steps_after_script(&mut self, _steps: &crate::canvas::LinkSteps) -> bool {
+        false
     }
 
     /// Prepare a form ▸ detect fields from the page's blanks, lines and boxes.

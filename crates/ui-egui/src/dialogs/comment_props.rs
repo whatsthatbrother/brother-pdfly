@@ -40,11 +40,13 @@ pub struct CommentPropsDialog {
     pub draft: PropsDraft,
 }
 
-/// The properties of the comment at `(page, index)` with its font size in points as displayed, on a page of any
+/// The properties of the comment at `(page, index)` with its font size and its line's width in points as displayed, on a page of any
 /// `/UserUnit` (#7277).
 fn props_in_points(doc: &pdfcraft_engine::Document, page: usize, index: usize) -> Option<CommentProps> {
     let mut props = doc.comment_props(page, index)?;
-    props.font_size = props.font_size.map(|size| size * doc.page_user_unit(page));
+    let unit = doc.page_user_unit(page);
+    props.font_size = props.font_size.map(|size| size * unit);
+    props.width = props.width.map(|width| width * unit);
     Some(props)
 }
 
@@ -566,8 +568,12 @@ impl PdfCraftApp {
                 let mut edits = edits(&draft, &e);
                 let doc = self.active_ids().and_then(|(_, id)| self.session.get(id));
                 for edit in &mut edits {
-                    if let (Edit::FontSizeAnnotation { page, size, .. }, Some(doc)) = (edit, doc) {
-                        *size /= doc.page_user_unit(*page);
+                    if let (
+                        Edit::FontSizeAnnotation { page, size: length, .. } | Edit::StyleAnnotation { page, width: Some(length), .. },
+                        Some(doc),
+                    ) = (edit, doc)
+                    {
+                        *length /= doc.page_user_unit(*page);
                     }
                 }
                 match edits.len() {
@@ -734,5 +740,18 @@ mod tests {
         let chosen = app.comment_prefs.font_size(crate::comments::CommentTool::TextBox).unwrap();
         assert_eq!(doc.comment_props(0, index).unwrap().font_size.map(|s| s * 2.0), Some(chosen));
         assert_eq!(props_in_points(doc, 0, index).unwrap().font_size, Some(chosen));
+        let chosen = app.comment_prefs.style(crate::comments::CommentTool::TextBox).width;
+        assert_eq!(doc.comment_props(0, index).unwrap().width.map(|w| w * 2.0), Some(chosen));
+        assert_eq!(props_in_points(doc, 0, index).unwrap().width, Some(chosen));
+        let mut page = doc.info.pages[0].clone();
+        let width = |page: &pdfcraft_render::PageInfo| {
+            let sig = craft::review::SavedSignature::Drawn(vec![vec![[0.0, 0.5], [1.0, 0.5]]]);
+            let Some(Edit::AddAnnotation(added)) = crate::fill_sign::place(0, page, [10.0, 100.0], &sig, false, "") else { panic!() };
+            let pdfcraft_engine::Shape::Signature { strokes } = added.shape else { panic!() };
+            strokes[0][1][0] - strokes[0][0][0]
+        };
+        let doubled = width(&page);
+        page.width /= 2.0;
+        assert_eq!(doubled * 2.0, width(&page), "a signature is as wide as on an ordinary page");
     }
 }

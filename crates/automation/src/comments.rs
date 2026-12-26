@@ -522,6 +522,8 @@ impl Automation {
         if let Some(w) = a.opt_num("width")? {
             style.width = w.max(0.0);
         }
+        // In points as displayed, as text sizes are (#7277).
+        style.width /= unit;
         if let Some(b) = border_shape(a)? {
             if !matches!(shape, Shape::TextBox { .. } | Shape::Typewriter { .. }) {
                 return Err(ToolError::InvalidArgs("border_shape is for a text box or typewriter text".into()));
@@ -713,10 +715,11 @@ impl Automation {
                     "line" => FillMark::Line,
                     other => return Err(ToolError::InvalidArgs(format!("unknown type {other:?}"))),
                 };
-                (Shape::Mark { rect: mark.rect_at(at, i64::from(info.rotation)), mark }, String::new())
+                (Shape::Mark { rect: mark.rect_at(at, i64::from(info.rotation), unit), mark }, String::new())
             }
         };
         let mut style = Style::default_for(&shape);
+        style.width /= unit;
         if let Some(color) = requested_color {
             style.color = color;
         }
@@ -799,7 +802,9 @@ impl Automation {
             return Err(ToolError::InvalidArgs(format!("opacity must be between 0 and 1, got {o}")));
         }
         if color.is_some() || opacity.is_some() || width.is_some() {
-            edits.push(Edit::StyleAnnotation { page, index, color, opacity, width, endings: None });
+            // In points as displayed (#7277).
+            let unit = self.doc(a)?.page_user_unit(page);
+            edits.push(Edit::StyleAnnotation { page, index, color, opacity, width: width.map(|w| w / unit), endings: None });
         }
         if let Some(f) = a.opt_str("fill")? {
             let fill = if f.eq_ignore_ascii_case("none") { None } else { Some(parse_color(f)?) };

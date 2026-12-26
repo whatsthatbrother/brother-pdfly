@@ -12669,6 +12669,20 @@ fn comment_font_sizes_follow_the_pages_user_unit() {
         assert_eq!(size(&a, "Hello"), 24.0, "{path}");
         ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "text", "at": [20, 60], "text": "Filled", "font_size": 14 }));
         assert_eq!(size(&a, "Filled"), 14.0, "{path}");
+        // So are the widths of lines, and the size of a mark.
+        let last = |a: &Automation, kind: &str| {
+            let doc = a.session().get(pdfcraft_engine::DocId(doc)).unwrap();
+            let comment = doc.info.annotations.iter().rfind(|a| a.subtype == kind).unwrap();
+            let width = doc.comment_props(0, comment.index).unwrap().width.unwrap_or_default() * unit;
+            (width, f64::from(comment.rect[2] - comment.rect[0]) * unit)
+        };
+        let args = json!({ "doc": doc, "page": 1, "type": "rectangle", "rect": [20, 20, 90, 60], "width": 3 });
+        let id = ok(&mut a, "comment_add", args)["comment"]["id"].clone();
+        assert_eq!(last(&a, "Square").0, 3.0, "{path}");
+        ok(&mut a, "comment_edit", json!({ "doc": doc, "id": id, "width": 5 }));
+        assert_eq!(last(&a, "Square").0, 5.0, "{path}");
+        ok(&mut a, "fill_sign_add", json!({ "doc": doc, "page": 1, "type": "check", "at": [50, 90] }));
+        assert_eq!(last(&a, "Stamp").1, 12.0, "{path}");
     }
     let _ = std::fs::remove_dir_all(dir);
 }

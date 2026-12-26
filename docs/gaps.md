@@ -214,16 +214,22 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 32 (2026-12-26), more small leftovers, each with a test but where said:** #5763 (text at a quarter turn on screen is edited in its
+  own direction: `edit_text_ui/frame.rs`, `TextBlock::level`); the actions after a link's script, and scripts after other actions
+  (`follow_chain`, limits of day 25); line widths, borders, dates, Fill & Sign marks and signatures in points on a page of any unit (rest of
+  #7277); groups whose subordinates are all on other pages (limit of day 27); headings tagged `H`; a hyphen where the style changes at a
+  row's end in exports, when the page has the word whole; Fill & Sign's border list set a border it doesn't list to None (no test of its
+  own). #7841 did not come back: Alt-drag, then Ctrl+C, copies the column on Windows Server 2025, whichever of Alt and the mouse is let go
+  first.
+- **Limits of day 32:** text at any other angle is still edited level; a turned paragraph has no width handles; a link's actions around a
+  script are more than one step to undo; in a document of more than 300 pages a group is still found only from a page that has a
+  subordinate. Not done of the small ones: #6916, and edited paragraphs that read back as two (limits of day 23).
 - **Day 31 (2026-12-26), small leftovers and the window's buttons, each with a test but where said:** JPEG 2000 pictures in exports
   (`jpeg_2000` in `crates/create/src/extract.rs`, the limit of day 26); #5934 (`crates/edit/src/text_regions/hyphens.rs`: a hyphen at a row's
   end stays in numbers, names and the compounds that the page's other words show); #7729 (`RuleResult::nothing`); the About window without the lists of
   contributors and models; the window's buttons on Windows, seen in pictures from Windows Server 2025: the classic title bar flashed on
   maximize (`vendor/winit-fork`, no test of its own) and Maximize never lit up (`keep_on_maximize` in `crates/ui-egui/src/app/frame.rs`).
-- **Limits of day 31:** where a paragraph changes its style right at a row's end, an export still keeps the hyphen (`join_wrapped` in
-  `crates/export/src/flow.rs`), and a compound whose halves stand nowhere else on the page loses it. Not done of the small ones: #5763 (vertical
-  text on an upright page is edited as a horizontal line), #6916, #7841 (works in its test; the Windows keys were not tried), a group whose
-  subordinates are all on other pages, border widths, Fill & Sign marks and picture signatures in the page's own unit, a link's script with
-  actions chained after it, headings tagged only `H`.
+- **Limits of day 31:** a compound whose halves stand nowhere else on the page loses it. The other small ones: see day 32.
 - **Day 30 (2026-12-26), Microsoft Store package (`docs/microsoft-store.md`):** made from a finished build and tried on Windows Server
   2025 by a workflow: install, start, open, combine, print, remove, and Microsoft's certification kit, which passes. Found there: a
   packaged program's `%LOCALAPPDATA%` is a private view in which a socket can be made but not reached, so a second PDF opened a second
@@ -253,22 +259,18 @@ update the numbers.
   in the same file), the rest of #5216 (Edit text greyed out) and of #7277 (text boxes and callouts drawn in the window), and new: #7045
   and #7759. Two limits did not come back when tried again: Hindi with bold words from LibreOffice comes out in order in Word (two fonts,
   rows that wrap), and a title in two fonts that wraps reads back as one paragraph. About 15 more reports read.
-- **Limits of day 27:** a group is found from a subordinate on the page of the comment picked, so a primary whose subordinates are all on
-  other pages moves alone; its members' tooltips are not shown, and a member that can't be redrawn keeps its look. Hebrew points that
-  start exactly at a letter's edge say nothing about their letter and are left where they are drawn. The width of borders is still in the
-  page's own unit. Read and left: #7729 and #5934 (done on day 31), #5763, #6916, #7841.
+- **Limits of day 27:** the tooltips of a group's members are not shown, and a member that can't be redrawn keeps its look. Hebrew points that
+  start exactly at a letter's edge say nothing about their letter and are left where they are drawn. Read and left: #7729 and #5934 (done on day 31), #5763 and #7841 (day 32), #6916.
 - **Day 26 (2026-12-25), more medium-priority reports, each with a test:** about 20 more read. Fixed: #2664, #6159, #7683, #7250, #3732,
   #4228, #7406, #6847, #6221, #6121, #6839, and #7277 for Fill & Sign. Right already: #3169 (has tests), #7249 (read, not run), #4950.
   None of the reporters' own files were tried.
-- **Limits of day 26:** Fill & Sign marks and picture signatures are still sized in the
-  page's own unit (#7277). JPEG 2000 pictures in exports: done on day 31. A saved US date format from an earlier version counts
+- **Limits of day 26:** JPEG 2000 pictures in exports: done on day 31. A saved US date format from an earlier version counts
   as not picked, since those versions saved it unasked. Shift is known to a script only for clicks in the window. Read and left:
   #5516, #8029 and #5641 (done on day 27).
 - **Day 25 (2026-12-25), more medium-priority reports, each with a test:** about 35 more read. Fixed: #3885, #5484, the `/Next` chains of
   #4524, #7731, #7741, #3659, #6902, #7277, #7408, #7412, #7457, #5016, #5503, #8014. Right already: #7301 and #7565 (now with a test: a
   font name typed in Format text filters the list), #5531, #3118, #3148, #3503, #7452. None of the reporters' own files were tried.
-- **Limits of day 25:** a link that runs a script does not run the actions chained after it, and a script chained after another action is
-  named as unsupported. A heading only tagged `H`, and text tagged as a paragraph, are still told by their look. Global XFA fields are
+- **Limits of day 25:** text tagged as a paragraph is still told by its look. Global XFA fields are
   bound when the form is opened, not again when other data is imported. A left-to-right line that starts and ends with Hebrew or Arabic
   words is read from the right.
 - **Day 24 (2026-12-25), medium-priority reports, each with a test:** the 665 open ones were listed and about 45 read. Fixed: #8064, #8012,

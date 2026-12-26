@@ -43,7 +43,8 @@ fn parents(doc: &Document, page: &Dict) -> Option<Vec<Object>> {
 }
 
 /// The heading level (1 to 6) the tags of `page`'s own marked content give it, by its number: that of
-/// the nearest element it is in named `H1` to `H6`, through the document's role map (#3659).
+/// the nearest element it is in named `H1` to `H6`, through the document's role map (#3659), or `H`, whose level is
+/// how many sections it is in.
 pub(super) fn headings(doc: &Document, page: &Dict) -> HashMap<i64, u8> {
     let Some(parents) = parents(doc, page) else { return HashMap::new() };
     let roles = doc
@@ -68,18 +69,28 @@ pub(super) fn headings(doc: &Document, page: &Dict) -> HashMap<i64, u8> {
 /// The heading level of a structure element, or of the nearest one it is in.
 fn element_heading(doc: &Document, element: &Object, roles: &Dict) -> Option<u8> {
     let mut at = doc.dict(element)?;
+    // For a heading tagged `H`: the sections met above it.
+    let mut sections: Option<u8> = None;
     for _ in 0..MAX_DEPTH {
-        let mut role = at.name(b"S")?.to_vec();
+        // The structure tree itself, above the last element, has no type.
+        let Some(mut role) = at.name(b"S").map(<[u8]>::to_vec) else { break };
         for _ in 0..MAX_DEPTH {
-            if let Some(level) = heading_level(&role) {
-                return Some(level);
+            match (role.as_slice(), &mut sections) {
+                (b"H", None) => sections = Some(0),
+                (b"Sect" | b"Part" | b"Art", Some(n)) => *n = n.saturating_add(1),
+                (role, None) if heading_level(role).is_some() => return heading_level(role),
+                _ => {
+                    let Some(mapped) = roles.name(&role) else { break };
+                    role = mapped.to_vec();
+                    continue;
+                }
             }
-            let Some(mapped) = roles.name(&role) else { break };
-            role = mapped.to_vec();
+            break;
         }
-        at = doc.dict(at.get(b"P")?)?;
+        let Some(above) = at.get(b"P").and_then(|above| doc.dict(above)) else { break };
+        at = above;
     }
-    None
+    sections.map(|n| n.clamp(1, 6))
 }
 
 /// The level of a standard heading type, `H1` to `H6`.

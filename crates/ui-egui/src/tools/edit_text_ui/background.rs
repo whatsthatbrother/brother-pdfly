@@ -2,6 +2,7 @@ use craft::ui::primitives::textures::{CachedTexture, Revision, TextureState, Tex
 use craft::ui::primitives::{ContentPainterCx, Draw};
 use egui::Color32;
 
+use super::frame::TextFrame;
 use super::{Arc, Edit, LineEditor, PageXform, Pos2, TextTarget};
 
 /// The store's salt: the one raster of the open paragraph's page lives under it.
@@ -45,6 +46,8 @@ struct EditorLook {
     galley: Arc<egui::Galley>,
     at: (f32, f32),
     color: Color32,
+    /// Its turn on screen, in radians clockwise.
+    angle: f32,
     page_width: f32,
     rot: u16,
 }
@@ -55,8 +58,17 @@ impl TextBackground {
     }
 
     /// The open paragraph's editor drew `galley` at `pos` this frame.
-    pub fn remember(&mut self, xf: &PageXform, page: usize, block: usize, galley: Arc<egui::Galley>, pos: Pos2, color: Color32) {
-        self.look = Some(EditorLook { page, block, galley, at: xf.screen_to_norm(pos), color, page_width: xf.rect.width(), rot: xf.rot });
+    pub(super) fn remember(&mut self, xf: &PageXform, page: usize, block: usize, galley: Arc<egui::Galley>, frame: TextFrame, color: Color32) {
+        self.look = Some(EditorLook {
+            page,
+            block,
+            galley,
+            at: xf.screen_to_norm(frame.origin),
+            color,
+            angle: frame.angle(),
+            page_width: xf.rect.width(),
+            rot: xf.rot,
+        });
     }
 
     /// An edit was applied. When it is the open paragraph's, its last look stays up over the
@@ -200,7 +212,12 @@ impl TextBackground {
             xf.paint_image(&content.painter, tex.id, 0.0, 0.0, 1.0, 1.0);
         }
         if let Some(look) = settled {
-            content.painter.galley(xf.norm_to_screen(look.at.0, look.at.1), Arc::clone(&look.galley), look.color);
+            content.painter.add(super::draft::turned_galley(
+                xf.norm_to_screen(look.at.0, look.at.1),
+                Arc::clone(&look.galley),
+                look.color,
+                look.angle,
+            ));
         }
     }
 }
