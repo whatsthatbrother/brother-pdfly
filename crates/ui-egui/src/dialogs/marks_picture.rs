@@ -94,6 +94,17 @@ pub(super) struct PictureMark<'a> {
     pub(super) opacity: f64,
 }
 
+impl Picture {
+    /// The offset from the page's centre that puts this picture where watermark `wm` says, on the page drawn
+    /// as `page` at `s` pixels a point.
+    pub(super) fn shift(&self, wm: &pdfcraft_engine::Watermark, page: Rect, s: f32) -> [f64; 2] {
+        let page = (f64::from(page.width() / s), f64::from(page.height() / s));
+        let (sw, sh) = (self.size.0.max(0.01), self.size.1.max(0.01));
+        let k = (page.0 / sw).min(page.1 / sh) * if wm.scale.is_finite() && wm.scale > 0.0 { wm.scale } else { 1.0 };
+        wm.shift(page, (sw * k, sh * k))
+    }
+}
+
 impl<'a> PictureMark<'a> {
     /// Laid out on the page drawn as `page`, at `s` pixels a point, where `picture` in
     /// `pdfcraft-edit` puts it: fitted to the page at its scale, centred plus its offset, turned.

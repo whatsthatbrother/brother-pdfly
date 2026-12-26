@@ -141,6 +141,12 @@ fn every_registered_command_is_implemented() {
             })
             .unwrap();
             app.open_bytes(&egui::Context::default(), "restricted.pdf", None, pdfcraft_cos::write_full(&doc, &Default::default()).unwrap()).unwrap();
+        } else if spec.id == "sign.clear" {
+            let p12 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../sign/tests/data/ec-p256.p12")).unwrap();
+            let id = pdfcraft_engine::sign::pkcs12::open(&p12, "test").unwrap();
+            let doc = pdfcraft_cos::Document::open(std::sync::Arc::new(fixture(3))).unwrap();
+            let options = pdfcraft_engine::SignOptions { date: "D:20261002120000Z".into(), ..Default::default() };
+            app.open_bytes(&egui::Context::default(), "signed.pdf", None, pdfcraft_engine::sign::sign(&doc, &id, &options).unwrap()).unwrap();
         } else {
             app.open_bytes(&egui::Context::default(), "doc.pdf", None, fixture(3)).unwrap();
         }

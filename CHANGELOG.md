@@ -32,12 +32,23 @@
 - **Home:** a tool picked there opens on the document last shown, or asks for a file when none is open. Nothing happened before.
 - **Headings tagged `H`** are headings in Word and HTML, at the level of the sections they are in.
 
+- **Sign ▸ Remove digital signatures** makes a copy that is no longer signed. The signature fields stay, empty.
+- **A drawn or typed signature** can be in blue ink.
+- **Watermark ▸ Measured from** places it from any corner, side or the middle of the page.
+- **Printing from the command line or an AI app** takes a preset, a file of print settings to use again.
+- **Scripts a document runs** after saving, after printing and before closing run.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.
 - **The minimize, maximize and close buttons** have a new look: clearer under the pointer and when pressed, and sharp at every scale.
 
 ### Fixed
+
+- **A page that never finishes drawing** no longer holds up an export, a print or text recognition for ever: it is given up after three
+  minutes, and named.
+- **Finding form fields** in Arabic and Hebrew forms names each blank after the words on its right.
+- **Creating a PDF from many pictures** holds one picture at a time in memory.
 
 - **Patterns** whose artwork is larger than their step are drawn whole. The part past the step was missing, sometimes all of it.
 - **Pictures turned by a few degrees** and drawn small keep their thin lines and edges smooth.

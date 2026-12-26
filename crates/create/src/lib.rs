@@ -894,7 +894,13 @@ pub fn from_images_with(images: &[(String, Vec<u8>)], resolution: ImageResolutio
     let mut doc = Document::new_empty();
     let mut tree = Pages::of(&doc)?;
     let mut profiles = Vec::new();
-    for img in images.iter().map(|(name, bytes)| embed(name, bytes, usize::MAX)).collect::<Result<Vec<_>, _>>()?.into_iter().flatten() {
+    // One file at a time: its samples are compressed into the document before the next is decoded, so the
+    // memory needed is one picture's, not all of them together (#7925).
+    for img in images.iter().flat_map(|(name, bytes)| match embed(name, bytes, usize::MAX) {
+        Ok(pages) => pages.into_iter().map(Ok).collect(),
+        Err(e) => vec![Err(e)],
+    }) {
+        let img = img?;
         let dpi = match resolution {
             ImageResolution::Embedded => img.dpi,
             ImageResolution::Dpi(dpi) => (dpi, dpi),

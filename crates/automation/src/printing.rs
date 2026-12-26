@@ -42,6 +42,9 @@ fn printer_in(printers: Vec<spool::Printer>, printer: &str) -> Option<spool::Pri
     printers.into_iter().find(|p| if printer == "default" { p.default } else { p.name == printer })
 }
 
+/// The largest print preset file `doc_print` reads.
+const MAX_PRESET_BYTES: u64 = 64 * 1024;
+
 /// What `doc_print`'s `marks` may name.
 const MARK_NAMES: &str = "marks must be a list of all, trim, bleed, registration, color_bars and page_info";
 
@@ -308,7 +311,34 @@ impl Automation {
 
     /// `doc_print`: lay the document out with the Print dialog's options, then save the
     /// print-ready PDF to `path` or send it to `printer` with the chosen paper.
+    /// `doc_print`, with the settings of a `preset` file under the ones given (#6267): the same job, named and
+    /// kept, so that a label prints the same way every week.
     pub(crate) fn doc_print(&mut self, a: &Args) -> Result<Value> {
+        let Some(preset) = a.opt_str("preset")? else { return self.print_job(a) };
+        let path = self.resolve(preset, false)?;
+        let why = |what: String| bad(format!("the print preset {preset}: {what}"));
+        let size = std::fs::metadata(&path).map_err(|e| why(e.to_string()))?.len();
+        if size > MAX_PRESET_BYTES {
+            return Err(why(format!("is larger than {MAX_PRESET_BYTES} bytes")));
+        }
+        let text = std::fs::read_to_string(&path).map_err(|e| why(e.to_string()))?;
+        let saved: Value = serde_json::from_str(&text).map_err(|e| why(e.to_string()))?;
+        let Value::Object(mut settings) = saved else { return Err(why("must be a JSON object of doc_print settings".into())) };
+        // A preset says how to print, never what to print or where to write it.
+        if let Some(key) = ["doc", "path", "preset"].into_iter().find(|k| settings.contains_key(*k)) {
+            return Err(why(format!("may not set {key}")));
+        }
+        for (key, value) in a.0.as_object().into_iter().flatten().filter(|(k, v)| *k != "preset" && !v.is_null()) {
+            settings.insert(key.clone(), value.clone());
+        }
+        let job = Value::Object(settings);
+        if let Some(tool) = crate::tools::find("doc_print") {
+            crate::tools::check_args(tool, &job).map_err(|e| why(e.to_string()))?;
+        }
+        self.print_job(&Args(&job))
+    }
+
+    fn print_job(&mut self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
         let (id, count) = (doc.id, doc.info.pages.len());
         let labels: Vec<String> = doc.info.pages.iter().map(|p| p.label.clone()).collect();
@@ -516,6 +546,14 @@ impl Automation {
                 let bytes = pdfcraft_engine::spooler::spooler_copy(bytes, &mut job, flatten);
                 out["job"] = json!(spool::submit(&bytes, &job).map_err(|e| failed(e.to_string()))?);
             }
+        }
+        let after = if self.doc(a)?.allows_printing() {
+            self.session.run_document_actions(id, pdfcraft_engine::js::DocumentScriptEvent::DidPrint)
+        } else {
+            Default::default()
+        };
+        if !after.is_empty() {
+            out["did_print"] = crate::a11y::form_tools::js_output_json(&after);
         }
         Ok(out)
     }

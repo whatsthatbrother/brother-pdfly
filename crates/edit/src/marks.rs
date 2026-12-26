@@ -383,11 +383,47 @@ pub struct Watermark {
     pub rotation: f64,
     /// Draw behind the page content instead of on top.
     pub behind: bool,
-    /// Offset of the centre from the page centre, in points (right, up).
+    /// The side of the page it is measured from, across and up: `-1` left or bottom, `0` the centre, `1` right or
+    /// top.
+    pub anchor: [i8; 2],
+    /// How far it is from there, in points: its centre from the page's, right and up, or its edge from the
+    /// page's edge, inwards.
     pub offset: [f64; 2],
 }
 
+/// The names of the places a watermark is measured from, each with its [`Watermark::anchor`].
+pub const WATERMARK_PLACES: [(&str, [i8; 2]); 9] = [
+    ("center", [0, 0]),
+    ("top", [0, 1]),
+    ("bottom", [0, -1]),
+    ("left", [-1, 0]),
+    ("right", [1, 0]),
+    ("top-left", [-1, 1]),
+    ("top-right", [1, 1]),
+    ("bottom-left", [-1, -1]),
+    ("bottom-right", [1, -1]),
+];
+
+/// The [`Watermark::anchor`] of the place named `name`.
+pub fn watermark_anchor(name: &str) -> Option<[i8; 2]> {
+    WATERMARK_PLACES.iter().find(|(n, _)| *n == name).map(|(_, anchor)| *anchor)
+}
+
 impl Watermark {
+    /// Where the centre of a mark `size` across and high goes, turned by its rotation, on a page `page`: its offset
+    /// from the page's centre, right and up.
+    pub fn shift(&self, page: (f64, f64), size: (f64, f64)) -> [f64; 2] {
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        let (sin, cos) = (sin.abs(), cos.abs());
+        let taken = [size.0 * cos + size.1 * sin, size.0 * sin + size.1 * cos];
+        let [ax, ay] = self.anchor;
+        let along = |anchor: i8, page: f64, taken: f64, offset: f64| match anchor {
+            0 => offset,
+            side => f64::from(side.signum()) * ((page - taken) / 2.0 - offset),
+        };
+        [along(ax, page.0, taken[0], self.offset[0]), along(ay, page.1, taken[1], self.offset[1])]
+    }
+
     /// The first character of a text watermark [`add_watermark`] would refuse, because neither
     /// the standard fonts nor the bundled faces (Thai, Inter) can draw it (#125). A picture watermark
     /// draws no text.
@@ -410,6 +446,7 @@ impl Default for Watermark {
             opacity: 0.5,
             rotation: 45.0,
             behind: false,
+            anchor: [0; 2],
             offset: [0.0; 2],
         }
     }
@@ -437,13 +474,20 @@ impl Default for Background {
     }
 }
 
+/// The size a picture mark is drawn at: fitted to the page, at `scale` of that.
+pub(crate) fn picture_size(src: &MarkSource, (w, h): (f64, f64), scale: f64) -> (f64, f64) {
+    let (sw, sh) = (src.size.0.max(0.01), src.size.1.max(0.01));
+    let k = (w / sw).min(h / sh) * if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    (sw * k, sh * k)
+}
+
 /// Drawing a picture mark: fitted to the page at `scale`, centred (plus `offset`), turned by
 /// `rotation` degrees. Returns the content and the resource name it uses.
 pub(crate) fn picture(src: &MarkSource, page: (f64, f64), scale: f64, rotation: f64, offset: [f64; 2]) -> String {
     let (w, h) = page;
-    let (sw, sh) = (src.size.0.max(0.01), src.size.1.max(0.01));
-    let k = (w / sw).min(h / sh) * if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    let (dw, dh) = (sw * k, sh * k);
+    let sw = src.size.0.max(0.01);
+    let (dw, dh) = picture_size(src, page, scale);
+    let k = dw / sw;
     let (s, c) = rotation.to_radians().sin_cos();
     let (cx, cy) = (w / 2.0 + offset[0], h / 2.0 + offset[1]);
     // Centre, rotate, then place the picture's box (unit square for images).

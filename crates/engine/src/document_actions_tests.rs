@@ -377,3 +377,21 @@ fn focus_on_a_field_sharing_a_name_runs_that_fields_script() {
     assert!(s.field_focus_target(id, "dup", Some(second), 0, FieldFocus::Enter).unwrap());
     assert_eq!(log(&s, id), "second;");
 }
+
+/// Did Save, Did Print and Will Close run when they are asked for, each under its own name and only its own
+/// script (#7933).
+#[test]
+fn the_actions_after_a_save_and_a_print_and_before_closing_run() {
+    let script = "<< /S /JavaScript /JS (getField\\('log'\\).value = event.name;) >>";
+    let events = [(DocumentScriptEvent::DidSave, "DS"), (DocumentScriptEvent::DidPrint, "DP"), (DocumentScriptEvent::WillClose, "WC")];
+    for (event, key) in events {
+        let mut s = Session::new();
+        let id = s.open("after.pdf", None, Arc::new(form(&format!("/AA << /{key} 6 0 R >>"), &[script])), None).unwrap();
+        for (other, _) in events.iter().filter(|(e, _)| *e != event) {
+            assert!(s.run_document_actions(id, *other).is_empty());
+            assert_eq!(log(&s, id), "", "{key}");
+        }
+        s.run_document_actions(id, event);
+        assert_eq!(log(&s, id), format!("{event:?}"));
+    }
+}

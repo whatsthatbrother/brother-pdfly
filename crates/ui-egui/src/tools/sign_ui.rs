@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use craft::host::PickRequest;
 use craft::review::{SavedSignature, SignatureImage};
+use craft::ui::dialog::{PromptChoice, StandardPrompt};
 use pdfcraft_engine::sign::{self, Appearance, AppearanceLabels, Certificate, DigitalId, Name, PrivateKey};
 use pdfcraft_engine::{SignOptions, SignatureInfo, SignatureStatus, StatusCaptions};
 
@@ -793,6 +794,19 @@ impl PdfCraftApp {
             Err(e) => self.notify_fmt("Couldn't open the signed version: {e}", &[("e", &e.to_string())]),
         }
     }
+}
+
+/// Ask before the digital signatures are taken out (#3445).
+pub(crate) fn open_clear(app: &mut PdfCraftApp) {
+    let prompt = StandardPrompt::custom(tl!(
+        "The document will no longer be signed or certified, and nobody can check who signed it or whether it was changed."
+    ))
+    .title(tl!("Remove digital signatures"))
+    .paragraph(tl!("The signature fields stay, empty. Everything else on the pages stays as it is."))
+    .button(PromptChoice::Proceed, tl!("Remove"))
+    .button(PromptChoice::Cancel, tl!("Cancel"))
+    .instance("sign-clear");
+    app.prompts.clear_signatures = Some(crate::dialogs::host::open(app, prompt));
 }
 
 #[cfg(test)]

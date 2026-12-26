@@ -24,6 +24,7 @@ use crate::pkcs12::DigitalId;
 use crate::x509::{Certificate, build_chain, build_chain_noted};
 
 mod changes;
+mod clear;
 mod listing;
 mod locks;
 mod signing;
@@ -32,6 +33,7 @@ mod validate;
 
 #[cfg(test)]
 use changes::only_grew;
+pub use clear::clear_signatures;
 #[cfg(test)]
 pub(crate) use listing::MAX_FIELD_NAME_BYTES;
 #[cfg(test)]

@@ -21,6 +21,8 @@ pub(crate) struct OpenPrompts {
     pub(crate) apply_redactions: Option<DialogId>,
     /// The Sanitize question.
     pub(crate) sanitize: Option<DialogId>,
+    /// Remove digital signatures?
+    pub(crate) clear_signatures: Option<DialogId>,
     /// The question about locking placed signatures into the page before a save (`pending_lock`).
     pub(crate) lock_signatures: Option<DialogId>,
     /// The confirmation question before deleting pages.
@@ -204,6 +206,14 @@ impl PdfCraftApp {
             self.prompts.sanitize = None;
             if go {
                 crate::redact_ui::finish_sanitize(ctx, self);
+            }
+        }
+        if let Some(dialog) = self.prompts.clear_signatures
+            && let Some(go) = proceeded(self.dialogs.take_by_id::<StandardPrompt>(dialog))
+        {
+            self.prompts.clear_signatures = None;
+            if go && self.apply_edit(ctx, pdfcraft_engine::Edit::ClearSignatures) {
+                self.notify_tr("The signatures were removed. Use Save As to keep the signed file.");
             }
         }
         if let Some(dialog) = self.prompts.lock_signatures

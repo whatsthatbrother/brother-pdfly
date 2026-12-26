@@ -309,13 +309,19 @@ impl Automation {
         if doc.dirty && !discard_changes {
             return Err(failed("the document has unsaved changes: save it with doc_save, or pass discard_changes: true"));
         }
+        // Will Close runs on a document whose changes are saved or given up: what it changes goes with it.
+        let scripts = self.session.run_document_actions(id, pdfcraft_engine::js::DocumentScriptEvent::WillClose);
         self.session.close(id);
         self.renderers.remove(&id);
         self.texts.remove(&id);
         self.listed.retain(|(d, _), _| *d != id);
         self.evicted.remove(&id);
         self.ocr_reviews.remove(&id);
-        Ok(json!({ "closed": id.0 }))
+        let mut out = json!({ "closed": id.0 });
+        if !scripts.is_empty() {
+            out["will_close"] = crate::a11y::form_tools::js_output_json(&scripts);
+        }
+        Ok(out)
     }
 
     pub(crate) fn doc_save(&mut self, a: &Args) -> Result<Value> {
@@ -364,6 +370,12 @@ impl Automation {
             && let Some(o) = out.as_object_mut()
         {
             o.insert("will_save".into(), crate::a11y::form_tools::js_output_json(&scripts));
+        }
+        let after = self.session.run_document_actions(id, pdfcraft_engine::js::DocumentScriptEvent::DidSave);
+        if !after.is_empty()
+            && let Some(o) = out.as_object_mut()
+        {
+            o.insert("did_save".into(), crate::a11y::form_tools::js_output_json(&after));
         }
         Ok(out)
     }
@@ -899,6 +911,14 @@ impl Automation {
                     },
                     rotation: a.opt_num("rotation")?.unwrap_or(d.rotation),
                     behind: a.opt_bool("behind")?.unwrap_or(false),
+                    anchor: match a.opt_str("position")? {
+                        None => [0; 2],
+                        Some(p) => pdfcraft_engine::watermark_anchor(p).ok_or_else(|| {
+                            ToolError::InvalidArgs(format!(
+                                "unknown position {p:?}: center, top, bottom, left, right or a corner such as bottom-right"
+                            ))
+                        })?,
+                    },
                     offset: [
                         a.opt_num("offset_x")?.unwrap_or(0.0).clamp(-WATERMARK_MAX_OFFSET, WATERMARK_MAX_OFFSET),
                         a.opt_num("offset_y")?.unwrap_or(0.0).clamp(-WATERMARK_MAX_OFFSET, WATERMARK_MAX_OFFSET),

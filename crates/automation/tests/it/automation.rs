@@ -7649,6 +7649,19 @@ fn printing_through_tools() {
     assert!(matches!(a.call("doc_print", &commented), Err(ToolError::InvalidArgs(m)) if m.contains("comment")));
     ok(&mut a, "comment_add", json!({ "doc": doc, "page": n, "type": "note", "at": [20, 20], "contents": "Check", "author": "Ada" }));
     assert_eq!(ok(&mut a, "doc_print", commented)["sheets"].as_u64(), Some(1));
+    // A preset file holds the settings; one given in the call wins, and the preset can't choose the file (#6267).
+    std::fs::write(dir.join("two-up.json"), r#"{ "layout": "multiple", "per_sheet": 2 }"#).unwrap();
+    std::fs::write(dir.join("bad.json"), r#"{ "path": "elsewhere.pdf" }"#).unwrap();
+    std::fs::write(dir.join("typo.json"), r#"{ "per_sheets": 2 }"#).unwrap();
+    let plain = ok(&mut a, "doc_print", json!({ "doc": doc, "path": "plain.pdf" }))["sheets"].as_u64().unwrap();
+    let two = ok(&mut a, "doc_print", json!({ "doc": doc, "preset": "two-up.json", "path": "two.pdf" }))["sheets"].as_u64().unwrap();
+    assert_eq!(two, plain.div_ceil(2));
+    let four = ok(&mut a, "doc_print", json!({ "doc": doc, "preset": "two-up.json", "per_sheet": 4, "path": "four.pdf" }));
+    assert_eq!(four["sheets"].as_u64(), Some(plain.div_ceil(4)));
+    for (file, says) in [("bad.json", "may not set path"), ("typo.json", "per_sheets")] {
+        let refused = a.call("doc_print", &json!({ "doc": doc, "preset": file, "path": "no.pdf" }));
+        assert!(matches!(&refused, Err(ToolError::InvalidArgs(m)) if m.contains(says)), "{refused:?}");
+    }
     let r = ok(&mut a, "doc_print", json!({ "doc": doc, "layout": "multiple", "per_sheet": 4, "path": "sheets.pdf" }));
     assert_eq!(r["sheets"].as_u64(), Some(n.div_ceil(4)));
     let printed = ok(&mut a, "doc_open", json!({ "path": "sheets.pdf" }))["doc"].as_u64().unwrap();
@@ -9591,6 +9604,14 @@ fn signing_refuses_a_document_certified_with_no_changes() {
         other => panic!("a P 1 certification forbids a second signature: {other:?}"),
     }
     assert!(!dir.join("second.pdf").exists());
+    // Without its signature it is an ordinary document, saved whole, that can be signed (#3445).
+    ok(&mut a, "sign_clear", json!({ "doc": doc }));
+    assert!(matches!(a.call("sign_clear", &json!({ "doc": doc })), Err(ToolError::Failed(m)) if m.contains("no digital signatures")));
+    let saved = ok(&mut a, "doc_save", json!({ "doc": doc, "path": "unsigned.pdf" }));
+    assert_eq!(saved["incremental"], false);
+    let bytes = std::fs::read(dir.join("unsigned.pdf")).unwrap();
+    assert!(!bytes.windows(9).any(|w| w == b"ByteRange"));
+    ok(&mut a, "sign_document", json!({ "doc": doc, "id": "ada.p12", "password": "secret12", "out": "second.pdf" }));
 }
 
 #[test]

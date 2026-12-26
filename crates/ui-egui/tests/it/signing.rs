@@ -378,6 +378,17 @@ fn certifying_without_a_visible_signature() {
     let sig = doc.signatures.iter().find(|x| x.signed).unwrap();
     assert_eq!((sig.certify, sig.visible), (Some(2), false));
     h.get_all_by_label_contains("Certified by Test Signer EC").next().expect("the certification is shown");
+    // Removing the signature asks first, then leaves a document that is neither signed nor certified (#3445).
+    h.execute("sign.clear");
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Remove digital signatures");
+    assert!(h.state().session.get(h.state().views[0].id).unwrap().is_signed(), "nothing before the answer");
+    h.get_by_label("Remove").click();
+    h.run_steps(4);
+    let app = h.state();
+    let doc = app.session.get(app.views[0].id).unwrap();
+    assert!(!doc.is_signed());
+    assert_eq!(doc.can_undo(), Some("Remove digital signatures"));
 }
 
 #[test]

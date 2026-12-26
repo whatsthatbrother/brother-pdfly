@@ -555,6 +555,26 @@ pub enum DocumentTrigger {
     WillSave,
     /// `/AA /WP`, before the document is printed.
     WillPrint,
+    /// `/AA /DS`, after the document was saved.
+    DidSave,
+    /// `/AA /DP`, after the document was printed.
+    DidPrint,
+    /// `/AA /WC`, before the document closes.
+    WillClose,
+}
+
+impl DocumentTrigger {
+    /// Its key in the catalog's `/AA`; `None` for the open action, which is not kept there.
+    fn key(self) -> Option<&'static [u8]> {
+        match self {
+            Self::Open => None,
+            Self::WillSave => Some(b"WS"),
+            Self::WillPrint => Some(b"WP"),
+            Self::DidSave => Some(b"DS"),
+            Self::DidPrint => Some(b"DP"),
+            Self::WillClose => Some(b"WC"),
+        }
+    }
 }
 
 /// Most actions read for one document trigger, along its `/Next` chain. A chain can be cyclic
@@ -569,12 +589,9 @@ pub fn document_action_scripts(doc: &Document, trigger: DocumentTrigger) -> Vec<
     let Some(root) = doc.root() else { return Vec::new() };
     let cat = doc.get(root);
     let Some(cat) = cat.as_dict() else { return Vec::new() };
-    let first = match trigger {
-        DocumentTrigger::Open => cat.get(b"OpenAction").cloned(),
-        DocumentTrigger::WillSave | DocumentTrigger::WillPrint => {
-            let key: &[u8] = if trigger == DocumentTrigger::WillSave { b"WS" } else { b"WP" };
-            cat.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().and_then(|d| d.get(key)).cloned())
-        }
+    let first = match trigger.key() {
+        None => cat.get(b"OpenAction").cloned(),
+        Some(key) => cat.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().and_then(|d| d.get(key)).cloned()),
     };
     chained_scripts(doc, first)
 }

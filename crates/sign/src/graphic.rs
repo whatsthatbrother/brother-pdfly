@@ -17,6 +17,9 @@ const MAX_POINTS: usize = 300_000;
 const MAX_SIDE: u32 = 8192;
 const MAX_PIXELS: u64 = 1 << 24;
 
+/// The blue of pen ink, dark enough to copy and scan well.
+pub const BLUE_INK: [f64; 3] = [0.05, 0.16, 0.55];
+
 #[derive(Clone, PartialEq)]
 pub enum Graphic {
     /// Drawn strokes, y up, in units where the drawing pad is 1 wide (as Fill & Sign saves them).
@@ -98,9 +101,19 @@ impl Graphic {
     /// Check the graphic and draw it into `area` (`[x, y, w, h]` in the appearance's space):
     /// content operators, and the image XObject added to `doc` that they name `/Im1`. An image
     /// is added once: `shared` keeps it, so later calls for the same graphic reuse it.
-    pub(crate) fn draw(&self, doc: &mut Document, area: [f64; 4], shared: &mut Option<ObjRef>) -> Result<(String, Option<ObjRef>), SignError> {
+    pub(crate) fn draw(
+        &self,
+        doc: &mut Document,
+        area: [f64; 4],
+        ink: [f64; 3],
+        shared: &mut Option<ObjRef>,
+    ) -> Result<(String, Option<ObjRef>), SignError> {
         self.check()?;
         let n = crate::pdf::fmt;
+        let ink = |gray: &str, rgb: &str| match ink {
+            [0.0, 0.0, 0.0] => format!("0 {gray}"),
+            [r, g, b] => format!("{} {} {} {rgb}", n(r), n(g), n(b)),
+        };
         match self {
             Graphic::Strokes(strokes) => {
                 let curves: Vec<Vec<[(f64, f64); 3]>> =
@@ -114,7 +127,7 @@ impl Graphic {
                 let inset = [area[0] + width / 2.0, area[1] + width / 2.0, (area[2] - width).max(0.0), (area[3] - width).max(0.0)];
                 let (k, x, y) = fit(b, inset);
                 let at = |p: (f64, f64)| format!("{} {}", n(x + (p.0 - b[0]) * k), n(y + (p.1 - b[1]) * k));
-                let mut c = format!("q 0 G {} w 1 J 1 j\n", n(width));
+                let mut c = format!("q {} {} w 1 J 1 j\n", ink("G", "RG"), n(width));
                 for (s, segments) in strokes.iter().zip(&curves) {
                     let Some(first) = s.first() else { continue };
                     let start = at((first[0], first[1]));
@@ -135,7 +148,7 @@ impl Graphic {
                 let closed: Vec<&Vec<[f64; 2]>> = contours.iter().filter(|c| c.len() > 2).collect();
                 let b = bounds(closed.iter().copied().flatten())?;
                 let (k, x, y) = fit(b, area);
-                let mut c = String::from("q 0 g\n");
+                let mut c = format!("q {}\n", ink("g", "rg"));
                 for contour in closed {
                     for (i, p) in contour.iter().enumerate() {
                         c.push_str(&format!("{} {} {}\n", n(x + (p[0] - b[0]) * k), n(y + (p[1] - b[1]) * k), if i == 0 { "m" } else { "l" }));

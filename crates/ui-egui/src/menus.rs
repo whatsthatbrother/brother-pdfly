@@ -226,6 +226,7 @@ const SIGN: &[&str] = &[
     "form.add.signature",
     SEP,
     "sign.validate",
+    "sign.clear",
     "sign.panel",
 ];
 const WINDOW: &[&str] = &["view.next_tab", "view.previous_tab"];

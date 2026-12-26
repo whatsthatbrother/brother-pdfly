@@ -233,6 +233,13 @@ pub(crate) struct BegunEdit {
     comments_before: Option<std::collections::HashSet<pdfcraft_cos::ObjRef>>,
 }
 
+/// Whether `edit` made a signed document one that can only be saved whole, which would invalidate its
+/// signatures. Taking the signatures out is meant to end them.
+fn breaks_signatures(edit: &Edit, before: &pdfcraft_cos::Document, after: &pdfcraft_cos::Document) -> bool {
+    let rewrites = |c: &pdfcraft_cos::Document| c.full_save_required() || c.encryption_changed();
+    !matches!(edit, Edit::ClearSignatures) && ((rewrites(after) && !rewrites(before)) || (after.is_modified() && after.revisions().is_empty()))
+}
+
 impl Session {
     /// Apply an edit. On success the previous state is undoable and the view data is refreshed.
     pub fn apply(&mut self, id: DocId, edit: Edit) -> Result<(), EditError> {
@@ -498,8 +505,7 @@ impl Session {
         if !signed && deletes_pages(&edit) {
             next.require_full_save();
         }
-        let rewrites = |c: &pdfcraft_cos::Document| c.full_save_required() || c.encryption_changed();
-        if signed && ((rewrites(&next) && !rewrites(&editor.cos)) || (next.is_modified() && next.revisions().is_empty())) {
+        if signed && breaks_signatures(&edit, &editor.cos, &next) {
             discard_edit_callbacks(&cx);
             return Err(EditError::SignedRewrite(edit.label().to_string()));
         }

@@ -14,11 +14,13 @@ pub struct Appearance {
     pub location: bool,
     pub distinguished_name: bool,
     pub labels: bool,
+    /// A drawn or typed graphic in blue ink instead of black, so a signed paper shows it isn't a copy.
+    pub blue_ink: bool,
 }
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { name: true, date: true, reason: false, location: false, distinguished_name: false, labels: true }
+        Self { name: true, date: true, reason: false, location: false, distinguished_name: false, labels: true, blue_ink: false }
     }
 }
 
@@ -771,7 +773,8 @@ fn appearance(
         };
         let right_w = (w - right_x - pad).max(1.0);
         if let Some(g) = &opts.graphic {
-            let (ops, im) = g.draw(doc, [pad, pad, (left_w - 2.0 * pad).max(0.0), (h - 2.0 * pad).max(0.0)], &mut shared.image)?;
+            let ink = if opts.appearance.blue_ink { crate::graphic::BLUE_INK } else { [0.0; 3] };
+            let (ops, im) = g.draw(doc, [pad, pad, (left_w - 2.0 * pad).max(0.0), (h - 2.0 * pad).max(0.0)], ink, &mut shared.image)?;
             out.extend(ops.bytes());
             image = im;
         }

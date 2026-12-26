@@ -6734,11 +6734,11 @@ title = "Clear an unsaved signature; clear all signature fields"
 area = "H"
 tier = "P2"
 milestone = "M9"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["sign.clear"]
+tools = ["sign_clear"]
+evidence = ["crates/sign/tests/it/pdf.rs::a_document_whose_signatures_were_cleared_is_unsigned_and_can_be_signed_again", "crates/automation/tests/it/automation.rs::signing_refuses_a_document_certified_with_no_changes"]
+notes = "Every signature at once (Remove digital signatures): the fields stay, empty; certification, usage rights and validation data go, and the next save rewrites the file. One signature of several can't be cleared alone yet."
 
 [[feature]]
 id = "sign.seed-values"

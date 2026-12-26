@@ -617,6 +617,8 @@ fn opening_fields(d: &MarksDraft, kind: MarkKind, m: &MarginUnits) -> DialogFiel
                 f.set("wm.rotation", FieldValue::Number(d.wm.rotation));
                 f.set("wm.opacity", FieldValue::Number(d.wm.opacity * 100.0));
                 f.set("wm.behind", FieldValue::Text(if d.wm.behind { "behind" } else { "above" }.into()));
+                let place = pdfcraft_engine::WATERMARK_PLACES.iter().find(|(_, anchor)| *anchor == d.wm.anchor).map_or("center", |(name, _)| *name);
+                f.set("wm.place", FieldValue::Text(place.into()));
                 f.set("wm.offset.0", FieldValue::Number(d.wm.offset[0]));
                 f.set("wm.offset.1", FieldValue::Number(d.wm.offset[1]));
             } else {
@@ -694,6 +696,7 @@ fn read_fields(d: &mut MarksDraft, f: &DialogFields, kind: MarkKind, m: &MarginU
                 d.wm.rotation = f.number("wm.rotation").unwrap_or(d.wm.rotation);
                 d.wm.opacity = f.number("wm.opacity").map_or(d.wm.opacity, |p| p / 100.0);
                 d.wm.behind = f.text("wm.behind").map_or(d.wm.behind, |b| b == "behind");
+                d.wm.anchor = f.text("wm.place").and_then(pdfcraft_engine::watermark_anchor).unwrap_or(d.wm.anchor);
                 for k in 0..2 {
                     if let (Some(v), Some(slot)) = (f.number(&format!("wm.offset.{k}")), d.wm.offset.get_mut(k)) {
                         *slot = v;
@@ -909,7 +912,21 @@ fn rows(kind: MarkKind, g: &Geometry, which: Option<&[(String, String)]>) -> Vec
             let place =
                 [("behind".to_string(), tl!("Appear behind page").to_string()), ("above".to_string(), tl!("Appear on top of page").to_string())];
             rows.push(Param::new("wm.behind", tl!("Location"), ParamKind::radio(place.map(|(i, l)| (i, l.into())).to_vec(), Some("behind".into()))));
-            for (k, label) in [(0, tl!("Horizontal offset from centre")), (1, tl!("Vertical offset from centre"))] {
+            // In the order of `WATERMARK_PLACES`.
+            let places = [
+                tl!("Centre"),
+                tl!("Top"),
+                tl!("Bottom"),
+                tl!("Left"),
+                tl!("Right"),
+                tl!("Top left"),
+                tl!("Top right"),
+                tl!("Bottom left"),
+                tl!("Bottom right"),
+            ];
+            let places = pdfcraft_engine::WATERMARK_PLACES.iter().zip(places).map(|((id, _), label)| ((*id).to_string(), label.to_string()));
+            rows.push(Param::new("wm.place", tl!("Measured from"), choice(places, "center")));
+            for (k, label) in [(0, tl!("Horizontal offset")), (1, tl!("Vertical offset"))] {
                 rows.push(
                     Param::number(format!("wm.offset.{k}"), label, 0.0, 1.0, 1).unit(UnitKind::Points).bounds(Some(-MAX_OFFSET), Some(MAX_OFFSET)),
                 );
@@ -1282,7 +1299,7 @@ fn overlay(
                 if let Some((picture, layer)) = &file {
                     let mark = match kind {
                         MarkKind::Background => PictureMark { picture, scale: bg_scale, rotation: 0.0, offset: [0.0; 2], opacity: bg_opacity },
-                        _ => PictureMark { picture, scale: wm.scale, rotation: wm.rotation, offset: wm.offset, opacity: wm.opacity },
+                        _ => PictureMark { picture, scale: wm.scale, rotation: wm.rotation, offset: picture.shift(&wm, r, s), opacity: wm.opacity },
                     };
                     mark.paint(p, r, s, *layer);
                 }
@@ -1309,7 +1326,9 @@ fn overlay(
                 let half = galley.size() / 2.0;
                 let (sn, cs) = angle.sin_cos();
                 let offset = vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
-                let centre = r.center() + vec2(wm.offset[0] as f32 * s, -wm.offset[1] as f32 * s);
+                let points = |v: f32| f64::from(v / s);
+                let shift = wm.shift((points(r.width()), points(r.height())), (points(galley.size().x), points(galley.size().y)));
+                let centre = r.center() + vec2(shift[0] as f32 * s, -shift[1] as f32 * s);
                 p.add(egui::epaint::TextShape::new(centre - offset, galley, Color32::BLACK).with_angle(angle));
             }
             MarkKind::Background if use_file => {

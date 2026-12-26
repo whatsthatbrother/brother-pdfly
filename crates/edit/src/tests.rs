@@ -65,6 +65,30 @@ fn cx() -> Context {
     Context { date: (2026, 10, 1) }
 }
 
+/// A watermark placed from a corner keeps its distance from it whatever the page's size, and turned it is
+/// still inside (#2527).
+#[test]
+fn a_watermark_measured_from_a_corner_stays_at_its_distance() {
+    let mark = |anchor, rotation| Watermark { text: "DRAFT".into(), font_size: 24.0, rotation, anchor, offset: [30.0, 40.0], ..Watermark::default() };
+    for (page, size, rotation) in [((595.0, 842.0), (100.0, 20.0), 0.0), ((300.0, 200.0), (100.0, 20.0), 90.0)] {
+        let taken = if rotation == 0.0 { size } else { (size.1, size.0) };
+        for (anchor, right, top) in [([1, 1], true, true), ([-1, -1], false, false), ([1, -1], true, false)] {
+            let [x, y] = mark(anchor, rotation).shift(page, size);
+            let (cx, cy) = (page.0 / 2.0 + x, page.1 / 2.0 + y);
+            let across = if right { page.0 - cx } else { cx } - taken.0 / 2.0;
+            let up = if top { page.1 - cy } else { cy } - taken.1 / 2.0;
+            assert!((across - 30.0).abs() < 1e-6 && (up - 40.0).abs() < 1e-6, "{anchor:?} {rotation}: {across} {up}");
+        }
+        assert_eq!(mark([0, 0], rotation).shift(page, size), [30.0, 40.0], "from the centre, as before");
+    }
+    let mut doc = fixture();
+    add_watermark(&mut doc, &[0], &mark([1, 1], 0.0), false).unwrap();
+    let page = pdfcraft_model::pages(&doc).remove(0);
+    let (w, h) = page.display_size(&doc);
+    let line = crate::text::text_lines(&doc, 0).unwrap().into_iter().find(|l| l.text == "DRAFT").expect("the mark");
+    assert!((w - line.rect[2] - 30.0).abs() < 1.0 && line.rect[3] < h - 38.0 && line.rect[1] > h - 80.0, "{:?} on {w} x {h}", line.rect);
+}
+
 #[test]
 fn an_image_turns_by_any_angle_about_its_centre_and_saves_the_matrix() {
     // 100,100..300,200 is 200 x 100 around (200, 150).
