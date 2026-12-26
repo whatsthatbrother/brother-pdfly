@@ -551,6 +551,7 @@ impl PdfCraftApp {
             page_clipboard: None,
             comment_clipboard: None,
             object_clipboard: None,
+            fields_clip: None,
             object_clip_mark: Default::default(),
             last_snapshot: None,
             last_snapshot_of: None,

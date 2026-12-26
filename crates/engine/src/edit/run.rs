@@ -67,6 +67,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::SetAnnotationPopup { .. }
         | Edit::SetMarkupRange { .. }
         | Edit::ResizeAnnotation { .. }
+        | Edit::TurnAnnotation { .. }
         | Edit::StyleAnnotation { .. }
         | Edit::FillAnnotation { .. }
         | Edit::PartOpacity { .. }
@@ -164,6 +165,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::DuplicateField { .. }
         | Edit::CopyField { .. }
         | Edit::PasteField { .. }
+        | Edit::PasteFieldsFrom { .. }
         | Edit::SetTabOrder { .. }
         | Edit::MoveInTabOrder { .. }
         | Edit::SetCalculationOrder { .. }
@@ -978,6 +980,7 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::ReshapeAnnotation { page, index, points } => pdfcraft_annot::set_points(doc, *page, *index, points, &cx.meta())?,
         Edit::SetAnnotationPopup { page, index, rect, open } => pdfcraft_annot::set_popup(doc, *page, *index, *rect, *open, &cx.meta())?,
         Edit::SetMarkupRange { page, index, quads } => pdfcraft_annot::set_quads(doc, *page, *index, quads, &cx.meta())?,
+        Edit::TurnAnnotation { page, index, degrees } => pdfcraft_annot::turn_annotation(doc, *page, *index, *degrees, &cx.meta())?,
         Edit::ResizeAnnotation { page, index, rect } => pdfcraft_annot::set_rect(doc, *page, *index, *rect, &cx.meta())?,
         Edit::StyleAnnotation { page, index, color, opacity, width, endings } => {
             pdfcraft_annot::set_style(
@@ -1115,6 +1118,10 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::PasteField { name, widgets, page, offset } => {
             pdfcraft_forms::paste_field(doc, name, widgets, *page, *offset)?;
+        }
+        Edit::PasteFieldsFrom { clip, page, offset } => {
+            crate::field_clip::paste(doc, clip, *page, *offset)?;
+            invalidate_form_script_snapshot(cx);
         }
         Edit::DeleteField { name } => {
             pdfcraft_forms::delete_field(doc, name)?;

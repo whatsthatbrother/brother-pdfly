@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 38 (2026-12-26), medium reports, fifth group, each with a test:** #6030 (`crates/annot/src/turn.rs`, `Edit::TurnAnnotation`), #2543
+  (`crates/engine/src/field_clip.rs`, `Edit::PasteFieldsFrom`, `to_doc` of `form_copy_field`).
+- **Limits of day 38:** a signature is turned by typing the angle, there is no handle to drag; built-in stamps and stamps with a line of text don't
+  turn. A field pasted into another document brings its own scripts, but not the document's scripts they may call, and a
+  calculation still names the fields of the document it came from.
 - **Day 37 (2026-12-26), medium reports, fourth group, each with a test:** #2879 (`crates/render/src/svg.rs`, over `vendor/hayro-svg`), #3613
   (`apps/pdfcraft-cli/src/watch.rs`).
 - **Limits of day 37:** an SVG leaves out overprint and knockout groups, and a very detailed page makes a large file. A watched folder is

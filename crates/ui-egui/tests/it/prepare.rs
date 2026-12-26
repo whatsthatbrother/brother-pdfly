@@ -2613,3 +2613,36 @@ fn releasing_shift_before_the_mouse_button_keeps_the_added_fields_selected() {
     h.run_steps(3);
     assert_eq!(h.state().views[0].session.prepare.names().len(), 3, "releasing Shift before the pointer must not erase the selection intent");
 }
+
+/// Fields copied in one document paste into another where they were, under their own names, once and then a
+/// step further (#2543).
+#[test]
+fn copied_fields_paste_into_another_document() {
+    let (mut h, _clipboard, _) = copy_paste_harness();
+    copy_two_fields(&mut h);
+    let source = h.state().session.get(h.state().views[0].id).unwrap().form.as_ref().clone();
+    let ctx = h.ctx.clone();
+    h.state_mut().open_bytes(&ctx, "other.pdf", None, include_bytes!("../data/form.pdf").to_vec()).unwrap();
+    h.run_steps(4);
+    assert!(h.execute("form.prepare"));
+    h.run_steps(2);
+    let form = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(h.state().views[1].id).unwrap().form.as_ref().clone();
+    let had = form(&h).len();
+    h.event(egui::Event::Paste("consent\nshade".into()));
+    h.run_steps(3);
+    let now = form(&h);
+    assert_eq!(now.len(), had + 2);
+    for name in ["consent", "shade"] {
+        let (from, to) = (source.iter().find(|f| f.name == name).unwrap(), now.iter().find(|f| f.name == name).unwrap());
+        assert_eq!((to.kind, &to.value, &to.options), (from.kind, &from.value, &from.options), "{name}");
+        assert_eq!((to.widgets.len(), to.widgets[0].page), (1, Some(0)));
+        assert!(to.widgets[0].rect.iter().zip(from.widgets[0].rect).all(|(a, b)| (a - b).abs() < 0.01), "{name} where it was");
+    }
+    h.event(egui::Event::Paste("consent\nshade".into()));
+    h.run_steps(3);
+    let again = form(&h);
+    assert_eq!(again.len(), had + 4);
+    let second = again.iter().find(|f| f.name == "consent1").expect("the next free name");
+    let first = again.iter().find(|f| f.name == "consent").unwrap();
+    assert!((second.widgets[0].rect[0] - first.widgets[0].rect[0] - 18.0).abs() < 0.01);
+}

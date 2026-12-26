@@ -19,7 +19,7 @@ mod tree;
 
 pub(crate) use tree::ancestor_sets;
 
-pub use copy::paste_field;
+pub use copy::{name_for_copy, paste_field};
 pub use edit::set_props;
 pub(crate) use edit::set_props_object;
 pub use lifecycle::{add_field, copy_field, copyable_widget, delete_field, delete_field_object, delete_widget, duplicate_field};

@@ -26,6 +26,7 @@ mod lookup;
 mod model3d;
 mod modify;
 mod threed;
+mod turn;
 mod types;
 
 #[cfg(test)]
@@ -50,6 +51,7 @@ pub use modify::{
     set_quads, set_rect, set_review_state, set_style, with_replies_and_popups,
 };
 pub use threed::{Activation as Activation3d, MAX_MODEL_BYTES, ModelFormat, NewModel3d, PosterPicture, add_3d_model, check_model};
+pub use turn::{can_turn, turn_annotation, turnable};
 pub use types::{
     AttachIcon, BorderShape, FillMark, LineEnding, Markup, Meta, NOTE_SIZE, NewAnnotation, NoteIcon, OverlayFont, OverlayLook, ReviewState, Rgb,
     Shape, StampGroup, StampKind, Style, StyleChange, TextReplacement, rect_quad,

@@ -194,7 +194,23 @@ impl PdfCraftApp {
     fn copy_selected_fields(&mut self, i: usize) -> Option<String> {
         let view = self.views.get_mut(i)?;
         let form = self.session.get(view.id).map(|d| d.form.clone()).unwrap_or_default();
-        crate::prepare::copy_selected(&mut view.session.prepare, &form)
+        let text = crate::prepare::copy_selected(&mut view.session.prepare, &form)?;
+        // For another document: it takes the fields as they are now. One that allows no copying keeps them.
+        let prepare = &view.session.prepare;
+        let mut fields: Vec<(String, Vec<usize>)> = Vec::new();
+        for (name, widget) in prepare.selected.iter().chain(&prepare.also) {
+            match fields.iter_mut().find(|(n, _)| n == name) {
+                Some((_, widgets)) => widgets.push(*widget),
+                None => fields.push((name.clone(), vec![*widget])),
+            }
+        }
+        let clip = self.session.get(view.id).and_then(|d| d.copy_fields(fields).ok());
+        // An older copy of a document's own, of fields with the same names, is over.
+        for (_, other) in self.views.iter_mut().enumerate().filter(|(other, _)| *other != i) {
+            other.session.prepare.copied.clear();
+        }
+        self.fields_clip = clip.map(|clip| (text.clone(), std::sync::Arc::new(clip)));
+        Some(text)
     }
 
     /// Cut on the canvas: objects selected in Edit a PDF, else the selected image.
@@ -294,7 +310,15 @@ impl PdfCraftApp {
     fn paste_fields(&mut self, i: usize, text: Option<&str>) {
         let Some(view) = self.views.get_mut(i) else { return };
         let Some(doc) = self.session.get(view.id) else { return };
-        if !crate::prepare::pastes_fields(&view.session.prepare, text) || !doc.allows_modification() {
+        if !doc.allows_modification() {
+            return;
+        }
+        if !crate::prepare::pastes_fields(&view.session.prepare, text) {
+            let copied = self.fields_clip.as_ref().filter(|(names, _)| text.is_some_and(|t| t.replace("\r\n", "\n").trim_end() == names.trim_end()));
+            if let Some((_, clip)) = copied {
+                let edit = crate::prepare::paste_from_elsewhere(view, clip.clone(), &doc.form, &doc.info.pages);
+                view.session.pending_edit = Some(edit);
+            }
             return;
         }
         if let Some(edit) = crate::prepare::paste_copied(view, &doc.form, &doc.info.pages) {

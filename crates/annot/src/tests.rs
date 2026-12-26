@@ -6638,3 +6638,95 @@ fn a_text_box_keeps_the_height_it_was_given() {
     set_contents(&mut doc, 0, index, &"Many more rows\n".repeat(12), &meta("")).unwrap();
     assert!(height(&doc).0 > given.0 && height(&doc).1 == given.1, "it grows down");
 }
+
+/// Signatures of all three kinds and a drawing turn about their middle, any number of times, and stand as if
+/// turned once by the sum; resizing in between keeps the angle (#6030).
+#[test]
+fn signatures_and_drawings_turn_about_their_middle() {
+    let picture = |doc: &mut Document| {
+        let mut d = Dict::new();
+        for (k, v) in [("Type", "XObject"), ("Subtype", "Image"), ("ColorSpace", "DeviceGray")] {
+            d.set(k.as_bytes().to_vec(), Object::name(v));
+        }
+        for (k, v) in [("Width", 1), ("Height", 1), ("BitsPerComponent", 8)] {
+            d.set(k.as_bytes().to_vec(), Object::Int(v));
+        }
+        doc.add(Object::Stream(pdfcraft_cos::Stream::flate(d, &[0])))
+    };
+    let rect = [100.0, 100.0, 180.0, 120.0];
+    let shapes = |doc: &mut Document| {
+        let pic = picture(doc);
+        vec![
+            Shape::Signature { strokes: vec![vec![[102.0, 102.0], [140.0, 118.0], [178.0, 102.0]]] },
+            Shape::TypedSignature { rect, contours: vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]] },
+            Shape::CustomStamp { rect, name: "Signature".into(), picture: pic, image: true, size: (400.0, 100.0), line: None },
+        ]
+    };
+    let meta = Meta::default();
+    let at = |doc: &Document, i: usize| -> [f64; 4] {
+        let v: Vec<f64> = list(doc, 0)[i].get(b"Rect").unwrap().as_array().unwrap().iter().filter_map(Object::as_f64).collect();
+        v.try_into().unwrap()
+    };
+    let close = |a: [f64; 4], b: [f64; 4], by: f64| a.iter().zip(b).all(|(a, b)| (a - b).abs() < by);
+    let mut doc = fixture();
+    let made = shapes(&mut doc);
+    for shape in made {
+        let style = Style::default_for(&shape);
+        let i = add_annotation(&mut doc, &NewAnnotation { page: 0, shape, style, contents: String::new(), author: String::new() }, &meta).unwrap();
+        let before = at(&doc, i);
+        assert!(can_turn(&doc, 0, i));
+        turn_annotation(&mut doc, 0, i, 90.0, &meta).unwrap();
+        let up = at(&doc, i);
+        assert!(up[0] > before[0] && up[2] < before[2] && ((up[3] - up[1]) - (before[2] - before[0])).abs() < 5.0, "{i}: {before:?} to {up:?}");
+        assert!(list(&doc, 0)[i].get(b"AP").is_some());
+        for _ in 0..9 {
+            turn_annotation(&mut doc, 0, i, 30.0, &meta).unwrap();
+        }
+        // A picture's frame turns as its corners do, so it comes back; drawn lines keep their own room.
+        assert!(close(at(&doc, i), before, 3.0), "{i}: full circle {before:?} to {:?}", at(&doc, i));
+        // Twice as large, then a quarter: still twice as large.
+        let b = at(&doc, i);
+        let (w, h) = (b[2] - b[0], b[3] - b[1]);
+        set_rect(&mut doc, 0, i, [b[0], b[1], b[0] + 2.0 * w, b[1] + 2.0 * h], &meta).unwrap();
+        turn_annotation(&mut doc, 0, i, -90.0, &meta).unwrap();
+        let big = at(&doc, i);
+        assert!(((big[2] - big[0]) - 2.0 * h).abs() < 5.0 && ((big[3] - big[1]) - 2.0 * w).abs() < 5.0, "{i}: {b:?} to {big:?}");
+    }
+    let square = Shape::Rectangle { rect };
+    let style = Style::default_for(&square);
+    let i =
+        add_annotation(&mut doc, &NewAnnotation { page: 0, shape: square, style, contents: String::new(), author: String::new() }, &meta).unwrap();
+    assert!(!can_turn(&doc, 0, i) && turn_annotation(&mut doc, 0, i, 10.0, &meta).is_err());
+}
+
+/// On a turned page a picture stands upright by its appearance's matrix; turned, it has that in its own angle
+/// and is not turned twice (#6030).
+#[test]
+fn a_picture_on_a_turned_page_is_turned_once() {
+    let mut doc = fixture();
+    let page = pdfcraft_model::pages(&doc)[0].obj;
+    doc.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Int(90))).unwrap();
+    let mut d = Dict::new();
+    for (k, v) in [("Type", "XObject"), ("Subtype", "Image"), ("ColorSpace", "DeviceGray")] {
+        d.set(k.as_bytes().to_vec(), Object::name(v));
+    }
+    for (k, v) in [("Width", 1), ("Height", 1), ("BitsPerComponent", 8)] {
+        d.set(k.as_bytes().to_vec(), Object::Int(v));
+    }
+    let picture = doc.add(Object::Stream(pdfcraft_cos::Stream::flate(d, &[0])));
+    // 80 wide and 20 high as shown.
+    let shape =
+        Shape::CustomStamp { rect: [100.0, 100.0, 120.0, 180.0], name: "Signature".into(), picture, image: true, size: (400.0, 100.0), line: None };
+    let style = Style::default_for(&shape);
+    let i =
+        add_annotation(&mut doc, &NewAnnotation { page: 0, shape, style, contents: String::new(), author: String::new() }, &Meta::default()).unwrap();
+    turn_annotation(&mut doc, 0, i, 30.0, &Meta::default()).unwrap();
+    let a = list(&doc, 0)[i].clone();
+    let Object::Stream(form) = &*doc.get(a.reference(b"PCPicture").unwrap()) else { panic!("a form") };
+    assert_eq!(form.dict.get(b"PCTurnDegrees").and_then(Object::as_f64), Some(120.0));
+    let sides: Vec<f64> = form.dict.get(b"PCTurnSides").unwrap().as_array().unwrap().iter().filter_map(Object::as_f64).collect();
+    assert_eq!(sides, [80.0, 20.0]);
+    let ap = a.get(b"AP").unwrap().as_dict().unwrap().reference(b"N").unwrap();
+    let Object::Stream(ap) = &*doc.get(ap) else { panic!("an appearance") };
+    assert!(ap.dict.get(b"Matrix").is_none());
+}

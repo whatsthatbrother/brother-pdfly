@@ -5940,3 +5940,29 @@ fn a_redaction_mark_is_repeated_on_the_other_pages() {
     assert!(count > 2 && marked == (0..count).map(|page| (page, place)).collect::<Vec<_>>(), "{marked:?} of {count}");
     assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Repeat on other pages"));
 }
+
+/// A drawn signature's menu turns it by the angle asked for, in one step; a rectangle's has no Rotate (#6030).
+#[test]
+fn a_signature_is_rotated_from_its_menu() {
+    use pdfcraft_engine::{Edit, NewAnnotation, Shape, Style};
+    let mut h = selected_square();
+    let ctx = h.ctx.clone();
+    let shape = Shape::Signature { strokes: vec![vec![[40.0, 140.0], [90.0, 140.0], [140.0, 140.0]]] };
+    let style = Style { width: 8.0, ..Style::default_for(&shape) };
+    h.state_mut().apply_edit(&ctx, Edit::AddAnnotation(NewAnnotation { page: 0, shape, style, contents: String::new(), author: "R".into() }));
+    let ink = |h: &Harness<'static, PdfCraftApp>| comments(h).iter().find(|a| a.subtype == "Ink").map(|a| (a.index, a.rect)).unwrap();
+    let (index, flat) = ink(&h);
+    h.state_mut().views[0].session.comments.select_only((0, index));
+    h.run_steps(4);
+    right_click_pt(&mut h, (90.0, 140.0));
+    h.get_by_label("Rotate…").click();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Dialog, "Rotate");
+    h.query_all_by_role_and_label(Role::Button, "Rotate").last().unwrap().click();
+    h.run_steps(3);
+    let (_, up) = ink(&h);
+    let sides = |r: [f32; 4]| (r[2] - r[0], r[3] - r[1]);
+    assert!((sides(up).1 - sides(flat).0).abs() < 1.0 && (sides(up).0 - sides(flat).1).abs() < 1.0, "a quarter turn: {flat:?} to {up:?}");
+    let id = h.state().views[0].id;
+    assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Rotate comment"));
+}

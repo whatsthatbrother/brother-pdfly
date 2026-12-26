@@ -101,6 +101,9 @@ fn results(app: &mut PdfCraftApp, ctx: &egui::Context) {
     if let Some(fields) = param_ok(app, "form.duplicate_field") {
         super::duplicate_field::finish(ctx, app, &fields);
     }
+    if let Some(fields) = param_ok(app, super::turn_comment::KEY) {
+        super::turn_comment::finish(ctx, app, &fields);
+    }
     if let Some(fields) = param_ok(app, super::repeat_comment::KEY) {
         super::repeat_comment::finish(ctx, app, &fields);
     }

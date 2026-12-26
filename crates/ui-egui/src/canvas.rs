@@ -2301,6 +2301,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
             app.comments_panel_closed = false;
             crate::side_panels::set_panel_visible(app, RightPanel::Comments.into(), true);
         }
+        Some(comments::CanvasAction::Turn) => crate::dialogs::turn_comment::open(app, ui.ctx()),
         Some(comments::CanvasAction::Repeat) => crate::dialogs::repeat_comment::open(app, ui.ctx(), index),
         Some(comments::CanvasAction::Command(id)) => {
             app.execute(ui.ctx(), id);

@@ -891,6 +891,9 @@ impl Automation {
     }
 
     pub(crate) fn form_copy_field(&mut self, a: &Args) -> Result<Value> {
+        if let Some(to) = a.opt_int("to_doc")? {
+            return self.form_copy_field_to(a, to);
+        }
         let page = self.page(a)?;
         let doc = self.doc(a)?;
         let name = a.str("field")?.to_owned();
@@ -905,6 +908,23 @@ impl Automation {
         let before: Vec<String> = doc.form.iter().map(|f| f.name.clone()).collect();
         let mut out = self.apply(a, Edit::PasteField { name, widgets: Vec::new(), page, offset })?;
         out["field"] = json!(self.doc(a)?.form.iter().map(|f| &f.name).find(|n| !before.contains(n)));
+        Ok(out)
+    }
+
+    /// [`Self::form_copy_field`] into the open document `to` (#2543).
+    fn form_copy_field_to(&mut self, a: &Args, to: i64) -> Result<Value> {
+        let clip = self.doc(a)?.copy_fields(vec![(a.str("field")?.to_owned(), Vec::new())]).map_err(failed)?;
+        // The page and the edit are the other document's.
+        let there = json!({ "doc": to, "page": a.int("page")? });
+        let there = Args(&there);
+        let page = self.page(&there)?;
+        let doc = self.doc(&there)?;
+        let p = doc.info.pages.get(page).ok_or_else(|| failed(format!("page {} does not exist", page + 1)))?;
+        let (dx, dy) = (a.opt_num("dx")?.unwrap_or(0.0), a.opt_num("dy")?.unwrap_or(0.0));
+        let (o, m) = (p.view_to_user_f64(0.0, 0.0), p.view_to_user_f64(dx, dy));
+        let before: Vec<String> = doc.form.iter().map(|f| f.name.clone()).collect();
+        let mut out = self.apply(&there, Edit::PasteFieldsFrom { clip: std::sync::Arc::new(clip), page, offset: [m[0] - o[0], m[1] - o[1]] })?;
+        out["field"] = json!(self.doc(&there)?.form.iter().map(|f| &f.name).find(|n| !before.contains(n)));
         Ok(out)
     }
 
