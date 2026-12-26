@@ -22,6 +22,9 @@ craft-tiff = { workspace = true }
 # Keep `image` (no codec features) only for `imageops::resize` of soft masks in `extract.rs`.
 image = { version = "0.25", default-features = false }
 thiserror = { workspace = true }
+# JPEG 2000 pictures as PNG for exports; both already in the graph through the renderer.
+hayro-jpeg2000 = { version = "0.3.5", default-features = false, features = ["std"] }
+hayro-syntax = { workspace = true }
 # Already in the graph through lopdf; used only to read plain-text files (decode_text).
 encoding_rs = "0.8"
 
@@ -33,5 +36,4 @@ rustix = { version = "1", features = ["process"] }
 [dev-dependencies]
 # An independent CCITT decoder, to check Create PDF's Group 4 images.
 hayro-ccitt.workspace = true
-hayro-syntax = { workspace = true }
 pdfcraft-filters = { workspace = true }

@@ -553,6 +553,54 @@ fn indexed_and_one_bit_images_decode() {
     assert_eq!(&buf[..12], &[255, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 255]);
 }
 
+/// 8 × 4 pixels as a JPEG 2000 codestream, lossless: the left half (200, 30, 60), the right half (20, 120, 220).
+const TWO_HALVES_J2K: &str = "ff4fff51002f000000000008000000040000000000000000000000080000000400000000000000000003070101070101070101\
+    ff52000c00000001000204040001ff5c000a4040484850484850ff90000a00000000004c0001ff93cfb40c000363cfb40c063c93cfb40c056747c7da0600038869c3ea\
+    0300063887c7da060006e27bc7da08000d08b60fc3ea03000e0ddec7da08000e0db87fffd9";
+
+/// A JPEG 2000 picture that its file alone doesn't show as the page does goes out as a PNG with its mask, its
+/// inverted colours and its document colours; the documents of an Office export take it as a PNG too.
+#[test]
+fn a_jpeg_2000_picture_goes_out_as_png_with_what_the_page_gives_it() {
+    let raw: Vec<u8> = TWO_HALVES_J2K.as_bytes().chunks(2).map(|h| u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap()).collect();
+    let mut doc = Document::new_empty();
+    let mut picture = |entries: &[(&[u8], Object)]| {
+        let mut d = Dict::new();
+        for (key, value) in [
+            (&b"Subtype"[..], Object::name("Image")),
+            (b"Width", Object::Int(8)),
+            (b"Height", Object::Int(4)),
+            (b"Filter", Object::name("JPXDecode")),
+        ] {
+            d.set(key.to_vec(), value);
+        }
+        for (key, value) in entries {
+            d.set(key.to_vec(), value.clone());
+        }
+        doc.add(Object::Stream(Stream::from_raw(d, raw.clone())))
+    };
+    let rgb = (&b"ColorSpace"[..], Object::name("DeviceRGB"));
+    let inverted = picture(&[rgb.clone(), (b"Decode", Object::Array([1, 0, 1, 0, 1, 0].map(Object::Int).to_vec()))]);
+    let keyed = picture(&[rgb.clone(), (b"Mask", Object::Array([200, 200, 30, 30, 60, 60].map(Object::Int).to_vec()))]);
+    let (plain, wrong) = (picture(&[]), picture(&[(b"ColorSpace", Object::name("DeviceGray"))]));
+    let png = |file: (&str, Vec<u8>)| {
+        assert_eq!(file.0, "png");
+        craft_image_codecs::decode_as_with(craft_image_codecs::Format::Png, &file.1, &craft_image_codecs::DecodeOptions::default()).unwrap()
+    };
+    let ends = |file: (&str, Vec<u8>), n: usize| {
+        let image = png(file);
+        let samples = image.as_u8().unwrap();
+        (samples[..n].to_vec(), samples[7 * n..8 * n].to_vec())
+    };
+    assert_eq!(ends(image_file(&doc, inverted).unwrap(), 3), (vec![55, 225, 195], vec![235, 135, 35]));
+    let (hidden, shown) = ends(image_file(&doc, keyed).unwrap(), 4);
+    assert_eq!((hidden[3], shown), (0, vec![20, 120, 220, 255]));
+    assert_eq!(image_file(&doc, plain).unwrap().0, "j2k", "its file shows it whole");
+    let within = |r| image_file_within(&doc, r, &mut pdfcraft_cos::ImageBudget::new(&doc));
+    assert_eq!(ends(within(plain).unwrap(), 3), (vec![200, 30, 60], vec![20, 120, 220]));
+    assert!(within(wrong).is_err(), "three colours are not one gray");
+}
+
 #[test]
 fn jpeg_2000_images_are_embedded_as_is() {
     // A JP2 file: signature, ftyp, jp2h (ihdr 30 × 20, 3 components; resc 5906 px/m ≈ 150 dpi),

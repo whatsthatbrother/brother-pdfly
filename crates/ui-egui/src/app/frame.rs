@@ -1,7 +1,20 @@
 use super::PdfCraftApp;
 
 use craft::ui::runtime::frame::FrameInput;
+use craft::ui::runtime::windows::{WindowHit, WindowHost};
 use craft::ui::shell::embed;
+use craft::window::Button;
+
+/// Windows takes the pointer over the Maximize button for its own (snap layouts) and reports that it left the window.
+/// That report, late, took the button's highlight and tooltip away as soon as they came: where the pointer is still on
+/// the button (`on_button`, asked only then), it has not left.
+fn keep_on_maximize(events: &mut [egui::Event], on_button: impl Fn() -> Option<egui::Pos2>) {
+    for event in events.iter_mut().filter(|event| matches!(event, egui::Event::PointerGone)) {
+        if let Some(at) = on_button() {
+            *event = egui::Event::PointerMoved(at);
+        }
+    }
+}
 
 impl PdfCraftApp {
     /// The app's part of [`eframe::App::raw_input_hook`], before egui reads the frame's input:
@@ -19,6 +32,7 @@ impl PdfCraftApp {
         if let Some(window_frame) = self.window_frame.as_mut() {
             window_frame();
         }
+        keep_on_maximize(&mut raw.events, || self.pointer_on_maximize(ctx));
         // Preferences and the control channel only change `title_bar_choice`; the window follows on the
         // next frame. Asking the policy again when nothing changed would re-read the platform each frame.
         if self.applied_title_bar != Some(self.title_bar_choice) {
@@ -49,6 +63,15 @@ impl PdfCraftApp {
         self.last_frame_active = self.active_ids().map(|(_, id)| id);
     }
 
+    /// The pointer's place in the window when it is on the Maximize button.
+    fn pointer_on_maximize(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
+        let [x, y] = self.window_pointer.as_ref()?()?;
+        let scale = ctx.pixels_per_point().max(f32::EPSILON);
+        let at = egui::pos2(x as f32 / scale, y as f32 / scale);
+        let hit = WindowHost::of(ctx).caption_regions(egui::ViewportId::ROOT)?.hit(at);
+        (hit == Some(WindowHit::Caption(Button::Maximize))).then_some(at)
+    }
+
     fn sync_host_locale(&mut self) {
         let Some(catalogs) = self.host.i18n() else { return };
         let language = crate::i18n::Lang::from_pref(&self.language);
@@ -61,5 +84,23 @@ impl PdfCraftApp {
         if self.host.lang() != lang {
             self.host = std::sync::Arc::new(self.host.with_lang(lang));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_on_maximize;
+    use egui::{Event, pos2};
+
+    #[test]
+    fn a_pointer_on_the_maximize_button_has_not_left_the_window() {
+        let gone = || vec![Event::PointerMoved(pos2(5.0, 5.0)), Event::PointerGone];
+        let at = pos2(90.0, 10.0);
+        let mut events = gone();
+        keep_on_maximize(&mut events, || Some(at));
+        assert_eq!(events, [Event::PointerMoved(pos2(5.0, 5.0)), Event::PointerMoved(at)]);
+        let mut events = gone();
+        keep_on_maximize(&mut events, || None);
+        assert_eq!(events, gone(), "it left");
     }
 }

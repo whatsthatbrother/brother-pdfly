@@ -104,7 +104,7 @@ pub(crate) fn extract_images_within(doc: &Document, pages: &[usize], min_side: u
     out
 }
 
-/// One image XObject as a file: JPEG, and JPEG 2000 that is whole by itself, as is, else PNG ("Save image as").
+/// One image XObject as a file: JPEG, and JPEG 2000 that shows by itself what the page does, as is, else PNG ("Save image as").
 pub fn image_file(doc: &Document, image: ObjRef) -> Result<(&'static str, Vec<u8>), String> {
     if let Object::Stream(s) = &*doc.get(image)
         && let Some(file) = jpeg_2000_file(doc, s)
@@ -144,8 +144,8 @@ fn jpeg_2000_file(doc: &Document, s: &Stream) -> Option<(&'static str, Vec<u8>)>
     plain.then(|| (extension, s.raw.to_vec()))
 }
 
-/// [`image_file`] within `budget`, for a caller making a file of many images. JPEG 2000 is refused here: the
-/// callers put the pictures in documents, which take JPEG and PNG.
+/// [`image_file`] within `budget`, for a caller making a file of many images. JPEG 2000 comes out
+/// as PNG here: the callers put the pictures in documents, which take JPEG and PNG.
 pub fn image_file_within(doc: &Document, image: ObjRef, budget: &mut ImageBudget) -> Result<(&'static str, Vec<u8>), String> {
     image_file_reusing(doc, image, budget, &mut Masks::default())
 }
@@ -250,9 +250,7 @@ fn image(doc: &Document, s: &Stream, budget: &mut ImageBudget, masks: &mut Masks
     let s: &Stream = &direct;
     let f = filters(doc, s)?;
     let jpeg = matches!(f.last().map(Vec::as_slice), Some(b"DCTDecode" | b"DCT"));
-    if matches!(f.last().map(Vec::as_slice), Some(b"JPXDecode")) {
-        return Err("This JPEG 2000 image has a mask or colors that its file alone would lose, so it can't be exported yet".into());
-    }
+    let jpx = if matches!(f.last().map(Vec::as_slice), Some(b"JPXDecode")) { Some(jpeg_2000(doc, s, &f, budget)?) } else { None };
     // Decode only the stages before DCT, within the same work budget as other image filters.
     // The JPEG decoder and as-is export below both need the unwrapped JPEG bytes.
     let jpeg_data = if jpeg && f.len() > 1 {
@@ -267,7 +265,11 @@ fn image(doc: &Document, s: &Stream, budget: &mut ImageBudget, masks: &mut Masks
         std::borrow::Cow::Borrowed(s.raw.as_ref())
     };
     let as_is = || Ok(("jpg", jpeg_data.to_vec()));
-    let (w, h) = (dict_int(doc, &s.dict, b"Width").unwrap_or(0), dict_int(doc, &s.dict, b"Height").unwrap_or(0));
+    let (w, h) = match &jpx {
+        // The picture's own size counts, not the dictionary's (ISO 32000-2 §7.4.9).
+        Some(picture) => (i64::from(picture.width), i64::from(picture.height)),
+        None => (dict_int(doc, &s.dict, b"Width").unwrap_or(0), dict_int(doc, &s.dict, b"Height").unwrap_or(0)),
+    };
     let Some((w, h)) = size(w, h) else {
         return match () {
             _ if jpeg => as_is(),
@@ -307,9 +309,17 @@ fn image(doc: &Document, s: &Stream, budget: &mut ImageBudget, masks: &mut Masks
     let mut space = match read {
         _ if mask => Space::Gray,
         Some(read) => read?,
+        None if jpx.as_ref().is_some_and(|picture| picture.own_space) => Space::Rgb,
         None => space(doc, s.dict.get(b"ColorSpace"), budget)?,
     };
-    let (samples, bpc) = if jpeg {
+    let (samples, bpc) = if let Some(picture) = jpx {
+        space = picture.space(space)?;
+        // Alpha of its own counts only when the image says so and has no soft mask (Table 87, `/SMaskInData`).
+        if alpha.is_none() && dict_int(doc, &s.dict, b"SMaskInData").is_some_and(|n| n != 0) {
+            alpha = picture.alpha;
+        }
+        (picture.samples, 8)
+    } else if jpeg {
         if !budget.pay_jpeg((w as u64).saturating_mul(h as u64).saturating_mul(space.components() as u64), &jpeg_data) {
             return Err(FilterError::Spent.to_string());
         }
@@ -383,6 +393,77 @@ fn image(doc: &Document, s: &Stream, budget: &mut ImageBudget, masks: &mut Masks
         unpremultiply(&mut rgb, a, matte);
     }
     png(w as u32, h as u32, &rgb, alpha.as_deref()).map(|p| ("png", p))
+}
+
+/// How many pixels' work one JPEG 2000 pixel takes: its wavelets and arithmetic coding.
+const JPX_WORK: u64 = 64;
+
+/// The most memory decoding one JPEG 2000 picture may take, by what its header says.
+const MAX_JPX_WORKING_BYTES: u64 = 2 << 30;
+
+/// A JPEG 2000 picture decoded to 8 bits a sample.
+struct Jpeg2000 {
+    width: u32,
+    height: u32,
+    /// The samples of each pixel, its alpha taken out.
+    samples: Vec<u8>,
+    components: usize,
+    alpha: Option<Vec<u8>>,
+    /// The image dictionary names no colour space, so the picture's own counts (ISO 32000-2 §7.4.9).
+    own_space: bool,
+}
+
+impl Jpeg2000 {
+    /// The space its samples are in: `named`, the image dictionary's, unless that names none.
+    fn space(&self, named: Space) -> Result<Space, String> {
+        let space = match self.components {
+            _ if !self.own_space => named,
+            1 => Space::Gray,
+            4 => Space::Cmyk,
+            _ => Space::Rgb,
+        };
+        if space.components() == self.components {
+            Ok(space)
+        } else {
+            Err("the JPEG 2000 picture's colours are not those of its colour space".into())
+        }
+    }
+}
+
+/// The picture of JPEG 2000 image `s`, whose filters are `f`, within `budget`.
+fn jpeg_2000(doc: &Document, s: &Stream, f: &[Vec<u8>], budget: &mut ImageBudget) -> Result<Jpeg2000, String> {
+    let unreadable = || "the JPEG 2000 picture can't be read".to_string();
+    if f.len() != 1 {
+        return Err("a JPEG 2000 picture inside another filter can't be exported yet".into());
+    }
+    let named = s.dict.get(b"ColorSpace").map(|c| doc.resolve(c)).filter(|c| **c != Object::Null);
+    let indexed =
+        named.as_deref().and_then(Object::as_array).is_some_and(|a| a.first().is_some_and(|n| doc.resolve(n).as_name() == Some(b"Indexed")));
+    // An indexed space of the document's has its own palette; the picture's stays unused then.
+    let settings = hayro_jpeg2000::DecodeSettings { resolve_palette_indices: !indexed, ..Default::default() };
+    let image = hayro_jpeg2000::Image::new(&s.raw, &settings).map_err(|_| unreadable())?;
+    let (width, height, components) = (image.width(), image.height(), usize::from(image.color_space().num_channels()));
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
+    if pixels > MAX_PIXELS || hayro_syntax::jpx_working_bytes(&s.raw, None) > MAX_JPX_WORKING_BYTES {
+        return Err(format!("{width} × {height} is too large to export"));
+    }
+    if !budget.pay_pixels(pixels.saturating_mul(JPX_WORK)) {
+        return Err(FilterError::Spent.to_string());
+    }
+    let mut samples = image.decode().map_err(|_| unreadable())?;
+    let mut alpha = None;
+    if image.has_alpha() {
+        alpha = Some(samples.iter().skip(components).step_by(components + 1).copied().collect());
+        let mut at = 0usize;
+        samples.retain(|_| {
+            at += 1;
+            !at.is_multiple_of(components + 1)
+        });
+    }
+    if components == 0 || u64::try_from(samples.len()).ok() != pixels.checked_mul(components as u64) {
+        return Err(unreadable());
+    }
+    Ok(Jpeg2000 { width, height, samples, components, alpha, own_space: named.is_none() })
 }
 
 /// The explicit Decode intervals for a lossless colour image (8.9.5.2, Table 90).

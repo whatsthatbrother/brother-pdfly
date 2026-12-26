@@ -775,6 +775,7 @@ fn app_creator<'a>(
             // offset the drawn content from the pointer on some systems (#8845, #8793).
             if integrated {
                 app.window_frame = window_frame::guard(window);
+                app.window_pointer = window_frame::pointer(window);
             }
             set_taskbar_icon(window);
             // Files from another launch bring the window forward without the Left Alt press

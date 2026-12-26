@@ -5,9 +5,21 @@
 ### Added
 
 - **Microsoft Store package**, not published yet. The Store updates that copy, so it does not look for updates itself.
+- **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
+  "Passed".
+
+### Changed
+
+- **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.
+- **The minimize, maximize and close buttons** have a new look: clearer under the pointer and when pressed, and sharp at every scale.
 
 ### Fixed
 
+- **Window buttons on Windows:** the old Windows title bar no longer flashes when the window is maximized or restored, and Maximize lights
+  up and shows its tooltip like the others.
+- **JPEG 2000 pictures** with a mask or colours of their own can be copied and exported, and Word, PowerPoint, HTML and RTF files contain them.
+- **Hyphens at the end of a row** stay in numbers, names and most compound words ("2019-2021", "well-known") when a paragraph is edited or
+  exported.
 - **Very large scans** in black and white, such as plans of 300 megapixels, are drawn. They stayed blank.
 - **Memory:** pictures take less of it while a page is drawn, a gray or black-and-white scan about a quarter. A file made to use up all the
   memory, by a huge JPEG 2000 picture, a long chain of indexes or one object listed thousands of times, is held to a limit, and the page says

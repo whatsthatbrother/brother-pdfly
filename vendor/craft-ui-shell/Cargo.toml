@@ -1,0 +1,47 @@
+[package]
+name = "craft-ui-shell"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/storytold/craft-libs"
+rust-version = "1.95"
+description = "The app shell and title bar of the craft UI library, and its eframe entry point"
+
+[lib]
+test = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[features]
+suite = ["testing", "craft-ui-panels/suite"]
+default = []
+# `shell::app`: the eframe entry point.
+app = ["dep:eframe", "dep:winit", "craft-host/winit-adapter", "dep:log", "craft-platform/diagnostics"]
+# `craft_ui::testing`.
+testing = ["craft-ui-panels/testing"]
+
+[dependencies]
+craft-ui-panels = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+craft-behavior = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+craft-platform = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+log = { version = "0.4", optional = true }
+craft-theme = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+craft-ui-macros = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+egui = { version = "0.37", default-features = false }
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"], optional = true }
+craft-host = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee" }
+craft-window = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["ui"] }
+craft-i18n = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["collate"] }
+serde = { version = "1", features = ["derive"] }
+craft-svg = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["draw"] }
+web-time = "1.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+winit = { version = "0.30", default-features = false, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+craft-window = { version = "=0.1.0", git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", features = ["appkit"] }

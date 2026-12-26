@@ -1,3 +1,4 @@
+use super::hyphens::Hyphens;
 use super::{BlockStyle, HashMap, Matrix, TextBlock, TextLine, paragraph_separator, same_base_font, same_font, strip_subset_tag, union};
 
 fn same_plane(a: &TextLine, b: &TextLine) -> bool {
@@ -432,6 +433,7 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
     for row in &mut rows {
         order_right_to_left(row, lines);
     }
+    let hyphens = Hyphens::of(lines);
     let mut blocks: Vec<TextBlock> = Vec::new();
     for row_at in 0..rows.len() {
         let Some(row) = rows.get(row_at) else { continue };
@@ -599,7 +601,9 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
         }
         if !block.text.is_empty() {
             if block.text.ends_with('-') {
-                block.text.pop();
+                if !hyphens.own(&block.text, &row_text) {
+                    block.text.pop();
+                }
             } else {
                 block.text.push(' ');
             }
@@ -609,7 +613,7 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
         block.rows.push(row.clone());
     }
     for block in &mut blocks {
-        block.reflow_text = reflow_text(block, lines);
+        block.reflow_text = reflow_text(block, lines, &hyphens);
         block.justified = super::flow::is_justified(block, lines);
     }
     for block in blocks.iter_mut().filter(|block| block.invisible && block.lines.len() > 1) {
@@ -630,7 +634,7 @@ pub(super) fn group_layout(lines: &[TextLine], mixed: bool) -> Vec<TextBlock> {
 /// line, or a short line that is not marked, keeps its newline. An unmarked line that reaches
 /// the paragraph's right edge and is wide enough to be a measure rejoins too: that is how a
 /// file written elsewhere wraps a body line.
-fn reflow_text(block: &TextBlock, lines: &[TextLine]) -> String {
+fn reflow_text(block: &TextBlock, lines: &[TextLine], hyphens: &Hyphens<'_>) -> String {
     let parts: Vec<&str> = block.editor_text.split('\n').collect();
     if parts.len() != block.rows.len() {
         return block.editor_text.clone();
@@ -640,7 +644,9 @@ fn reflow_text(block: &TextBlock, lines: &[TextLine]) -> String {
         if index > 0 {
             match break_gap(block, lines, index) {
                 Some(_) if out.ends_with('-') => {
-                    out.pop();
+                    if !hyphens.own(&out, part) {
+                        out.pop();
+                    }
                 }
                 // `gap` is the exact number of separator characters the wrap consumed (0 for a
                 // Chinese/Japanese word split, which has no space of its own) when the marker or

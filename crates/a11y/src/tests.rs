@@ -1166,11 +1166,13 @@ fn rules_have_ids_and_the_report_lists_them() {
     let other = report_html(&report, "a<b>.pdf", "2026-10-02", "es", &|w| format!("«{w}»"));
     assert!(other.contains("<html lang=\"es\">") && other.contains("<h3>«Headings»</h3>") && other.contains("a&lt;b&gt;.pdf"));
     assert!(!other.contains(">Headings<"), "an English heading is left in the report: {other}");
-    let manual_only = Report { results: vec![RuleResult { rule: Rule::LogicalReadingOrder, status: Status::Manual, findings: Vec::new() }] };
+    let manual_only =
+        Report { results: vec![RuleResult { rule: Rule::LogicalReadingOrder, status: Status::Manual, findings: Vec::new(), nothing: false }] };
     let manual_html = report_html(&manual_only, "review.pdf", "2026-10-02", "en", &in_english);
     assert!(manual_html.contains("<p>Needs manual check: 1</p>"));
     assert!(!manual_html.contains("no problems"));
-    let all_passed = Report { results: vec![RuleResult { rule: Rule::LogicalReadingOrder, status: Status::Passed, findings: Vec::new() }] };
+    let all_passed =
+        Report { results: vec![RuleResult { rule: Rule::LogicalReadingOrder, status: Status::Passed, findings: Vec::new(), nothing: false }] };
     let passed_html = report_html(&all_passed, "review.pdf", "2026-10-02", "en", &in_english);
     assert!(passed_html.contains("<p>The checker found no problems in this document.</p>"), "{passed_html}");
 }
@@ -2232,4 +2234,30 @@ fn a_title_in_the_metadata_is_a_title() {
     };
     assert_eq!(title("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">A report</rdf:li></rdf:Alt></dc:title>"), Status::Passed);
     assert_eq!(title("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\"> </rdf:li></rdf:Alt></dc:title>"), Status::Failed);
+}
+
+/// A rule about tables, lists or fields says nothing of a document without any: it is told apart from one that looked
+/// and found all well (#7729).
+#[test]
+fn a_rule_with_nothing_to_look_at_says_so() {
+    let whole = check(&pdf(&good(), ""), &Options::default());
+    let about = |report: &Report, rule| report.result(rule).unwrap().nothing;
+    for rule in [Rule::TableRows, Rule::TableHeaders, Rule::ListItems, Rule::HeadingNesting, Rule::FiguresAltText, Rule::TaggedFormFields] {
+        assert!(!about(&whole, rule), "{rule:?} had something to check");
+    }
+    let untagged = pdf(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".into(),
+        ],
+        "",
+    );
+    let empty = check(&untagged, &Options::default());
+    for rule in [Rule::TableRows, Rule::TableHeaders, Rule::ListItems, Rule::HeadingNesting, Rule::FiguresAltText, Rule::TaggedFormFields] {
+        assert!(about(&empty, rule), "{rule:?} had nothing to check");
+        assert_eq!(empty.result(rule).unwrap().label(), NOTHING_TO_CHECK);
+        assert_eq!(status(&empty, rule), Status::Passed, "it still counts as passed");
+    }
+    assert!(!about(&empty, Rule::TaggedPdf), "every document is looked at for tags");
 }

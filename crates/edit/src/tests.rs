@@ -5571,6 +5571,35 @@ fn resizing_a_grown_paragraph_keeps_the_neighbour() {
     }
 }
 
+/// #5934: a word divided at a row's end is joined without its hyphen, and a compound, a number or a name keeps it,
+/// both in what is read and in what a change of the box's width writes.
+#[test]
+fn a_hyphen_at_a_rows_end_goes_only_when_it_divides_a_word() {
+    let rows = [
+        "The reviewing courts applied the framework of deci-",
+        "sion and review to a rule from the years 2019-",
+        "2021 which was a well-",
+        "known part of the Anglo-",
+        "Saxon law and is still state-of-the-",
+        "art in long-",
+        "term matters. A long wait for the second term.",
+    ];
+    let mut content = String::from("BT /F1 12 Tf 14 TL 72 700 Td ");
+    for row in rows {
+        content.push_str(&format!("({row}) Tj T* "));
+    }
+    let mut doc = text_page(&(content + "ET"));
+    let read = "The reviewing courts applied the framework of decision and review to a rule from the years 2019-2021 which was a \
+        well-known part of the Anglo-Saxon law and is still state-of-the-art in long-term matters. A long wait for the second term.";
+    let block = text::text_blocks(&doc, 0).unwrap().remove(0);
+    assert_eq!(block.text, read);
+    // Only the rows that reach the right edge are wraps; the years stand at the end of one.
+    text::rewrite_block(&mut doc, 0, 0, Some(&block.reflow_text), &text::BlockStyle { width: Some(400.0), ..Default::default() }).unwrap();
+    let wide: String = text::text_blocks(&doc, 0).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>().join(" ");
+    assert!(wide.contains("2019-2021"), "{wide}");
+    assert!(wide.contains("decision"), "{wide}");
+}
+
 /// Narrowing wraps a line. Widening it again rejoins that wrap. A newline that was typed stays.
 #[test]
 fn a_wrapped_line_rejoins_when_widened_and_a_typed_break_stays() {
