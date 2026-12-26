@@ -317,6 +317,22 @@ impl Exporter {
     }
 }
 
+impl ExportSource {
+    /// The text read from the document's tags, in their order (#8007), and how many pieces of tagged
+    /// content could not be read. An untagged document, or one whose tags hold no text, is an error.
+    pub fn tagged_text(&self) -> Result<(String, usize), String> {
+        let doc = pdfcraft_cos::Document::open_with_password(self.bytes.clone(), self.config.password.as_deref()).map_err(|e| e.to_string())?;
+        let read = pdfcraft_a11y::tagged_text(&doc).ok_or("the document has no tags")?;
+        if read.cut {
+            return Err("the document's tags hold more than can be read".into());
+        }
+        if read.text.is_empty() {
+            return Err("the document's tags hold no text".into());
+        }
+        Ok((read.text, read.unread))
+    }
+}
+
 /// Premultiplied RGBA → an image file of `format`. A JPEG or TIFF says it is `dpi` dots per inch,
 /// so other programs show and print it at the page's size. A PNG says nothing: its `pHYs` counts
 /// pixels per metre, so 72 dpi would read back as 72.009 and a page made from it would shrink.

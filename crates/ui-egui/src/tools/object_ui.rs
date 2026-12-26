@@ -528,6 +528,65 @@ pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &D
     // `info` is the page geometry every press handler takes; the move itself needs none.
 }
 
+fn same_size(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    ((a[2] - a[0]) - (b[2] - b[0])).abs() < 0.05 && ((a[3] - a[1]) - (b[3] - b[1])).abs() < 0.05
+}
+
+/// `edit`, or when it moves objects so far that their middle lies on another page, their move to that page
+/// (#5264): what was dropped there would else be cut off at the edge of its own page.
+pub(crate) fn onto_page_under(session: &mut PageSession, doc: &Document, edit: Edit, geo: PageGeometry<'_>) -> Edit {
+    use pdfcraft_engine::ImageEdit;
+    // What moves, from the box the page has it at to the box it goes to.
+    let moved = match &edit {
+        Edit::MoveObjects { page, objects, offset } => Some((*page, objects.clone(), *offset)),
+        // A resize, which `Move` also says, stays on its page.
+        Edit::EditPageImage { page, index, change: ImageEdit::Move(to) } => doc
+            .page_images(*page)
+            .get(*index)
+            .map(|image| image.rect)
+            .filter(|r| same_size(r, to))
+            .map(|r| (*page, vec![ObjectTarget { kind: ObjectKind::Image, index: *index }], [to[0] - r[0], to[1] - r[1]])),
+        Edit::UpdateContent { page, index, content } => {
+            let old = doc.added().iter().filter(|a| a.page == *page).nth(*index).map(|a| a.content.rect());
+            let to = content.rect();
+            // Display space, y up.
+            old.filter(|r| same_size(r, &to)).and_then(|r| {
+                let offset = doc.object_move_offset(*page, [to[0] - r[0], r[3] - to[3]]).ok()?;
+                Some((*page, vec![ObjectTarget { kind: ObjectKind::Added, index: *index }], offset))
+            })
+        }
+        _ => None,
+    };
+    let Some((page, targets, offset)) = moved else { return edit };
+    let Ok(objects) = doc.editable_objects(page) else { return edit };
+    let union = |a: [f64; 4], b: [f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+    let Some(from) = objects.iter().filter(|o| targets.contains(&o.target)).map(|o| o.rect).reduce(union) else { return edit };
+    let Some(xf) = session.page_xform(page, geo) else { return edit };
+    let to = [from[0] + offset[0], from[1] + offset[1], from[2] + offset[0], from[3] + offset[1]];
+    let middle = xf.user_rect_f64(&doc.info, page, to).center();
+    let Some((other, at)) = session.user_point_at(geo, &doc.info, middle).filter(|(other, _)| *other != page) else { return edit };
+    if let Edit::UpdateContent { index, content: content @ pdfcraft_engine::AddedContent::Text(_), .. } = &edit
+        && let Some(there) = session.page_xform(other, geo)
+    {
+        let ((x, y), r) = (there.screen_to_view(middle), content.rect());
+        let (x, y) = (f64::from(x), f64::from(there.ph) - f64::from(y));
+        let (w, h) = ((r[2] - r[0]) / 2.0, (r[3] - r[1]) / 2.0);
+        let moved = doc.move_added_to_page(page, *index, other, content.clone().with_rect([x - w, y - h, x + w, y + h]));
+        session.content.selected = None;
+        return moved;
+    }
+    let across = [at[0] - (from[0] + from[2]) / 2.0, at[1] - (from[1] + from[3]) / 2.0];
+    match doc.move_objects_to_page(page, &targets, other, across) {
+        Ok(moved) => {
+            session.objects.clear();
+            session.image_selection = None;
+            session.content.selected = None;
+            moved
+        }
+        Err(_) => edit,
+    }
+}
+
 /// An arrow key moves the selected objects, else the selected picture, a point (`far`: ten points), as
 /// in Acrobat. `direction` is a unit vector on screen. Nothing while an edit waits to be applied.
 pub(crate) fn nudge(session: &mut PageSession, doc: &Document, direction: Vec2, far: bool, geo: PageGeometry<'_>) -> Option<Edit> {

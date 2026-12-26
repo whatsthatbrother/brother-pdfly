@@ -190,6 +190,7 @@ pub const BATCH_LABELS: &[&str] = &[
     "Recognize text",
     field_table::LABEL,
     field_table::COPY_LABEL,
+    crate::object_clip::MOVE_TO_PAGE,
     "Style",
     crate::find_replace::REPLACE_ALL,
 ];

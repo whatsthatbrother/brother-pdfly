@@ -73,6 +73,7 @@ pub fn panel_body(app: &mut PdfCraftApp, ui: &mut egui::Ui, cx: &mut BodyCx<'_>,
                     result.nav = Some(Nav::Page(page));
                 }
                 result.edit = edit;
+                view.session.tag_outline = tags_state.outline(doc);
             }
             RightPanel::Compare => compare_action = crate::compare_ui::panel(ui, compare, id),
             RightPanel::Properties => {

@@ -24,6 +24,8 @@ mod headings;
 mod layout_table;
 mod report;
 mod structure;
+mod tag_boxes;
+mod tagged_text;
 mod tags;
 mod untagged;
 mod untagged_wraps;
@@ -53,6 +55,8 @@ pub use heading_levels::{TextBlock, heading_levels};
 pub use headings::{Heading, MAX_HEADINGS, headings, headings_with_truncation};
 pub use layout_table::{LayoutTableError, layout_table_to_blocks};
 pub use report::{REPORT_WORDS, report_html};
+pub use tag_boxes::tag_boxes;
+pub use tagged_text::{TaggedText, tagged_text};
 pub use tags::{
     ContentSource, TagContentItem, TagError, TagInfo, TagPlacement, TagProperty, move_tag, set_tag_property, tag_content, tag_listing, tags,
 };

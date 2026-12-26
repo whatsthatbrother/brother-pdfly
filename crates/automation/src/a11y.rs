@@ -539,8 +539,10 @@ impl Automation {
         let object = u32::try_from(a.int("object")?).map_err(|_| ToolError::InvalidArgs("object must be a positive tag object number".into()))?;
         let generation =
             u16::try_from(a.int("generation")?).map_err(|_| ToolError::InvalidArgs("generation must be a PDF object generation".into()))?;
-        let content = self.doc(a)?.tag_content(pdfcraft_cos::ObjRef { num: object, generation }).map_err(failed)?;
-        Ok(json!({ "count": content.len(), "content": content.into_iter().map(|item| json!({
+        let tag = pdfcraft_cos::ObjRef { num: object, generation };
+        let content = self.doc(a)?.tag_content(tag).map_err(failed)?;
+        let boxes: Vec<Value> = self.doc(a)?.tag_boxes(tag).into_iter().map(|(p, b)| json!({ "page": p + 1, "bbox_user_space": b })).collect();
+        Ok(json!({ "count": content.len(), "boxes": boxes, "content": content.into_iter().map(|item| json!({
                 "page": item.page.map(|p| p + 1),
                 "stream": match item.stream {
                     ContentSource::Stream(s) => json!({ "object": s.num, "generation": s.generation }),

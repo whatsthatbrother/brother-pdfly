@@ -38,6 +38,11 @@
 - **Printing from the command line or an AI app** takes a preset, a file of print settings to use again.
 - **Scripts a document runs** after saving, after printing and before closing run.
 
+- **Objects dragged to another page** go there: paragraphs, pictures, added text and groups. They were cut off at the edge of their own page.
+- **Export to Text** can follow the document's tags, as a screen reader says them, with alternate text for pictures and a line for each
+  table row.
+- **Tags panel:** the selected tag is outlined on its pages, with everything in it.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.
