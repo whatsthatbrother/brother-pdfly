@@ -7529,11 +7529,11 @@ title = "Export to SVG"
 area = "J"
 tier = "P1"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["export.image"]
+tools = ["doc_export_images"]
+evidence = ["crates/render/src/raster/tests.rs::a_page_is_drawn_as_svg", "crates/automation/tests/it/automation.rs::pages_export_as_svg_through_tools"]
+notes = "One .svg a page, in Export to Image and doc_export_images. Drawn by the viewer's own interpreter: lines, shadings, clips and blend modes stay vector, pictures are embedded, text is outlines (it can't be selected). On 115 pages of the pdf.js files the drawing matched our own picture of the page. Overprint and knockout groups are not shown."
 
 [[feature]]
 id = "create.export-ps"

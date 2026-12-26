@@ -22,6 +22,10 @@ const IMAGE_MEMORY: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// Page `page` drawn at `dpi` and encoded as `format`, saying it was drawn at `used` dpi.
 fn draw_image(renderer: &mut PageRenderer, page: usize, dpi: f64, format: ImageFormat, used: f64) -> Result<Vec<u8>, String> {
+    if format == ImageFormat::Svg {
+        // Its warnings are the ones the page's picture has; what is cut short is in the file as far as it was drawn.
+        return renderer.svg(page).map(|(svg, _)| svg.into_bytes()).map_err(|e| format!("page {}: {e}", page + 1));
+    }
     let r = renderer.render(RenderRequest { page, scale: (dpi.clamp(18.0, 1200.0) / 72.0) as f32, ..Default::default() });
     if let Some(e) = r.error {
         return Err(format!("page {}: {e}", page + 1));
@@ -341,6 +345,7 @@ pub fn encode_image(width: u32, height: u32, premultiplied: &[u8], format: Image
         ImageFormat::Png => encode_png(width, height, premultiplied),
         ImageFormat::Jpeg { quality } => encode_jpeg(width, height, premultiplied, quality, dpi),
         ImageFormat::Tiff => encode_tiff(width, height, premultiplied, dpi),
+        ImageFormat::Svg => Err("an SVG is drawn from the page, not from its pixels".into()),
     }
 }
 
@@ -384,6 +389,9 @@ pub enum ImageFormat {
         quality: u8,
     },
     Tiff,
+    /// A drawing: lines, shadings and the text's outlines, with pictures embedded. No resolution, and no paper
+    /// behind the page.
+    Svg,
 }
 
 impl ImageFormat {
@@ -392,6 +400,7 @@ impl ImageFormat {
             ImageFormat::Png => "png",
             ImageFormat::Jpeg { .. } => "jpg",
             ImageFormat::Tiff => "tif",
+            ImageFormat::Svg => "svg",
         }
     }
 
@@ -400,6 +409,7 @@ impl ImageFormat {
             ImageFormat::Png => "PNG",
             ImageFormat::Jpeg { .. } => "JPEG",
             ImageFormat::Tiff => "TIFF",
+            ImageFormat::Svg => "SVG",
         }
     }
 }
