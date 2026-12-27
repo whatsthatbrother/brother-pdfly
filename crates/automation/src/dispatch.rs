@@ -1,4 +1,4 @@
-use super::error::{Result, ToolError, failed};
+use super::error::{Result, ToolError, failed, unnamed_character};
 use super::json::{Args, document_attachment_keys, info, one_based, parse_style_ranges, security, summary, text_style_levels};
 use super::paths::{read_input, write_atomic};
 use super::{Arc, Automation, Edit, Value, a11y, block_overlapping, comments, content, json, tools};
@@ -642,10 +642,11 @@ impl Automation {
                     size: a.opt_num("size")?,
                     width: a.opt_num("width")?,
                     resource: a.opt_str("font_resource")?.map(str::to_owned),
-                    ranges: parse_style_ranges(a.get("ranges"), source)?,
+                    ranges: parse_style_ranges(a.get("ranges"))?,
                     ..Default::default()
                 };
-                let layout = doc.text_edit_layout(page, index, text, &style).map_err(failed)?;
+                let own_text = a.get("text").is_none() && !doc.allows_copying();
+                let layout = doc.text_edit_layout(page, index, text, &style).map_err(|e| unnamed_character(failed(e), own_text))?;
                 let info = &doc.info.pages[page];
                 let view_rect = |r: [f64; 4]| {
                     let a = info.user_to_view(r[0] as f32, r[1] as f32);
@@ -665,7 +666,7 @@ impl Automation {
                 };
                 let index = self.paragraph_index(id, page, k, &blocks)?;
                 let block = blocks.get(index).cloned().ok_or_else(|| ToolError::InvalidArgs(format!("paragraph {k} is out of range")))?;
-                let ranges = parse_style_ranges(a.get("ranges"), &block)?;
+                let ranges = parse_style_ranges(a.get("ranges"))?;
                 let width = a.opt_num("width")?;
                 // Explicit row alignments keep the editor's row boundaries; a width-only
                 // reflow rejoins soft wraps while retaining typed newlines and spaces.
@@ -714,7 +715,9 @@ impl Automation {
                 let [dx, dy] = style.offset.unwrap_or([0.0, 0.0]);
                 let moved = [block.rect[0] + dx, block.rect[1] + dy, block.rect[2] + dx, block.rect[3] + dy];
                 let wanted: String = text.split_whitespace().collect();
-                let mut out = self.apply(&a, Edit::EditTextBlock { page, block: index, text, style })?;
+                let own_text = a.get("text").is_none() && !self.doc(&a)?.allows_copying();
+                let edit = Edit::EditTextBlock { page, block: index, text, style };
+                let mut out = self.apply(&a, edit).map_err(|e| unnamed_character(e, own_text))?;
                 let doc = self.doc(&a)?;
                 let after = doc.text_blocks(page);
                 // Without `text` the paragraph keeps the document's own words: not echoed when

@@ -288,13 +288,13 @@ mod tests {
         let mut app = PdfCraftApp::for_unit_tests();
         let ctx = egui::Context::default();
         app.open_bytes(&ctx, "source.pdf", None, include_bytes!("../../tests/data/form.pdf").to_vec()).unwrap();
-        let hide = pdfcraft_render::LinkTarget::ShowHide { fields: vec!["name".into()], hide: true };
-        assert!(super::super::follow_link(&mut app, &ctx, 0, Some(hide)).is_none());
+        let hide = pdfcraft_render::LinkTarget::Hide { fields: vec!["name".into()], hide: true };
+        assert!(super::super::follow_action(&mut app, &ctx, 0, hide).is_none());
         let edit = format!("{:?}", app.views[0].session.pending_edit);
         assert!(edit.contains("\"name\"") && edit.contains("display: Some(1)"), "{edit}");
         app.views[0].session.pending_edit = None;
         let reset = pdfcraft_render::LinkTarget::ResetForm { fields: Vec::new(), exclude: false };
-        super::super::follow_link(&mut app, &ctx, 0, Some(reset));
+        super::super::follow_action(&mut app, &ctx, 0, reset);
         assert!(matches!(app.views[0].session.pending_edit, Some(pdfcraft_engine::Edit::ResetForm { names: None })));
     }
 
@@ -305,10 +305,9 @@ mod tests {
         let mut app = PdfCraftApp::for_unit_tests();
         let ctx = egui::Context::default();
         app.open_bytes(&ctx, "source.pdf", None, include_bytes!("../../tests/data/form.pdf").to_vec()).unwrap();
-        let hide = |field: &str, hide| T::ShowHide { fields: vec![field.into()], hide };
+        let hide = |field: &str, hide| T::Hide { fields: vec![field.into()], hide };
         let chain = vec![hide("name", true), T::ResetForm { fields: vec!["city".into()], exclude: false }, hide("city", true)];
-        let steps = super::super::LinkSteps { chain, link: None, done: 0 };
-        assert!(super::super::follow_chain(&mut app, &ctx, 0, steps).is_none());
+        assert!(super::super::follow_actions(&mut app, &ctx, 0, chain, None).is_none());
         let id = app.views[0].id;
         let edit = app.views[0].session.pending_edit.take().unwrap();
         app.session.apply(id, edit).unwrap();

@@ -427,11 +427,28 @@ fn choose_rewrite_path(
     let upright = members.iter().all(|line| line.upright());
     // Its letters join, which only the styled path's rows lay out, whatever is asked of their look.
     let visual_indic = members.iter().any(|line| line.visual_order);
+    // Text in a visual-order (legacy Indic) font is rewritten by the single-style path too, which
+    // has no part-of-the-text formatting: refused rather than dropped without a word (#7275).
+    if visual_indic && !style.ranges.is_empty() {
+        return Err(EditError::Invalid("formatting part of text in a visual-order (legacy Indic) font isn't supported yet".into()));
+    }
     let joined = !hebrew && upright && !visual_indic && joins_letters(text.unwrap_or(&block.text));
     // A whole-paragraph face can use styled layout in the displayed page's axes.
     // Individually styled ranges on turned text still need their own layout.
     if !upright && (!style.ranges.is_empty() || (visual_indic && style.resource.is_some())) {
         return Err(EditError::Invalid("the requested formatting of turned text is not supported".into()));
+    }
+    // Vertical text (a `-V` or `WMode 1` CMap) advances down the page; the styled path lays runs
+    // out along page x and would turn a column into a squeezed row (#7280).
+    if !style.ranges.is_empty() || style.resource.is_some() {
+        for line in members {
+            let font = fonts.get(line.font.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned());
+            if let Some(font) = font
+                && vertical_encoding(doc, &font)?
+            {
+                return Err(EditError::Invalid("formatting part of vertical text, or choosing a document font for it, isn't supported yet".into()));
+            }
+        }
     }
     let has_special_text = text.is_some_and(|draft| {
         draft.contains(row_break)
@@ -1298,11 +1315,6 @@ fn rewrite_paragraph(doc: &mut Document, place: &Place<'_>, text: Option<&str>, 
             let font = fonts_res.get(line.font.as_bytes()).and_then(|f| doc.resolve(f).as_dict().cloned());
             font.is_some_and(|font| matches!(vertical_advance(doc, &font), Ok(Some(_))))
         });
-    if vertical && (!style.ranges.is_empty() || style.resource.is_some()) {
-        return Err(EditError::Invalid(
-            "part of a paragraph written from top to bottom can't be formatted on its own, or drawn in a chosen font of the document".into(),
-        ));
-    }
     if dispatch.use_styled_path && !vertical {
         return rewrite_styled_block(doc, page, b, lines, text, style, max_glyphs);
     }

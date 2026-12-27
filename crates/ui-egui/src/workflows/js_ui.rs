@@ -605,20 +605,6 @@ impl PdfCraftApp {
         }
     }
 
-    /// Leaves what a clicked link still does, `steps`, for when the script it has just started is done. `false` when no
-    /// script is running: they go on now.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn steps_after_script(&mut self, steps: &crate::canvas::LinkSteps) -> bool {
-        let Some(pending) = self.script_pending.as_mut() else { return false };
-        pending.then = Some(steps.clone());
-        true
-    }
-    /// The web build's scripts are done when they return.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn steps_after_script(&mut self, _steps: &crate::canvas::LinkSteps) -> bool {
-        false
-    }
-
     /// Prepare a form ▸ detect fields from the page's blanks, lines and boxes.
     pub fn detect_fields(&mut self, ctx: &egui::Context) {
         let Some((i, id)) = self.active_ids() else { return };

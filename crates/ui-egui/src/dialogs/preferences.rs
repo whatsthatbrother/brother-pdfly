@@ -1269,7 +1269,7 @@ impl Prefs<'_> {
 
     fn javascript_page(&self) -> PageSpec<'_> {
         let rows = vec![
-            unless_fixed(RowSpec::new("javascript.enable", tl!("Enable Acrobat JavaScript"), RowKind::Bool(self.draft.javascript)).help(tl!(
+            unless_fixed(RowSpec::new("javascript.enable", tl!("Use JavaScript"), RowKind::Bool(self.draft.javascript)).help(tl!(
                 "Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work."
             )), self.app.policy.javascript.is_some()),
         ];

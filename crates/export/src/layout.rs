@@ -382,7 +382,7 @@ const RULE_THICK: f64 = 3.0;
 
 /// Rule comparisons one page may spend deciding whether its tables are ruled; past it a table
 /// counts as unruled, so a hostile page of many rules and cells stays quick.
-const RULE_BUDGET: usize = 4_000_000;
+pub(crate) const RULE_BUDGET: usize = 4_000_000;
 
 /// Whether `rules` separate every pair of neighbouring cells of a table whose rows are `rows`
 /// (block indices, top to bottom) and whose columns start at `edges` and end at `right`: between
@@ -516,6 +516,8 @@ pub(crate) fn tables(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<b
 
 fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
     let mut budget = RULE_BUDGET;
+    // Looking for bands spends its own, so it cannot cost a later table its frame.
+    let mut band_budget = RULE_BUDGET;
     let mut consumed = vec![false; blocks.len()];
     // A list's bullets are not cells: beside their items' text they read as a two-column table.
     let mut bullet = vec![false; blocks.len()];
@@ -592,8 +594,11 @@ fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
     }
     // Runs of consecutive rows that have two or more distinct columns are tables.
     let mut out = Vec::new();
-    let flush = |run: &mut Vec<Vec<(usize, usize)>>, out: &mut Vec<Table>, consumed: &mut Vec<bool>, budget: &mut usize| {
-        if run.len() < 2 {
+    // `shared` counts the band the run above already took: it is not a row of this table, but it
+    // counts toward the two rows a table needs and toward the rows that make two columns a table,
+    // as it would had the band joined.
+    let flush = |run: &mut Vec<Vec<(usize, usize)>>, shared: usize, out: &mut Vec<Table>, consumed: &mut Vec<bool>, budget: &mut usize| {
+        if run.len() + shared < 2 {
             run.clear();
             return;
         }
@@ -611,7 +616,7 @@ fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
         } else {
             None
         };
-        let ok = (ncols >= 3 || (ncols == 2 && (run.len() >= 3 || frame.is_some()))) && ncols <= MAX_COLS;
+        let ok = (ncols >= 3 || (ncols == 2 && (run.len() + shared >= 3 || frame.is_some()))) && ncols <= MAX_COLS;
         if !ok {
             run.clear();
             return;
@@ -688,7 +693,8 @@ fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
     };
     // Runs of consecutive multi-column rows are tables. Rows on either side of a run that
     // hold a single cell wide enough to span two columns (a header band, a totals row) join
-    // the table; other single-column rows (captions, following text) stay paragraphs.
+    // the table only when they sit as close to it as its own rows do; other single-column rows
+    // (captions, nearby paragraphs) stay paragraphs.
     let spans_run = |edges: &[f64], bi: usize| -> bool {
         let b = &blocks[bi];
         edges.iter().any(|e| (*e - b.rect[0]).abs() <= COL_TOL) && edges.iter().any(|e| *e > b.rect[0] + COL_TOL && *e < b.rect[2] - COL_TOL)
@@ -702,6 +708,16 @@ fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
         let ruled = |low: f64, high: f64| level.iter().any(|r| r[0] < b.rect[2] && r[2] > b.rect[0] && low <= r[1] && r[1] <= high);
         let (over, under) = (ruled(b.rect[3] - 1.0, b.rect[3] + reach), ruled(b.rect[1] - reach, b.rect[1] + 1.0));
         over == under || if above { over } else { under }
+    };
+    let row_y = |row: &[(usize, usize)]| -> (f64, f64) {
+        row.iter().filter_map(|&(_, bi)| blocks.get(bi)).fold((f64::MAX, f64::MIN), |(y0, y1), b| (y0.min(b.rect[1]), y1.max(b.rect[3])))
+    };
+    // Measured from the upper row's cells that end above the lower row's top, so a tall cell
+    // reaching into the next row does not make every gap zero.
+    let row_gap = |upper: &[(usize, usize)], lower: &[(usize, usize)]| -> f64 {
+        let (_, l_y1) = row_y(lower);
+        let u_y0 = upper.iter().filter_map(|&(_, bi)| blocks.get(bi)).map(|b| b.rect[1]).filter(|y| *y >= l_y1).fold(f64::MAX, f64::min);
+        if u_y0 == f64::MAX { 0.0 } else { u_y0 - l_y1 }
     };
     let run_edges = |run: &[Vec<(usize, usize)>]| -> Vec<f64> {
         let mut es: Vec<f64> =
@@ -737,32 +753,42 @@ fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
             i += 1;
         }
         let end = i; // run = rows[start..end]
-        // A band or a totals row is as close to the table as its rows are to each other; body
-        // text that only shares the table's margin is further away (upstream report #7304).
-        let span = |row: &[(usize, usize)]| -> Option<(f64, f64)> {
-            row.iter().filter_map(|(_, bi)| blocks.get(*bi)).map(|b| (b.rect[1], b.rect[3])).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-        };
-        let gap = |a: usize, b: usize| -> f64 {
-            match (rows.get(a).and_then(|r| span(r)), rows.get(b).and_then(|r| span(r))) {
-                (Some(a), Some(b)) => (a.0 - b.1).max(b.0 - a.1).max(0.0),
-                _ => f64::INFINITY,
+        let edges = run_edges(&rows[start..end]);
+        let max_gap = rows[start..end].windows(2).map(|w| row_gap(&w[0], &w[1])).fold(0.0_f64, f64::max) + COL_TOL;
+        // A band farther off than the run's own rows still joins when rules box it in with the
+        // adjacent row: the outer rule on its side and both side rules (a one-row run measures no gap).
+        let mut boxed = |upper: &[(usize, usize)], lower: &[(usize, usize)], side: usize| -> bool {
+            if rules.is_empty() || !(2..=MAX_COLS).contains(&edges.len()) {
+                return false;
             }
+            let pair: Vec<Vec<usize>> = [upper, lower].iter().map(|row| row.iter().map(|(_, i)| *i).collect()).collect();
+            let right = pair.iter().flatten().filter_map(|&i| blocks.get(i)).map(|b| b.rect[2]).fold(f64::MIN, f64::max) + COL_TOL;
+            ruled(blocks, rules, &pair, &edges, right, &mut band_budget).is_some_and(|f| f[side] && f[1] && f[3])
         };
-        let height = rows[start..end].iter().filter_map(|r| span(r)).map(|(low, high)| high - low).fold(0.0, f64::max);
-        let near = (start + 1..end).map(|r| gap(r - 1, r)).fold(0.0, f64::max) + height;
         let mut pieces: Vec<Vec<(usize, usize)>> = Vec::new();
+        // A band between two runs that the run above already emitted stays out of this one's rows,
+        // so its text is not exported twice, but it still counts toward this run's two-column threshold.
+        let mut shared = 0;
         if start > 0
             && band(&rows[start - 1], true)
-            && gap(start - 1, start) <= near
-            && spans_run(&run_edges(&rows[start..end]), rows[start - 1][0].1)
+            && spans_run(&edges, rows[start - 1][0].1)
+            && (row_gap(&rows[start - 1], &rows[start]) <= max_gap || boxed(&rows[start - 1], &rows[start], 0))
         {
-            pieces.push(rows[start - 1].clone());
+            if consumed.get(rows[start - 1][0].1).copied().unwrap_or(false) {
+                shared = 1;
+            } else {
+                pieces.push(rows[start - 1].clone());
+            }
         }
         pieces.extend(rows[start..end].iter().cloned());
-        if end < rows.len() && band(&rows[end], false) && gap(end - 1, end) <= near && spans_run(&run_edges(&rows[start..end]), rows[end][0].1) {
+        if end < rows.len()
+            && band(&rows[end], false)
+            && spans_run(&edges, rows[end][0].1)
+            && (row_gap(&rows[end - 1], &rows[end]) <= max_gap || boxed(&rows[end - 1], &rows[end], 2))
+        {
             pieces.push(rows[end].clone());
         }
-        flush(&mut pieces, &mut out, &mut consumed, &mut budget);
+        flush(&mut pieces, shared, &mut out, &mut consumed, &mut budget);
     }
     (out, consumed)
 }

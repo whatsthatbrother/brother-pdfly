@@ -14,7 +14,8 @@
 //!   the kids that lead to a widget on those pages: the rest of the form stays behind with its
 //!   values;
 //! - structure-tree links (`/StructParent(s)`) and article beads (`/B`) are removed, because the
-//!   source structure tree is not copied with the pages; Combine and Insert Files copy it after (`tags`);
+//!   source structure tree is not copied with the pages; Combine copies it after (`tags`), as do Insert
+//!   Files, Extract and Split (`page_tags`);
 //! - named destinations are resolved against the source's name tree and become explicit ones;
 //! - layers (optional content groups) used by the pages are registered in the destination's
 //!   `/OCProperties`, keeping their default on/off state.
@@ -31,6 +32,7 @@ mod combine;
 mod copy;
 mod field_fonts;
 mod fields;
+mod page_tags;
 mod tags;
 
 use carry::{Mark, source_outline, write_outline_level};
@@ -141,7 +143,7 @@ pub fn insert_file_pages(
 ) -> Result<ImportOutcome, OrganizeError> {
     let before: HashSet<u32> = dst.object_numbers().into_iter().collect();
     let imported = import_pages_mapped(dst, src, src_pages, at, conflicts)?;
-    tags::insert(dst, src, &imported, at)?;
+    page_tags::insert(dst, src, &imported, at)?;
     let created = added_objects(dst, &before);
     crate::dedupe::dedupe_resources(dst, &created, true);
     let outline = source_outline(src, imported.page_map);
@@ -631,6 +633,12 @@ pub(crate) fn register_layers(dst: &mut Document, src: &Document, ocgs: &[(ObjRe
     config.set(b"ON".to_vec(), Object::Array(on));
     config.set(b"OFF".to_vec(), Object::Array(off));
     config.set(b"Order".to_vec(), Object::Array(order));
+    // PDF/UA-1 wants the default configuration to have a name (ISO 14289-1 7.10): the first one
+    // the destination or the source gives, else a plain one.
+    let named =
+        |d: &Dict, doc: &Document| d.get(b"Name").map(|n| doc.resolve(n)).and_then(|n| n.as_string().filter(|s| !s.bytes.is_empty()).cloned());
+    let name = named(&config, dst).or_else(|| named(&src_config, src)).unwrap_or_else(|| pdfcraft_cos::PdfString::text("Layers"));
+    config.set(b"Name".to_vec(), Object::String(name));
     props.set(b"D".to_vec(), Object::Dict(config));
     match props_ref {
         Some(r) => dst.set(r, Object::Dict(props)),
