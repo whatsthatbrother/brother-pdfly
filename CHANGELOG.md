@@ -56,6 +56,9 @@
 
 - **Lines and shapes the page draws**, such as a table's rules or a watermark of outlined letters, are selected in Edit with a click or an
   area, and moved, copied and deleted, with the text around them or alone.
+- **Align and space out** what is selected together in Edit: text, pictures and lines, by an edge, the middle, or with the same space between.
+- **Your own shortcuts:** Help ▸ Keyboard shortcuts changes the keys of every command. **Single keys pick tools** when that is on in
+  Preferences: S for a sticky note, U to highlight, L for a line and so on.
 - **Replace pages** takes another number of pages than it replaces: further ones are added, the ones left over go.
 
 ### Changed

@@ -478,7 +478,7 @@ impl PdfCraftApp {
             },
         };
         let mut item = Item::new(id, label.map_or(english, str::to_owned));
-        if let Some(c) = shortcut.and_then(chord) {
+        if let Some(c) = self.user_keys.shown(id).unwrap_or_else(|| shortcut.and_then(chord)) {
             item = item.shortcut(c);
         }
         if matches!(id, "view.layout.single" | "view.layout.two_up") || THEMES.contains(&id) {

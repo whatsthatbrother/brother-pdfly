@@ -174,6 +174,17 @@ impl ObjectSelection {
         Edit::MoveObjects { page, objects: self.selected.iter().map(|o| o.target).collect(), offset }
     }
 
+    /// The selection follows `moves`, each object by its own offset.
+    fn expect(&mut self, moves: &[(ObjectTarget, [f64; 2])]) {
+        let mut expected = self.selected.clone();
+        for object in &mut expected {
+            if let Some((_, [x, y])) = moves.iter().find(|(t, _)| *t == object.target) {
+                object.rect = [object.rect[0] + x, object.rect[1] + y, object.rect[2] + x, object.rect[3] + y];
+            }
+        }
+        self.pending = Some(expected);
+    }
+
     /// The objects of `page` that can be selected together, as `doc.editable_objects` lists them, or
     /// why they can't be.
     pub(crate) fn inventory(&mut self, doc: &Document, page: usize) -> Result<Vec<EditableObject>, String> {
@@ -675,6 +686,26 @@ pub(crate) fn delete(session: &PageSession) -> Option<Edit> {
     // The selection stays until the edit applies: `prepare` clears it when the document changes,
     // and a refused delete (text used as a clipping path) leaves it selected.
     Edit::delete_objects(page, targets)
+}
+
+/// Edit ▸ Align (`edit.align.*`): the objects selected together line up, or get the same space between them.
+pub(crate) fn align(app: &mut crate::PdfCraftApp, command: &str) {
+    let Some(align) = command.strip_prefix("edit.align.").and_then(pdfcraft_engine::Align::from_name) else { return };
+    let Some((index, id)) = app.active_ids() else { return };
+    let Some(view) = app.views.get_mut(index) else { return };
+    let (Some((page, targets)), Some(doc)) = (view.session.objects.selection(), app.session.get(id)) else {
+        app.notify_tr("Select the objects to line up first, in Edit text & images.");
+        return;
+    };
+    match doc.align_objects(page, &targets, align) {
+        Ok(edit) => {
+            if let Edit::AlignObjects { moves, .. } = &edit {
+                view.session.objects.expect(moves);
+            }
+            view.session.pending_edit = Some(edit);
+        }
+        Err(why) => view.session.objects.notice = Some(why),
+    }
 }
 
 /// Keep the UI refusal actionable and translated; headless callers retain the detailed error.

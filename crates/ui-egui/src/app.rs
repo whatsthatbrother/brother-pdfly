@@ -40,6 +40,7 @@ mod prefs;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod reload;
 pub mod settings;
+pub(crate) mod user_keys;
 mod window;
 #[cfg(target_os = "macos")]
 pub(crate) use metal_fullscreen::MetalFullscreen;
@@ -386,6 +387,7 @@ impl PdfCraftApp {
             invert_middle_drag: false,
             animation_effects: craft::theme::MotionChoice::System,
             full_screen_escape_exits: true,
+            user_keys: Default::default(),
             full_screen_fill: true,
             language: i18n::AUTO.to_string(),
             ui_scale: None,

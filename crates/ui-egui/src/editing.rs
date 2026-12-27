@@ -1955,6 +1955,7 @@ fn content_page(edit: &Edit) -> Option<usize> {
         Edit::MoveObjects { page, .. }
         | Edit::DeleteObjects { page, .. }
         | Edit::DeleteDrawings { page, .. }
+        | Edit::AlignObjects { page, .. }
         | Edit::EditTextLine { page, .. }
         | Edit::EditTextBlock { page, .. }
         | Edit::EditPageImage { page, .. }

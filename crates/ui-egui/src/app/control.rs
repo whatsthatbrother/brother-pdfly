@@ -206,6 +206,13 @@ impl PdfCraftApp {
                 };
                 self.set_active_page_gaps(show);
             }
+            ("single-keys", _) => {
+                self.user_keys.single = match value {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("single-keys must be on or off".into()),
+                };
+            }
             ("full-screen-escape", _) => {
                 self.full_screen_escape_exits = match value {
                     "on" => true,

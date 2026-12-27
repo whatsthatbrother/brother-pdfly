@@ -163,6 +163,38 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     Ok(())
 }
 
+/// Moves each of `moves` by its own offset, as one step. Moving a paragraph can change the numbers of others, so each
+/// object is found again by what it is and where it stands.
+pub fn move_objects_each(doc: &mut Document, page: usize, moves: &[(ObjectTarget, [f64; 2])]) -> Result<(), EditError> {
+    if moves.len() > MAX_MOVE_OBJECTS {
+        return Err(EditError::Invalid("select between 1 and 1000 objects to move".into()));
+    }
+    let gone = || EditError::Invalid("a selected object no longer exists; select the objects again".into());
+    let before = editable_objects(doc, page)?;
+    let mut work = doc.clone();
+    // Those that go the same way go together.
+    let mut rest: Vec<(&EditableObject, [f64; 2])> =
+        moves.iter().map(|(t, by)| Ok((before.iter().find(|o| o.target == *t).ok_or_else(gone)?, *by))).collect::<Result<_, EditError>>()?;
+    while let Some(&(_, by)) = rest.first() {
+        let (now, later): (Vec<_>, Vec<_>) = rest.into_iter().partition(|(_, b)| *b == by);
+        rest = later;
+        let current = editable_objects(&work, page)?;
+        let mut targets = Vec::with_capacity(now.len());
+        for (object, _) in now {
+            let same = |o: &&EditableObject| {
+                o.target.kind == object.target.kind
+                    && o.text == object.text
+                    && o.rect.iter().zip(object.rect).all(|(a, b)| (a - b).abs() < 0.01)
+                    && !targets.contains(&o.target)
+            };
+            targets.push(current.iter().find(same).ok_or_else(gone)?.target);
+        }
+        move_objects(&mut work, page, &targets, by)?;
+    }
+    *doc = work;
+    Ok(())
+}
+
 struct AddedGeometry {
     rect: [f64; 4],
     local_rect: [f64; 4],

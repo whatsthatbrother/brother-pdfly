@@ -1141,12 +1141,12 @@ fn preferences_menu_and_shortcut_allow_switching_interface_languages() {
     click_center(&mut h, &c, &show);
     scroll_list_to(&mut h, "Fixed Keys");
     ok(&mut h, &c, "ui.click", json!({ "label": "Fixed Keys" }));
-    for label in ["次／前の検索結果", "ダブルクリック", "閉じる"] {
+    for label in ["次／前の検索結果", "ダブルクリック", "キャンセル"] {
         expect_shown(&mut h, label);
     }
     let english = ok(&mut h, &c, "ui.inspect", json!({ "query": "Next / previous match" }));
     assert_eq!(english["count"], 0);
-    ok(&mut h, &c, "ui.click", json!({ "label": "閉じる" }));
+    ok(&mut h, &c, "ui.click", json!({ "label": "キャンセル" }));
     assert_eq!(ok(&mut h, &c, "ui.state", json!({}))["documents"][0]["name"], "doc.pdf");
 }
 

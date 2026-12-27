@@ -18275,3 +18275,28 @@ fn things_are_counted_by_name_and_page() {
     let r = ok(&mut a, "measure_count", json!({"doc":doc}));
     assert_eq!(r["counted"][0]["count"], 3);
 }
+
+/// Objects line up as the page is displayed, in one undo step, and what stands right already is said.
+#[test]
+fn objects_line_up_through_the_tool() {
+    let dir = workdir("align");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    for (text, rect) in [("One", [20, 100, 60, 115]), ("Two", [90, 140, 150, 155]), ("Three", [50, 200, 110, 215])] {
+        ok(&mut a, "page_add_text", json!({ "doc": doc, "page": 1, "text": text, "rect": rect }));
+    }
+    let boxes = |a: &mut Automation| -> Vec<(String, f64, f64)> {
+        let list = ok(a, "object_list", json!({ "doc": doc, "page": 1 }));
+        let of = |o: &Value| Some((o["text"].as_str()?.to_owned(), o["rect"][0].as_f64()?, o["rect"][1].as_f64()?));
+        list["objects"].as_array().unwrap().iter().filter(|o| o["kind"] == "added").filter_map(of).collect()
+    };
+    let before = boxes(&mut a);
+    let all = json!([{"kind":"added","index":1},{"kind":"added","index":2},{"kind":"added","index":3}]);
+    ok(&mut a, "object_align", json!({ "doc": doc, "page": 1, "objects": all, "align": "left" }));
+    let after = boxes(&mut a);
+    assert!(after.iter().all(|o| (o.1 - before[0].1).abs() < 0.1), "{after:?}");
+    assert!(after.iter().zip(&before).all(|(n, o)| n.0 == o.0 && (n.2 - o.2).abs() < 0.1), "none goes up or down: {after:?}");
+    assert!(matches!(a.call("object_align", &json!({ "doc": doc, "page": 1, "objects": all, "align": "left" })), Err(ToolError::Failed(_))));
+    ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    assert_eq!(boxes(&mut a), before);
+}

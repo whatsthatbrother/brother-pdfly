@@ -1817,11 +1817,11 @@ title = "Single-key tool accelerators"
 area = "B"
 tier = "P2"
 milestone = "M3"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/commands.rs::single_keys_pick_tools_when_they_are_on", "crates/ui-egui/src/app/user_keys.rs::a_changed_shortcut_is_shown_and_kept"]
+notes = "Off by default (Preferences ▸ Single keys pick tools). Every shortcut can be changed in Help ▸ Keyboard shortcuts."
 
 [[feature]]
 id = "view.customize-quick-tools"
@@ -2265,11 +2265,11 @@ title = "Align and distribute objects"
 area = "C"
 tier = "P1"
 milestone = "M7"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["edit.align.left", "edit.align.center", "edit.align.right", "edit.align.top", "edit.align.middle", "edit.align.bottom", "edit.align.space_across", "edit.align.space_down"]
+tools = ["object_align"]
+evidence = ["crates/engine/src/align.rs::objects_line_up_or_get_the_same_space_between_them", "crates/automation/tests/it/automation.rs::objects_line_up_through_the_tool", "crates/ui-egui/tests/it/object_selection.rs::selected_objects_line_up_from_the_panel"]
+notes = "The objects selected together in Edit line up by an edge or the middle, or get the same space between them, as the page is displayed; one undo step."
 
 [[feature]]
 id = "edit.vector-edit"

@@ -251,6 +251,7 @@ struct PrefsDraft {
     view_defaults: ViewDefaults,
     full_screen_fill: bool,
     full_screen_escape_exits: bool,
+    single_keys: bool,
     show_form_field_reminder: bool,
     highlight_fields: bool,
     always_default_view: bool,
@@ -294,6 +295,7 @@ impl PrefsDraft {
             view_defaults: app.view_defaults,
             full_screen_fill: app.full_screen_fill,
             full_screen_escape_exits: app.full_screen_escape_exits,
+            single_keys: app.user_keys.single,
             show_form_field_reminder: app.show_form_field_reminder,
             highlight_fields: app.highlight_fields,
             always_default_view: app.always_default_view,
@@ -342,6 +344,7 @@ impl PrefsDraft {
             view_defaults: ViewDefaults::default(),
             full_screen_fill: true,
             full_screen_escape_exits: true,
+            single_keys: false,
             show_form_field_reminder: true,
             highlight_fields: true,
             always_default_view: false,
@@ -740,6 +743,7 @@ impl PreferencesModel for Prefs<'_> {
             ("view.gaps", PrefValue::Bool(v)) => d.view_defaults.page_gaps = v,
             ("view.full_screen_fill", PrefValue::Bool(v)) => d.full_screen_fill = v,
             ("view.full_screen_escape", PrefValue::Bool(v)) => d.full_screen_escape_exits = v,
+            ("view.single_keys", PrefValue::Bool(v)) => d.single_keys = v,
             ("view.fit", PrefValue::Choice(id)) => d.view_defaults.fit = lookup(&fit_table(), &id).unwrap_or(d.view_defaults.fit),
             ("view.zoom", PrefValue::Int(v)) => {
                 d.view_defaults.fit = Fit::None;
@@ -855,6 +859,7 @@ impl PreferencesModel for Prefs<'_> {
                 d.view_defaults = fresh.view_defaults;
                 d.full_screen_fill = fresh.full_screen_fill;
                 d.full_screen_escape_exits = fresh.full_screen_escape_exits;
+                d.single_keys = fresh.single_keys;
                 d.always_default_view = fresh.always_default_view;
                 d.show_form_field_reminder = fresh.show_form_field_reminder;
                 d.text_links = fresh.text_links;
@@ -964,6 +969,7 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.view_defaults = d.view_defaults;
         self.app.full_screen_fill = d.full_screen_fill;
         self.app.full_screen_escape_exits = d.full_screen_escape_exits;
+        self.app.user_keys.single = d.single_keys;
         self.app.show_form_field_reminder = d.show_form_field_reminder;
         self.app.highlight_fields = d.highlight_fields;
         self.app.always_default_view = d.always_default_view;
@@ -1125,6 +1131,8 @@ impl Prefs<'_> {
                 .help(tl!("Turn off to keep the page display, such as continuous scrolling, in full screen.")),
             RowSpec::new("view.full_screen_escape", tl!("Esc leaves full screen"), RowKind::Bool(d.full_screen_escape_exits))
                 .help(tl!("Turn off so that only Ctrl+L (⌘L on macOS) leaves full screen, as for a kiosk display.")),
+            RowSpec::new("view.single_keys", tl!("Single keys pick tools"), RowKind::Bool(d.single_keys))
+                .help(tl!("S adds a sticky note, U highlights, X adds a text box, D draws, L draws a line. Help ▸ Keyboard shortcuts lists them all and changes them.")),
             choice_row("view.fit", tl!("Default zoom"), v.fit, &fit_table())
                 .help(tl!("Used when a PDF doesn't ask for a layout or zoom. Continuous scrolling never snaps between pages.")),
             RowSpec::new("view.zoom", tl!("Custom zoom (%)"), RowKind::int((v.zoom * 100.0).round() as i64, 8..=6400)),

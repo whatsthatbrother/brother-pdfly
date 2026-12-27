@@ -808,3 +808,26 @@ fn command_w_closes_empty_macos_window_but_not_an_empty_windows_window() {
         assert_eq!(close_requested(&h), should_close, "{os:?}: only an empty macOS window should close");
     }
 }
+
+/// #3831: single keys pick tools while the preference is on, not before and not while text is typed; and a shortcut
+/// the person changed is the one that works.
+#[test]
+fn single_keys_pick_tools_when_they_are_on() {
+    let mut h = harness();
+    h.key_press(Key::S);
+    h.run_steps(3);
+    assert_eq!(h.state().quick_tool, pdfcraft_ui_egui::QuickTool::Select, "off as the app comes");
+    h.set_option("single-keys", "on").unwrap();
+    h.run_steps(2);
+    h.key_press(Key::S);
+    h.run_steps(3);
+    assert!(matches!(h.state().quick_tool, pdfcraft_ui_egui::QuickTool::Comment(_)), "{:?}", h.state().quick_tool);
+    h.key_press(Key::V);
+    h.run_steps(3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run_steps(3);
+    h.event(egui::Event::Key { key: Key::S, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.event(egui::Event::Text("s".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().quick_tool, pdfcraft_ui_egui::QuickTool::Select, "typing in Find picks nothing");
+}

@@ -448,6 +448,15 @@ impl Automation {
 
     /// Edit ▸ Copy (or with `cut`, Cut) of objects selected together, kept for object_paste into
     /// any open document. A cut then deletes them as one undo step.
+    pub(crate) fn object_align(&mut self, a: &Args) -> Result<Value> {
+        let page = self.page(a)?;
+        let targets = self.object_targets(a, page)?;
+        let align = pdfcraft_engine::Align::from_name(a.str("align")?)
+            .ok_or_else(|| bad("align must be left, center, right, top, middle, bottom, space_across or space_down"))?;
+        let edit = self.doc(a)?.align_objects(page, &targets, align).map_err(failed)?;
+        self.apply(a, edit)
+    }
+
     pub(crate) fn object_copy(&mut self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let targets = self.object_targets(a, page)?;

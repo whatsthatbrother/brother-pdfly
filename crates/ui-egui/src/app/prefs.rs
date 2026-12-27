@@ -192,6 +192,8 @@ impl PdfCraftApp {
             default_page_gaps: Some(self.view_defaults.page_gaps),
             full_screen_fill: Some(self.full_screen_fill),
             full_screen_escape_exits: Some(self.full_screen_escape_exits),
+            single_keys: Some(self.user_keys.single),
+            shortcuts: self.user_keys.to_json(),
             units: Some(self.units),
             show_page_boxes: Some(self.show_page_boxes),
             always_default_view: Some(self.always_default_view),
@@ -525,6 +527,7 @@ impl PdfCraftApp {
         if let Some(fill) = b.full_screen_fill {
             self.full_screen_fill = fill;
         }
+        self.user_keys.load(b.single_keys, b.shortcuts.as_deref());
         if let Some(exits) = b.full_screen_escape_exits {
             self.full_screen_escape_exits = exits;
         }

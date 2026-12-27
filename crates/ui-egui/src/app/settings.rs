@@ -88,6 +88,10 @@ pub struct Behavior {
     pub full_screen_fill: Option<bool>,
     /// Esc leaves full screen (off leaves it to âŒ˜L / Ctrl+L only).
     pub full_screen_escape_exits: Option<bool>,
+    /// Single keys pick tools.
+    pub single_keys: Option<bool>,
+    /// JSON text: the shortcuts changed in Help ▸ Keyboard shortcuts.
+    pub shortcuts: Option<String>,
     pub units: Option<crate::units::Unit>,
     pub show_page_boxes: Option<bool>,
     pub always_default_view: Option<bool>,
@@ -684,6 +688,8 @@ pub fn import_json(text: &str) -> (PdfCraftSettings, Vec<SectionError>) {
             default_page_gaps: r.bool("default_page_gaps"),
             full_screen_fill: r.bool("full_screen_fill"),
             full_screen_escape_exits: r.bool("full_screen_escape_exits"),
+            single_keys: r.bool("single_keys"),
+            shortcuts: r.text("shortcuts"),
             units: r.typed("units"),
             show_page_boxes: r.bool("show_page_boxes"),
             always_default_view: r.bool("always_default_view"),

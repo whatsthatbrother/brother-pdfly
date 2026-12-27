@@ -24,6 +24,22 @@ const EDIT_CONTENT_SHOWN: usize = 5;
 /// Other options: the tools Acrobat's Edit panel links to.
 const EDIT_OTHER_TOOLS: [&str; 3] = ["combine", "redact", "form"];
 
+/// Lines up the objects selected together, sideways and then up and down.
+const ALIGN_BUTTONS: &[&[(&str, &str)]] = &[
+    &[
+        ("edit.align.left", "align_edge_left"),
+        ("edit.align.center", "align_edge_hcenter"),
+        ("edit.align.right", "align_edge_right"),
+        ("edit.align.space_across", "distribute_horizontal"),
+    ],
+    &[
+        ("edit.align.top", "align_edge_top"),
+        ("edit.align.middle", "align_edge_vcenter"),
+        ("edit.align.bottom", "align_edge_bottom"),
+        ("edit.align.space_down", "distribute_vertical"),
+    ],
+];
+
 /// Edit a PDF, laid out as Acrobat's Edit panel under the dock's header (its title, Back and Close): Format text
 /// while text is being edited or added; Modify page as a row of icon buttons and Organize pages;
 /// Add content with the rarer items under More; and Other options, the neighbouring tools.
@@ -42,6 +58,15 @@ pub(super) fn edit_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static T
         if count > 0 {
             Text::new(crate::i18n::trn(crate::i18n::current(), count as u64, "{n} object selected", "{n} objects selected")).show(ui);
             Text::new(tl!("Drag the selection to move it. Esc clears the selection.").to_string()).show(ui);
+            if count > 1 {
+                for part in ALIGN_BUTTONS {
+                    Row::new().show(ui, |ui, _| {
+                        for (command, icon) in *part {
+                            IconButton::command(IconId::new(icon), *command).show(ui);
+                        }
+                    });
+                }
+            }
         }
         // Format text at the top while text is selected or being added.
         format_section(app, ui);

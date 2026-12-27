@@ -762,3 +762,20 @@ fn the_pages_own_lines_are_clicked_moved_with_the_text_and_deleted() {
     h.run_steps(5);
     assert_eq!(boxes(&h).0, None, "the frame is gone and its text stays");
 }
+
+/// The buttons of the Edit panel line up what is selected together, once, and the selection stays.
+#[test]
+fn selected_objects_line_up_from_the_panel() {
+    let mut h = harness();
+    marquee(&mut h);
+    let id = h.state().views[0].id;
+    let boxes = |h: &Harness<'static, PdfCraftApp>| -> Vec<[f64; 4]> {
+        objects(h).into_iter().filter(|o| o.text.as_deref() != Some("Keep here")).map(|o| o.rect).collect()
+    };
+    let left = boxes(&h).iter().map(|r| r[0]).fold(f64::INFINITY, f64::min);
+    h.get_by_label("Align left edges").click();
+    h.run_steps(5);
+    assert!(boxes(&h).iter().all(|r| (r[0] - left).abs() < 0.1), "{:?}", boxes(&h));
+    h.get_by_label("3 objects selected");
+    assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Align objects"));
+}
