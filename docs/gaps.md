@@ -214,10 +214,37 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 55 (2026-12-27), medium reports, each with a test:** #6496 (a drawing scale on every page), #5899 (its unit: the part about millimetres turning
+  into metres), #4812 (`app.plugIns` is an empty list; the forms it names still want a plug-in this app doesn't have, and may say so).
+- **Limits of day 55:** a scale for every page covers whole pages, not a rectangle on each. Snap to drawing (#6496's other half) already holds for the
+  whole document. The `measure_scale` tool sets one page a call.
+- **Open, seen once:** `hostile_args::no_tool_hangs_on_a_cyclic_xfa_form` ended with SIGSEGV after 4 s in CI run 52119764550. The same commit passed
+  when run again, and some 270 runs of it by hand, up to eight at a time, didn't crash. The cause is not known. No code of ours is `unsafe`, so
+  look at the libraries first (the script engine starts a thread for each document it opens).
+- **zbus 5.19.0 is patched in `vendor/zbus`** (RUSTSEC-2026-0724): 5.x has no fixed release, and accesskit and atspi need 5.x.
+- **Day 54 (2026-12-27), medium reports and a missing dialog, each with a test:** the Page Transitions dialog (`dialogs/transitions_ui.rs`), #3390 (text
+  fields and lists of one name, `join_field` in `crates/forms/src/author/join.rs`), #4918 (Reverse pages in the Organize panel). Right already, now with
+  a test: #2665 (a page beside a very wide one), #4341 (Repeat on other pages takes a signature).
+- **Limits of day 54:** the dialog doesn't offer Fly's scale or the slanted direction of Glitter; the `page_transition_set` tool does. Adding a new
+  field with a name in use is still refused: name it so afterwards. Signature fields and push buttons can't share a name.
+- **Read and left:** #3529 (a font not in the file, coded by its own glyph numbers: the text can't be known, only guessed), #6964 (bold of one-face
+  Windows fonts, needs Windows fonts to see), #7167 (vertical punctuation in old Japanese files, needs those fonts too), #6059 (dragging pages out to
+  a folder: the window library has no drag out).
+- **Day 53 (2026-12-27), a missing feature, with a test:** PDF from an HTML file (`crates/create/src/html.rs`, on the shared tokenizer).
+- **Limits of day 53:** an HTML file gives its text and structure only. Style sheets, pictures (their description stands in), forms, frames and
+  scripts are left out, so a page scripts fill in has nothing to give and is refused. No address on the web is opened, and `.mhtml` isn't read.
+  Letters as for Markdown: Latin, Greek and Cyrillic. Layout tables, tables around tables, are read cell after cell.
+- **Day 52 (2026-12-27), a missing feature, with a test:** the magnifier (`crates/ui-egui/src/canvas/loupe.rs`).
+- **Limits of day 52:** the magnifier follows the pointer only, so by keyboard the page's own zoom does its work. It shows the page as the file has
+  it: selections, the grid and guides, and text still being typed are not in it. Its size can't be changed.
+- **Day 51 (2026-12-27), missing features, each with a test:** the grid, guides and snapping (`crates/ui-egui/src/canvas/guides.rs`).
+- **Limits of day 51:** guides are kept while the document is open, not in the file or between starts, and don't follow pages that are moved.
+  Crop, Redact, Snapshot, Fill & Sign and measuring don't snap, and nothing snaps to other objects. A guide is moved by the pointer only; by
+  keyboard one is made with New guide and removed with Clear guides.
 - **Day 50 (2026-12-27), missing features, each with a test:** splitting several files at once (`split_with_others`), the pointer's place on the page
   (`view.coordinates`).
 - **Limits of day 50:** the other files are read into memory together, and ones that need a password are named and left out. The place is measured on
-  the page as shown, turned with it, and isn't snapped to anything; there is no grid, no guides and no magnifier yet.
+  the page as shown, turned with it, and isn't snapped to anything.
 - **Looked at and left, with the reason:** #4856 (text to outlines) needs the outlines of a file's own fonts in the editor, which only the page renderer
   reads today: a piece of work of its own. #4001 (a memory limit for scripts): `eval` and `Function` are checked already; a limit needs a change
   inside the script engine or a separate process (with #7191). #5628 (aligning some rows of a paragraph): a page can't record it, so the next edit
@@ -233,7 +260,7 @@ update the numbers.
   drawn as a filled box is not a stroke and stays as thin as it is).
 - **Limits of day 48:** Markdown pages are US Letter; pictures are written as their description, never read from the disk or the web; HTML inside
   is left out; Chinese, Japanese, Arabic and other scripts are refused (as `.txt` they work); emoji are written as their code; footnotes and
-  formulas aren't understood. The pages aren't tagged: Automatic tags does that. No PDF from an HTML file yet.
+  formulas aren't understood. The pages aren't tagged: Automatic tags does that.
 - **Day 47 (2026-12-27), missing features, each with a test:** step and repeat, actual size cells, gutters and crop marks (`Cells`,
   `PageOrder::Repeat` in `crates/print`; #6649, whose booklet, creep and cut-and-stack were there), saved header, footer, watermark and
   background settings (`dialogs/marks_saved.rs`).

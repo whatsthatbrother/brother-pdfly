@@ -7,8 +7,8 @@ use super::instances::instance_manager;
 use super::model::{MAX_DEPTH, XfaDoc, XfaEffect, XfaEvent, clip, payload, reset_names};
 use super::nodes::{node_index, node_object, noop, resolve_som, resolver, sink};
 use super::{
-    Attribute, Context, JsObject, JsResult, JsString, JsValue, NativeFunction, ObjectInitializer, arg, data_object, function, js_string, platform,
-    printd, printf, printx, s, scand, text,
+    Attribute, Context, JsArray, JsObject, JsResult, JsString, JsValue, NativeFunction, ObjectInitializer, arg, data_object, function, js_string,
+    platform, printd, printf, printx, s, scand, text,
 };
 
 // ── xfa.host, xfa.layout, xfa.event, app, console ───────────────────────────────────────────
@@ -402,7 +402,9 @@ pub(super) fn install(ctx: &mut Context, event: &XfaEvent, doc: &XfaDoc, current
     ctx.register_global_property(js_string!("__xfa_this"), this_node, rw)?;
     let highlight_get = function(ctx, NativeFunction::from_fn_ptr(runtime_highlight));
     let highlight_set = function(ctx, NativeFunction::from_fn_ptr(set_runtime_highlight));
+    let plug_ins = JsArray::new(ctx)?;
     let app = ObjectInitializer::new(ctx)
+        .property(js_string!("plugIns"), plug_ins, Attribute::READONLY)
         .accessor(js_string!("runtimeHighlight"), Some(highlight_get), Some(highlight_set), rw)
         .function(NativeFunction::from_fn_ptr(app_alert), js_string!("alert"), 4)
         .function(NativeFunction::from_fn_ptr(beep), js_string!("beep"), 1)

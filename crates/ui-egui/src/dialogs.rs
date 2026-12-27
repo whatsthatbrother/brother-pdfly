@@ -10,6 +10,7 @@ pub mod bookmark_styles_ui;
 pub(super) mod comment_props;
 pub(super) mod convert_colours_ui;
 pub(crate) mod duplicate_field;
+pub(crate) mod guide_ui;
 pub(super) mod hairlines_ui;
 pub(crate) mod host;
 pub(super) mod marks_picture;
@@ -32,6 +33,7 @@ pub(crate) mod shortcuts;
 pub(crate) mod signature;
 pub(super) mod standards_ui;
 pub(crate) mod summarize;
+pub(crate) mod transitions_ui;
 pub(crate) mod turn_comment;
 pub(super) mod word_count_ui;
 

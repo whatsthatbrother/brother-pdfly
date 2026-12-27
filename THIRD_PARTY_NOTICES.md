@@ -81,6 +81,7 @@ changes against the upstream commit above are:
 - `vendor/hayro-interpret`, `vendor/hayro-syntax` and `vendor/craft-pdf` repair files and fonts the shared copies lost, and
   share one memory allowance between images (vendor/README.md); PDF/X pages are drawn with overprint
   (`crates/render/src/raster/overprint.rs`).
+- `vendor/zbus` ignores what it doesn't know in a D-Bus message, a security fix (vendor/README.md).
 - On screen, small upright text is fitted to the rows of pixels (`vendor/hayro/src/screen_text.rs`).
 - The menus no longer rebuild their model on frames whose only input is pointer movement, and
   command lookups use an index (`pdfcraft_engine::commands::command`).

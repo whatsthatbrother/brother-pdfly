@@ -1,4 +1,4 @@
-use super::join::{check_join, join_button_group};
+use super::join::{check_join, join_field, joins};
 use super::look::{BorderStyle, da_string, patch_da, patch_widget_look, redraw_widgets};
 use super::tree::{
     ancestor_sets, attach, check_place, child_named, clash, detach, ensure_form, inherited, listed_inherited, name_parts, own_inherited,
@@ -401,8 +401,8 @@ fn set_props_target(doc: &mut Document, name: &str, object: Option<ObjRef>, prop
 }
 
 /// Apply a new name from `props`: rename the field, move it under the parents a full name
-/// names, or, for a radio button named after another radio group, pick that group to join.
-/// Returns the field's new full name and the group it joins.
+/// names, or, when a field of its kind has that name already, pick that field to join: they
+/// share one value from then on (ISO 32000-2 §12.7.4.2). Returns the new full name and the field joined.
 fn rename_field(doc: &mut Document, all: &[Field], f: &Field, name: &str, props: &FieldProps) -> Result<(String, Option<Field>), FormError> {
     let mut new_name = name.to_string();
     let mut join = None;
@@ -419,7 +419,7 @@ fn rename_field(doc: &mut Document, all: &[Field], f: &Field, name: &str, props:
             _ => n.to_string(),
         };
         let group = all.iter().find(|x| x.obj != f.obj && x.kind == f.kind && x.name == full);
-        if let Some(group) = group.filter(|_| matches!(f.kind, FieldKind::CheckBox | FieldKind::Radio)) {
+        if let Some(group) = group.filter(|_| joins(f.kind)) {
             check_join(doc, f, group)?;
             join = Some(group.clone());
             new_name = full;
@@ -537,7 +537,7 @@ fn redraw_or_join(doc: &mut Document, f: &Field, name: &str, new_name: &str, joi
         // Field Properties can change the export value in the same edit as the name.
         // Read the resulting options and appearance states before moving these widgets.
         let updated = fields(doc).into_iter().find(|field| field.obj == f.obj).ok_or_else(|| FormError::NoSuchField(name.into()))?;
-        join_button_group(doc, &updated, group)?;
+        join_field(doc, &updated, group)?;
         let moved: Vec<usize> = fields(doc)
             .into_iter()
             .find(|g| g.name == new_name)

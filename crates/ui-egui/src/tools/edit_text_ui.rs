@@ -1001,6 +1001,7 @@ pub(crate) fn paragraph_press(session: &mut PageSession, doc: &pdfcraft_engine::
     if !b.expand(EDGE_REACH).contains(start.origin) {
         return None;
     }
+    let delta = session.guides.snapped(b, delta, press.mods);
     let (from, to) = (user_box(&xf, &doc.info, page, b), user_box(&xf, &doc.info, page, b.translate(delta)));
     (delta != Vec2::ZERO).then(|| Edit::MoveObjects {
         page,
@@ -1246,7 +1247,7 @@ fn draw_move(ui: &mut egui::Ui, body: &PageBody<'_>, session: &PageSession, page
     if !b.expand(EDGE_REACH).contains(start.origin) {
         return;
     }
-    let path = [rect_path(doc_rect(&body.view, b.translate(*pos - start.origin)))];
+    let path = [rect_path(doc_rect(&body.view, b.translate(session.guides.snapped(*b, *pos - start.origin, press.mods))))];
     let _ = SelectionOutline::solid(tl!("Edit text & images").to_string(), &path).show_at(ui, body.rect);
 }
 

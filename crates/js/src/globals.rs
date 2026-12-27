@@ -612,7 +612,10 @@ pub(crate) fn install(ctx: &mut Context) -> JsResult<()> {
 
     let highlight_get = function(ctx, NativeFunction::from_fn_ptr(runtime_highlight));
     let highlight_set = function(ctx, NativeFunction::from_fn_ptr(set_runtime_highlight));
+    // No plug-ins: an empty list, which a form can read. Without it every script that asks threw (#4812).
+    let plug_ins = JsArray::new(ctx)?;
     let app = ObjectInitializer::new(ctx)
+        .property(js_string!("plugIns"), plug_ins, Attribute::READONLY)
         .accessor(js_string!("runtimeHighlight"), Some(highlight_get), Some(highlight_set), rw)
         .function(NativeFunction::from_fn_ptr(alert), js_string!("alert"), 1)
         .function(NativeFunction::from_fn_ptr(beep), js_string!("beep"), 0)

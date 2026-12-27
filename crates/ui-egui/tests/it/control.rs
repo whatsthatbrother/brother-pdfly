@@ -1457,6 +1457,30 @@ fn control_default_workspace_and_session_override() {
     assert_eq!(ok(&mut h, &c, "ui.state", json!({}))["mode"], "Read");
 }
 
+/// #6496: a set of drawings at one scale gets it on every page at once, in one step to undo.
+#[test]
+fn a_drawing_scale_goes_to_every_page() {
+    let (mut h, c) = harness_with_files(3, Arc::new(ScriptedFiles::answering([])));
+    let doc = h.state().views[0].id;
+    ok(&mut h, &c, "ui.command", json!({"id":"measure.scale"}));
+    h.run_steps(3);
+    let measure = &mut h.state_mut().views[0].session.measure;
+    (measure.drawing_points, measure.real_distance, measure.unit) = (1.0, 50.0, "mm".into());
+    h.get_by_label("On every page").click_accesskit();
+    h.run_steps(2);
+    h.get_by_label("Apply scale").click_accesskit();
+    h.run_steps(3);
+    let scales = |h: &Harness<'static, PdfCraftApp>| -> Vec<f64> {
+        let doc = h.state().session.get(doc).unwrap();
+        (0..3).filter_map(|page| doc.measurement_scale(page, [20.0, 20.0]).ok()).map(|s| s.x).collect()
+    };
+    let set = scales(&h);
+    assert!(set.len() == 3 && set.iter().all(|x| (x - 50.0 * 25.4 / 72.0).abs() < 1e-6), "{set:?}");
+    let ctx = h.ctx.clone();
+    h.state_mut().undo(&ctx);
+    assert!(scales(&h).iter().all(|x| (x - set[0]).abs() > 1.0), "{:?}", scales(&h));
+}
+
 #[test]
 fn measurement_tools_draw_live_calibrate_save_and_export() {
     let dir = std::env::temp_dir().join(format!("pdfcraft-measure-ui-{}", std::process::id()));

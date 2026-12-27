@@ -2010,7 +2010,7 @@ fn properties_rename_and_delete() {
     assert_eq!(nested, "address.town", "only the last part changes");
     set_props(&mut doc, "country", &FieldProps { options: Some(vec!["Japan".into()]), ..FieldProps::default() }).unwrap();
     assert_eq!(field(&fields(&doc), "country").options, [("Japan".to_string(), "Japan".to_string())]);
-    assert!(set_props(&mut doc, "zip", &FieldProps { name: Some("pin".into()), ..FieldProps::default() }).is_err(), "taken");
+    assert!(set_props(&mut doc, "zip", &FieldProps { name: Some("country".into()), ..FieldProps::default() }).is_err(), "a list has it");
     set_props(&mut doc, "full_name", &FieldProps { rect: Some((0, [10.0, 10.0, 110.0, 30.0])), ..FieldProps::default() }).unwrap();
     let f = field(&fields(&doc), "full_name").clone();
     assert_eq!(f.widgets[0].rect, [10.0, 10.0, 110.0, 30.0]);
@@ -2337,9 +2337,9 @@ fn own_name(doc: &Document, num: u32) -> Option<String> {
 fn renaming_a_kid_is_checked_against_the_full_name_it_takes() {
     let mut doc = dotted_form();
     // MASTER.b is taken, though no field's full name is the bare "b". Two fields of one fully
-    // qualified name are one field and share its value (ISO 32000-2 §12.7.4.2).
+    // qualified name are one field and share its value (ISO 32000-2 §12.7.4.2): with a value each, one would be lost.
     let err = rename(&mut doc, "MASTER.a", "b").unwrap_err();
-    assert_eq!(err, FormError::Invalid("a field named \"MASTER.b\" already exists".into()));
+    assert!(matches!(&err, FormError::Invalid(why) if why.contains("\"MASTER.b\" already exists and holds another value")), "{err:?}");
     assert_eq!(own_name(&doc, 6).as_deref(), Some("a"), "a refused rename changes nothing");
     // The same between a field merged with its widget and a field with widget kids.
     assert!(rename(&mut doc, "MASTER.e", "a").is_err());
@@ -2365,9 +2365,29 @@ fn renaming_a_kid_is_checked_against_the_full_name_it_takes() {
     assert_eq!(partial.iter().map(Option::as_deref).collect::<Vec<_>>(), [Some("MASTER"), Some("c"), Some("f"), None, None]);
 }
 
+/// #3390: a text field given another's name becomes part of it. They show one value, typed in either, and an empty field
+/// takes the value the other brings.
+#[test]
+fn text_fields_of_one_name_share_their_value() {
+    let mut doc = dotted_form();
+    assert_eq!(rename(&mut doc, "c", "d").unwrap(), "d");
+    let mut doc = reopen(&doc);
+    let shared = |doc: &Document| field(&fields(doc), "d").clone();
+    assert!(fields(&doc).iter().all(|f| f.name != "c"));
+    assert_eq!((shared(&doc).widgets.len(), shared(&doc).value), (2, vec!["three".to_string()]));
+    crate::set_value(&mut doc, "d", &FieldValue::Text("both".into())).unwrap();
+    for widget in shared(&reopen(&doc)).widgets {
+        let look = doc.get(widget.obj).as_dict().and_then(|d| d.get(b"AP").cloned()).and_then(|ap| doc.resolve(&ap).as_dict().cloned()).unwrap();
+        let Object::Stream(look) = &*doc.resolve(look.get(b"N").unwrap()) else { panic!("an appearance") };
+        assert!(String::from_utf8_lossy(&look.decoded().unwrap()).contains("both"));
+    }
+}
+
 #[test]
 fn renaming_a_top_level_field_is_still_checked_against_top_level_names() {
     let mut doc = dotted_form();
+    // A field of another kind can't share the name.
+    doc.update_dict(ObjRef::new(9, 0), |d| d.set(b"FT".to_vec(), Object::name("Sig"))).unwrap();
     let err = rename(&mut doc, "c", "d").unwrap_err();
     assert_eq!(err, FormError::Invalid("a field named \"d\" already exists".into()));
     assert_eq!(own_name(&doc, 8).as_deref(), Some("c"), "a refused rename changes nothing");
@@ -5792,7 +5812,9 @@ fn invalid_dotted_field_names_are_rejected(doc: &mut Document, text: &NewField) 
     }
     let deep = vec!["p"; 33].join(".");
     assert!(add_field(doc, 0, [300.0, 200.0, 450.0, 220.0], text, Some(&deep)).is_err(), "too deep");
-    assert!(set_props(doc, "name", &FieldProps { name: Some("MASTER.street1".into()), ..FieldProps::default() }).is_err(), "taken");
+    // Another text field's name makes them one field (#3390), whatever its parents.
+    set_props(doc, "name", &FieldProps { name: Some("MASTER.street1".into()), ..FieldProps::default() }).unwrap();
+    assert_eq!(field(&fields(doc), "MASTER.street1").widgets.len(), 2);
 }
 
 /// Review on #2957: a parent left empty by a move keeps its name from the next default name

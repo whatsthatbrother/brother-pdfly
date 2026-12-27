@@ -54,6 +54,15 @@ Pages as SVG drawings, version 0.7.0 from crates.io, by the authors of hayro, un
 out. Changes of ours, marked `Brother Pdfly patch`: it knows the clipping text mode craft-libs' interpreter adds, and reads a Type 3 glyph
 once, not at every use. Tested in `crates/render`.
 
+## zbus
+
+The D-Bus library behind the screen reader support and the desktop's light or dark setting on Linux, version 5.19.0 from
+crates.io, under its MIT licence; its tests, examples and benches are left out. Changes of ours, marked `Brother Pdfly patch`: the
+fix of RUSTSEC-2026-0724 for this version (upstream has it from 6.9.0 only, while accesskit and atspi need 5.x). A header
+field or flag that the library doesn't know is ignored, as the specification asks, where it used to end the connection
+(`src/message/known_fields.rs`, `Fields::from_known`, `FieldCode::known`, `known_flags`). Tested in
+`crates/platform/tests/it`. Remove it when a 5.x release has the fix, or when accesskit and atspi move to 6.9 or later.
+
 ## craft-update
 
 The updater (check, download, install, restart), from storytold/craft-libs

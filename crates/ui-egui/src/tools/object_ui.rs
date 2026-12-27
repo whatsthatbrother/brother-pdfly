@@ -483,19 +483,22 @@ pub(crate) fn object_controls(
         if s.page != Some(page) || s.selected.is_empty() {
             continue;
         }
+        let rects: Vec<Rect> = s.selected.iter().map(|o| screen(&xf, info, page, o)).collect();
+        let all = rects.iter().fold(Rect::NOTHING, |u, r| u.union(*r));
         let offset = presses
             .iter()
             .filter(|p| p.page == page && matches!(p.owner, Owner::Objects { .. } | Owner::Frame { .. }))
             .find_map(|p| match &p.phase {
-                PressPhase::DragStart { start, pos, .. } | PressPhase::Drag { start, pos, .. } => Some(*pos - start.origin),
+                PressPhase::DragStart { start, pos, .. } | PressPhase::Drag { start, pos, .. } => {
+                    Some(session.guides.snapped(all, *pos - start.origin, p.mods))
+                }
                 _ => None,
             })
             .unwrap_or(Vec2::ZERO);
-        let rects: Vec<Rect> = s.selected.iter().map(|o| screen(&xf, info, page, o)).collect();
         let shown: Vec<BezPath> = rects.iter().map(|r| outline_path(body, r.translate(offset))).collect();
         SelectionOutline::solid(tl!("Selected object"), &shown).color(accent_ink(ui, 1.0)).show(ui);
         if rects.len() > 1 {
-            let union = rects.iter().fold(Rect::NOTHING, |u, r| u.union(*r)).translate(offset).expand(4.0);
+            let union = all.translate(offset).expand(4.0);
             let group = [outline_path(body, union)];
             SelectionOutline::faint(tl!("Selected objects"), &group).color(accent_ink(ui, 1.0)).show(ui);
         }
@@ -549,7 +552,7 @@ pub(crate) fn page_parts(
 /// A press of a part [`object_controls`] registered: the objects selected together, or the frame of
 /// the paragraph open for typing, which selects its box and moves it. The drag shows the move; the
 /// release past 3 points returns it as one edit, and one within 3 changes nothing.
-pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &DocInfo, press: &PagePress, geo: PageGeometry<'_>) -> Option<Edit> {
+pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, info: &DocInfo, press: &PagePress, geo: PageGeometry<'_>) -> Option<Edit> {
     let page = press.page;
     match press.phase {
         PressPhase::Down { .. } => {
@@ -573,6 +576,8 @@ pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &D
                 return None;
             }
             let xf = session.page_xform(page, geo)?;
+            let all = session.objects.selected.iter().fold(Rect::NOTHING, |u, o| u.union(screen(&xf, info, page, o)));
+            let pos = start.origin + session.guides.snapped(all, pos - start.origin, press.mods);
             let (a, b) = (xf.screen_to_view(start.origin), xf.screen_to_view(pos));
             match doc.object_move_offset(page, [f64::from(b.0 - a.0), f64::from(b.1 - a.1)]) {
                 Ok(offset) => Some(session.objects.move_by(page, offset)),
@@ -584,7 +589,6 @@ pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &D
         }
         _ => None,
     }
-    // `info` is the page geometry every press handler takes; the move itself needs none.
 }
 
 fn same_size(a: &[f64; 4], b: &[f64; 4]) -> bool {

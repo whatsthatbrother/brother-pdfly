@@ -143,7 +143,7 @@ enum Gesture {
     /// Selecting fields inside a dragged rectangle.
     Marquee { marquee: MarqueeSelect<(String, usize)>, dragged: bool },
     /// Moving a field; the gesture runs in screen points.
-    Move { page: usize, gesture: MoveGesture, widget: (String, usize) },
+    Move { page: usize, gesture: MoveGesture, widget: (String, usize), origin: egui::Pos2 },
 }
 
 /// What a gesture asks of the page body; read once with [`PrepareView::take_outcome`].

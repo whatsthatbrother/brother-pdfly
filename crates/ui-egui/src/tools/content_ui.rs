@@ -521,11 +521,12 @@ pub(crate) fn added_press(session: &mut PageSession, doc: &Document, pages: &[Pl
     let (_, item) = on_page(added, page).into_iter().find(|(i, _)| *i == index)?;
     let AddedContent::Text(text) = &item.content else { return None };
     let frame = PageFrame::of_page(pages, &doc.info, page)?;
+    let shown = Rect::from_two_pos(frame.screen([text.rect[0], text.rect[1]]), frame.screen([text.rect[2], text.rect[3]]));
     let cv = &mut session.content;
     match press.phase {
         PressPhase::DragStart { start, pos, .. } | PressPhase::Drag { start, pos, .. } => {
             cv.selected = Some((page, index));
-            let rect = frame.moved(text.rect, start.origin, pos);
+            let rect = frame.moved(text.rect, start.origin, start.origin + session.guides.snapped(shown, pos - start.origin, press.mods));
             cv.preview = Some(Preview { page, index, rect, resizing: false });
             None
         }
@@ -535,7 +536,7 @@ pub(crate) fn added_press(session: &mut PageSession, doc: &Document, pages: &[Pl
                 return None;
             }
             // A moved text box keeps its size, so its top edge moves with it (its height follows its lines).
-            let rect = frame.moved(text.rect, start.origin, pos);
+            let rect = frame.moved(text.rect, start.origin, start.origin + session.guides.snapped(shown, pos - start.origin, press.mods));
             Some(Edit::UpdateContent { page, index, content: item.content.with_rect(rect) })
         }
         PressPhase::Release { start, click: true, .. } => {

@@ -200,3 +200,40 @@ fn the_dialog_scales_only_the_document_it_was_opened_over() {
         s.views.iter().map(|v| (s.session.get(v.id).unwrap().info.pages[0].width, s.session.get(v.id).unwrap().info.pages[0].height)).collect();
     assert_eq!(sizes, vec![(300.0, 400.0); 2], "neither document was scaled");
 }
+
+/// Page transitions, from the dialog: the effect with its own rows goes to the pages chosen in one step, and the dialog
+/// opens again on what the page has.
+#[test]
+fn page_transitions_are_chosen_in_a_dialog() {
+    let mut h = harness();
+    let pick = |h: &mut Harness<'static, PdfCraftApp>, row: &str, option: &str| {
+        h.get_by_label(row).click();
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::ListBoxOption, option).click();
+        h.run_steps(2);
+    };
+    let transitions = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(h.state().views[0].id).unwrap().info.transitions.clone();
+    assert!(h.execute("page.transitions"));
+    h.run_steps(4);
+    pick(&mut h, "Effect", "Wipe");
+    pick(&mut h, "Direction", "From top to bottom");
+    h.get_by_label("Turn the page by itself").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(4);
+    let set = transitions(&h);
+    assert_eq!(set.len(), 2, "both pages: {set:?}");
+    assert!(set.iter().all(|t| t.style.is_some_and(|s| s.name() == "Wipe") && t.direction == Some(270) && t.display == Some(5.0)), "{set:?}");
+
+    assert!(h.execute("page.transitions"));
+    h.run_steps(4);
+    pick(&mut h, "Effect", "None");
+    h.get_by_label("Turn the page by itself").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(4);
+    assert!(transitions(&h).is_empty(), "{:?}", transitions(&h));
+    h.undo();
+    h.run_steps(3);
+    assert_eq!(transitions(&h), set, "one step to undo");
+}

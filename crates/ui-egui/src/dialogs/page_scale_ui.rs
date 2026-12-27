@@ -53,9 +53,14 @@ fn paper_row() -> Param {
     })
 }
 
+/// The units a length in points is typed in, by their [`unit_id`].
+pub(crate) fn number_units() -> Vec<NumberUnit> {
+    Unit::ALL.iter().map(|u| NumberUnit::new(unit_id(*u), unit_kind(*u), u.label(), 1.0 / u.per_point())).collect()
+}
+
 /// The rows of the dialog for a document of `count` pages with `current` on screen.
 fn params(count: usize, current: usize) -> Vec<Param> {
-    let units: Vec<NumberUnit> = Unit::ALL.iter().map(|u| NumberUnit::new(unit_id(*u), unit_kind(*u), u.label(), 1.0 / u.per_point())).collect();
+    let units = number_units();
     let unit_choices = Unit::ALL.iter().map(|u| (unit_id(*u).to_string(), u.label().into())).collect();
     let modes = vec![
         ("fit".to_string(), tl!("Fit: show the whole page inside the size").into()),

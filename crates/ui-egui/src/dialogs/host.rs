@@ -107,6 +107,12 @@ fn results(app: &mut PdfCraftApp, ctx: &egui::Context) {
     if let Some(fields) = param_ok(app, super::repeat_comment::KEY) {
         super::repeat_comment::finish(ctx, app, &fields);
     }
+    if let Some(fields) = param_ok(app, super::transitions_ui::KEY) {
+        super::transitions_ui::finish(ctx, app, &fields);
+    }
+    if let Some(fields) = param_ok(app, super::guide_ui::KEY) {
+        super::guide_ui::finish(app, &fields);
+    }
     // Edit.
     app.link_props_pass(ctx);
     // Print and OCR.

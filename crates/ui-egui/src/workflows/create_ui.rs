@@ -139,12 +139,16 @@ impl PdfCraftApp {
     pub(crate) fn open_converted(&mut self, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         use pdfcraft_engine::SourceKind;
         let kind = pdfcraft_engine::source_kind(name, bytes);
-        if !matches!(kind, Some(SourceKind::Image | SourceKind::Text | SourceKind::Markdown | SourceKind::Office)) {
+        if !matches!(kind, Some(SourceKind::Image | SourceKind::Text | SourceKind::Markdown | SourceKind::Html | SourceKind::Office)) {
             return None;
         }
         let is_image = matches!(kind, Some(SourceKind::Image));
         let created = self.session.convert_to_pdf(name, &Arc::new(bytes.to_vec())).map(|(_, pdf)| pdf);
-        Some(self.open_converted_pdf(name, created.map_err(|e| e.to_string()), is_image))
+        let opened = self.open_converted_pdf(name, created.map_err(|e| e.to_string()), is_image);
+        if opened.is_ok() && kind == Some(SourceKind::Html) {
+            self.notify_tr("The page's text was made into a PDF. Its own look and pictures aren't kept.");
+        }
+        Some(opened)
     }
 
     /// Open `created`, the PDF converted from the file `name`, as a new, unsaved tab named after

@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Grid and guides**, in View ▸ Show/Hide. The grid's spacing is in Preferences. A guide is dragged out of a ruler, or made with New guide;
+  dragged off the page it goes. They are not part of the file and don't print.
+- **Magnifier**, in View ▸ Show/Hide: a window beside the pointer shows the page under it 2 to 8 times larger, drawn sharp at that size.
+- **Web pages** saved as `.html` open as PDF, and go into Combine and Insert pages: their headings, lists, tables and links. Their own look and
+  pictures aren't kept, and nothing is fetched from the web.
+- **Page transitions** (Organize pages, and Pages in the menu): the effect full screen goes to a page with, and whether it turns pages by itself.
+  Until now only the command line and AI apps could set them.
+- **Organize pages** also lists Reverse pages and Remove white margins.
+- **Form fields of one name:** a text field or list given another's name becomes one field with it, and both show one value. If each holds
+  a different value, the app asks you to clear one first.
+- **Measure ▸ On every page** gives a drawing scale to all pages at once. A scale such as 1:50 keeps millimetres or centimetres when you measure
+  in them; it always changed to metres.
+- **Forms** whose scripts look for a plug-in go on, told there is none. The script used to stop there.
+- **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
+
+### Security
+
+- **Linux:** a message that the D-Bus library didn't understand, from any program on the desktop's bus, could cut the app off from it: a screen
+  reader lost the window until a restart, and the app no longer followed the desktop's light or dark setting (RUSTSEC-2026-0724).
+
 ## Brother Pdfly 0.25.0 (2026-12-27)
 
 ### Added
