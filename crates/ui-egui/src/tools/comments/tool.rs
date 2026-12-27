@@ -13,6 +13,7 @@ use egui::Pos2;
 use super::bridge::{self, PageMap};
 use super::state::{Composer, ComposerKind, PageCx};
 use super::{CommentPrefs, CommentTool, CommentView, DocInfo, Edit, MAX_LINE_WIDTH, QuickTool};
+use crate::canvas::guides;
 use crate::canvas::page_parts::{Owner, PagePress};
 use crate::canvas::{PageGeometry, PageSession};
 
@@ -44,7 +45,8 @@ pub(crate) struct CommentsTool<'a> {
     placed: Option<&'a mut Option<Edit>>,
     notice: Option<&'a mut Option<&'static str>>,
     map: PageMap<'a>,
-    pressed: &'a mut bool,
+    /// Where the annotation tool took the open press.
+    pressed: &'a mut Option<Pos2>,
     quick: QuickTool,
     prefs: Option<&'a CommentPrefs>,
     allowed: bool,
@@ -57,7 +59,12 @@ impl<'a> CommentsTool<'a> {
     /// The tool over `annotate` (kept in `CommentView::tool`, so a gesture lasts across passes), the paste slot, the
     /// pages on screen and whether the annotation tool took the open press (`CommentView::tool_pressed`, kept across
     /// passes with the gesture).
-    pub(crate) fn new(annotate: &'a mut AnnotateTool, paste: &'a mut Option<PastePlacement>, map: PageMap<'a>, pressed: &'a mut bool) -> Self {
+    pub(crate) fn new(
+        annotate: &'a mut AnnotateTool,
+        paste: &'a mut Option<PastePlacement>,
+        map: PageMap<'a>,
+        pressed: &'a mut Option<Pos2>,
+    ) -> Self {
         CommentsTool {
             annotate,
             beneath: None,
@@ -133,7 +140,34 @@ impl<'a> CommentsTool<'a> {
     /// Whether the annotation tool holds the gesture, as it took the press or is clicking out a shape: the drag,
     /// release and cancel are its, else the tool's beneath.
     fn annotating(&self) -> bool {
-        *self.pressed || !self.annotate.drawing().is_empty()
+        self.pressed.is_some() || !self.annotate.drawing().is_empty()
+    }
+
+    /// Whether the tool draws a shape by its corners or its points, which the grid and the guides take.
+    fn draws_shapes(&self) -> bool {
+        use CommentTool as T;
+        matches!(
+            self.quick,
+            QuickTool::Comment(T::Line | T::Arrow | T::Rectangle | T::Oval | T::Polygon | T::PolyLine | T::Cloud | T::TextBox | T::Callout)
+        )
+    }
+
+    /// `pointer` where the grid and the guides take what it draws, reshapes or moves.
+    fn lined_up(&self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolPointer {
+        let moved = match self.annotate.in_flight() {
+            Some(AnnotationEdit::Move { ids, .. }) => ids,
+            Some(_) => return guides::drawn(cx, pointer),
+            None if self.draws_shapes() => return guides::drawn(cx, pointer),
+            None => return *pointer,
+        };
+        let rects = self.annotate.annotations.iter().filter(|a| moved.contains(&a.id)).map(|a| a.rect);
+        let (Some(origin), Some(rect), Some(view)) = (*self.pressed, rects.reduce(|a, b| a.union(b)), cx.space().map(|s| s.view)) else {
+            return *pointer;
+        };
+        let rect = egui::Rect::from_two_pos(view.to_screen(rect.origin()), view.to_screen(craft::behavior::kurbo::Point::new(rect.x1, rect.y1)));
+        let mut to = *pointer;
+        to.pos = origin + guides::snapped_in(cx, rect, pointer.pos - origin);
+        to
     }
 
     fn place(&mut self, page: usize, at: Pos2) {
@@ -236,7 +270,7 @@ impl CanvasTool for CommentsTool<'_> {
     }
 
     fn press(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolAction {
-        *self.pressed = false;
+        *self.pressed = None;
         if self.paste.is_some() {
             // A click places the bundle, centred where it is clicked, on the page under it; a right-click lets it
             // go. Nothing else on the page takes the press.
@@ -266,8 +300,8 @@ impl CanvasTool for CommentsTool<'_> {
             self.annotate.page = page;
             self.annotate.annotations = if self.hidden { Vec::new() } else { self.annotations(page) };
         }
-        let action = self.annotate.press(pointer, cx);
-        *self.pressed = action != ToolAction::Ignored;
+        let action = if self.draws_shapes() { self.annotate.press(&guides::drawn(cx, pointer), cx) } else { self.annotate.press(pointer, cx) };
+        *self.pressed = (action != ToolAction::Ignored).then_some(pointer.pos);
         // A press on no comment passes through to the tool beneath (`EmptyPress::PassThrough`): it leaves the comments
         // selected only while Shift or Cmd adds to the selection. A press that began off the pages is no page's and
         // leaves them selected.
@@ -290,7 +324,8 @@ impl CanvasTool for CommentsTool<'_> {
 
     fn drag(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         if self.annotating() {
-            self.annotate.drag(pointer, cx);
+            let to = self.lined_up(pointer, cx);
+            self.annotate.drag(&to, cx);
         } else if let Some(beneath) = self.beneath.as_mut() {
             beneath.drag(pointer, cx);
         }
@@ -298,11 +333,12 @@ impl CanvasTool for CommentsTool<'_> {
 
     fn release(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         if self.annotating() {
-            self.annotate.release(pointer, cx);
+            let to = self.lined_up(pointer, cx);
+            self.annotate.release(&to, cx);
         } else if let Some(beneath) = self.beneath.as_mut() {
             beneath.release(pointer, cx);
         }
-        *self.pressed = false;
+        *self.pressed = None;
     }
 
     fn hover(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
@@ -318,7 +354,7 @@ impl CanvasTool for CommentsTool<'_> {
         } else if let Some(beneath) = self.beneath.as_mut() {
             beneath.cancel(reason, cx);
         }
-        *self.pressed = false;
+        *self.pressed = None;
     }
 
     fn claims(&self) -> ToolClaims {

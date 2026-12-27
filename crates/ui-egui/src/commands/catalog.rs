@@ -65,6 +65,8 @@ fn kind_of(id: &str) -> CommandKind {
         | "view.tools_pane"
         | "view.split"
         | "view.caret_browsing"
+        | "view.grid"
+        | "view.snap"
         | "view.coordinates"
         | "view.rulers" => CommandKind::Toggle,
         _ => CommandKind::Command,
@@ -280,6 +282,8 @@ fn checked(app: &PdfCraftApp, command: &CommandRef) -> Option<bool> {
         "view.full_screen" => app.full_screen(),
         "view.full_screen_with_menu_bar" => app.screen_mode == craft::ui::shell::ScreenMode::FullScreenWithMenuBar,
         "view.read_mode" => app.mode == Mode::Read,
+        "view.grid" => app.show_grid,
+        "view.snap" => app.snap,
         "view.coordinates" => app.show_coordinates,
         "view.caret_browsing" => app.caret_browsing,
         "view.rulers" => app.show_rulers,

@@ -44,6 +44,7 @@ mod navigation;
 pub(crate) mod organize;
 // PLAN: no sheet assigns the `mod` lines of the four new page-body files (pdf-canvas-w9 `page_parts.rs`,
 // `page_tools.rs`; pdf-canvas-w10 `pictures.rs`; pdf-canvas-w15 `page_overlays.rs`); the host writes them here.
+pub mod guides;
 pub(crate) mod page_overlays;
 pub(crate) mod page_parts;
 pub(crate) mod page_tools;
@@ -456,6 +457,8 @@ pub struct PageSession {
     pub(crate) marquee_zoom: craft::ui::canvas::ZoomTool,
     /// What an area-mark press (Redact or Highlight off text) is doing, from the press to its release.
     pub(crate) mark_gesture: crate::tools::redact_ui::tool::AreaMarkGesture,
+    /// The guides of the pages, and this pass's snapping to them and to the grid.
+    pub(crate) guides: guides::Guides,
     /// The Stamp tool's press, from the press to its release.
     pub(crate) stamp_press: Option<crate::stamps_ui::StampPress>,
     /// What the last secondary press on a page went to, and on which page (`None` off the pages): the page's menu
@@ -531,6 +534,7 @@ impl PageSession {
             hand: craft::ui::canvas::HandTool::new(Default::default()),
             marquee_zoom: craft::ui::canvas::ZoomTool::new(Default::default()),
             mark_gesture: Default::default(),
+            guides: Default::default(),
             stamp_press: None,
             menu_for: None,
             context_held: false,
@@ -746,6 +750,7 @@ impl DocView {
         self.invalidate_content();
         self.page_count = info.pages.len();
         self.page_sizes = info.pages.iter().map(|p| (p.width, p.height)).collect();
+        self.session.guides.list.retain(|g| g.page < info.pages.len());
         let last = self.page_count.saturating_sub(1);
         self.view.current = self.view.current.min(last);
         let gone = |p: &usize| *p > last;
@@ -854,6 +859,11 @@ impl DocView {
     }
 
     /// The number of pages the view was last given.
+    /// The page's size in view space, unturned by the view.
+    pub(crate) fn page_size(&self, page: usize) -> Option<(f32, f32)> {
+        self.page_sizes.get(page).copied()
+    }
+
     pub(crate) fn page_count(&self) -> usize {
         self.page_count
     }
@@ -1093,6 +1103,8 @@ struct PageBodyCx<'a> {
     form: &'a Arc<Vec<pdfcraft_engine::FormField>>,
     today: (i64, u32, u32),
     units: crate::units::Unit,
+    /// The grid's step in points, while it shows.
+    grid: Option<f64>,
     shown_boxes: &'a [[Option<[f64; 4]>; 3]],
     find_marks: &'a [TextMark],
     /// Select All of the document applies ([`DocView::all_text_active`]): every placed page's text is painted selected.
@@ -1242,6 +1254,9 @@ fn page_parts_of(ui: &mut egui::Ui, body: &PageBody<'_>, session: &mut PageSessi
     }
     if cx.tool == QuickTool::EditText && cx.can_modify {
         crate::object_ui::page_parts(&mut parts, session, cx.doc, cx.info, body.pages, geo);
+    }
+    if matches!(cx.tool, QuickTool::Select | QuickTool::EditText) {
+        guides::parts(&mut parts, session, body.pages, geo);
     }
     parts
 }
@@ -1396,6 +1411,7 @@ fn route_press(
             }
         }
         Owner::Badge { .. } => {}
+        Owner::Guide { .. } => guides::press(session, press, geo),
         // PLAN: assumed `prepare::tool::field_press(session, form, press)` (pdf-forms-w9).
         Owner::PrepareField { .. } => crate::prepare::tool::field_press(session, cx.form, press),
         // The Edit text families' presses, a modified press first taking it for the objects selected together.
@@ -1473,6 +1489,7 @@ fn page_before(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallb
     // 1. This pass's placement, before anything that maps through it.
     session.placed.clear();
     session.placed.extend_from_slice(body.pages);
+    session.guides.snap = craft::ui::canvas::canvas_snap(&Env::of(ui).view()).map(|snap| (snap, body.view));
 
     // 2-3. Every part on the pages, in one control: hit priority ranks parts inside one control only.
     let parts = page_parts_of(ui, body, session, cx);
@@ -1648,6 +1665,9 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
     for (page, xf, _) in &tabs {
         crate::shown_boxes::paint_shown(ui.painter(), xf, cx.info, *page, cx.shown_boxes);
     }
+    if let Some(step) = cx.grid {
+        guides::paint_grid(ui, body.rect, body.pages, cx.sizes, cx.rotation, step);
+    }
     // 5. The overlays.
     page_overlays::PageBackdrop::new(
         body.pages,
@@ -1677,6 +1697,7 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
         }
         overlays.show_at(ui, body.rect);
     }
+    guides::paint_guides(ui, body.rect, &session.guides, body.pages, cx.sizes, cx.rotation);
     if cx.preparing {
         crate::prepare::tool::show_overlays(ui, body.rect, body.view, session, cx.form, cx.info, body.pages, cx.rotation);
     }
@@ -2052,6 +2073,9 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     let view_key = view.view_key();
     let all_text = view.all_text_active();
     let shown_boxes = if app.show_page_boxes { view.shown_boxes.get(doc) } else { Default::default() };
+    let grid = (app.show_grid && !presenting).then(|| app.grid_step.points());
+    let snap = (app.snap && !presenting)
+        .then(|| guides::page_snap(&view.session.placed, &view.page_sizes, view.view.rotation, grid, &view.session.guides.list));
     let DocView { view: state, session, momentary, revisions, reports, page_sizes, .. } = &mut *view;
     let tools = page_tools::PageToolCx {
         doc,
@@ -2123,6 +2147,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         form: &form,
         today: app.session.today(),
         units: app.units,
+        grid,
         shown_boxes: &shown_boxes,
         find_marks: &find_marks,
         all_text,
@@ -2144,6 +2169,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
                 // Production's Go To: the page gap above the page's top.
                 .go_to_place(GoToPlace::GapAbove)
                 .fill_screen(fill_screen)
+                .snap(snap)
                 .show_at_with(ui, rect, &mut callbacks, page_before, page_body)
         })
         .inner;
@@ -2240,6 +2266,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     view.canvas = body_out.shown;
     view.middle_scrolling = out.canvas.auto_scrolling;
     if let Some(outer) = ruler_outer {
+        guides::from_rulers(ui, outer, rect, &mut view.session, &view.page_sizes, view.view.rotation);
         let pointer =
             if unobstructed && ui.rect_contains_pointer(rect) { ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p)) } else { None };
         rulers::show(

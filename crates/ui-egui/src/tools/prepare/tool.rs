@@ -18,6 +18,7 @@ use pdfcraft_engine::{Edit, FieldProps, FormField};
 use pdfcraft_render::DocInfo;
 
 use super::{FieldTool, Gesture, PrepareView, delete_selected_from, place_tab_badge, screen_rect, table_rect, to_user, user_rect};
+use crate::canvas::guides;
 use crate::canvas::page_parts::{Owner, PageLayer, PagePart, PagePress};
 use crate::canvas::{PageBoxDrag, PageSession, PageXform};
 
@@ -176,6 +177,21 @@ impl<'a> PrepareTool<'a> {
         out
     }
 
+    /// `pointer` where the grid and the guides take what it draws or moves.
+    fn lined_up(&self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolPointer {
+        let mut to = *pointer;
+        match &self.prepare.gesture {
+            Gesture::Draw { .. } => to = guides::drawn(cx, pointer),
+            Gesture::Move { widget, origin, .. } => {
+                if let Some((_, rect)) = widget_rect(self.xforms, self.info, self.form, widget) {
+                    to.pos = *origin + guides::snapped_in(cx, rect, pointer.pos - *origin);
+                }
+            }
+            _ => {}
+        }
+        to
+    }
+
     fn finish_draw(&mut self, mut drag: PageBoxDrag, origin: Pos2) {
         let Some(tool) = self.tool else { return };
         // Any box, a click's included: a click places the default size below.
@@ -289,6 +305,7 @@ impl CanvasTool for PrepareTool<'_> {
         let Some(placed) = self.placed.iter().find(|p| p.rect.contains(pointer.pos)).cloned() else { return ToolAction::Ignored };
         if self.tool.is_some() {
             let mut drag = PageBoxDrag::default();
+            let pointer = guides::drawn(cx, pointer);
             drag.press(&placed, pointer.pos);
             self.prepare.gesture = Gesture::Draw { drag, origin: pointer.pos };
             return ToolAction::Claimed;
@@ -302,7 +319,7 @@ impl CanvasTool for PrepareTool<'_> {
         if let Some(widget) = on_selected {
             let slop = f64::from(cx.slop);
             let gesture = MoveGesture::press(&ConstrainStyle::new(slop, slop), point(pointer.pos), pointer.mods, Directions::Four);
-            self.prepare.gesture = Gesture::Move { page: placed.page, gesture, widget };
+            self.prepare.gesture = Gesture::Move { page: placed.page, gesture, widget, origin: pointer.pos };
             return ToolAction::Claimed;
         }
         let extend = pointer.mods.shift || pointer.mods.cmd;
@@ -311,7 +328,8 @@ impl CanvasTool for PrepareTool<'_> {
         ToolAction::Claimed
     }
 
-    fn drag(&mut self, pointer: &ToolPointer, _cx: &mut ToolContext<'_>) {
+    fn drag(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
+        let pointer = &self.lined_up(pointer, cx);
         match &mut self.prepare.gesture {
             Gesture::Draw { drag, .. } => drag.drag(pointer.pos),
             Gesture::Marquee { marquee, dragged } => {
@@ -325,7 +343,8 @@ impl CanvasTool for PrepareTool<'_> {
         }
     }
 
-    fn release(&mut self, pointer: &ToolPointer, _cx: &mut ToolContext<'_>) {
+    fn release(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
+        let pointer = &self.lined_up(pointer, cx);
         match std::mem::take(&mut self.prepare.gesture) {
             Gesture::Idle => {}
             Gesture::Draw { mut drag, origin } => {

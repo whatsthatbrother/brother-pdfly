@@ -1649,11 +1649,11 @@ title = "Grid and snap to grid"
 area = "B"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["view.grid", "view.snap"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/guides.rs::a_comment_is_drawn_and_moved_onto_the_grid"]
+notes = "lines at 5, 10 or 20 mm or 1/8, 1/4, 1/2 or 1 in from the page's shown top left corner; snapping takes edges and middles of what is dragged, Ctrl suspends it; Crop, Redact and Fill & Sign don't snap"
 
 [[feature]]
 id = "view.guides"
@@ -1661,11 +1661,11 @@ title = "Guides"
 area = "B"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["view.new_guide", "view.clear_guides"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/guides.rs::a_guide_comes_from_the_ruler_and_leaves_by_the_edge", "crates/ui-egui/tests/it/guides.rs::a_guide_is_made_by_its_distance", "crates/ui-egui/src/canvas/guides.rs::a_guide_turns_with_its_page"]
+notes = "per page, dragged out of the rulers or made by distance; kept while the document is open, not in the file"
 
 [[feature]]
 id = "view.line-weights"

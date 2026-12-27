@@ -400,6 +400,11 @@ pub struct PdfCraftApp {
     pub show_page_edge_shadows: bool,
     /// View ▸ Show/Hide ▸ Rulers: horizontal and vertical rulers around the page area.
     pub show_rulers: bool,
+    /// View ▸ Show/Hide ▸ Grid: a grid over the pages, its lines `grid_step` apart.
+    pub show_grid: bool,
+    pub grid_step: canvas::guides::GridStep,
+    /// View ▸ Show/Hide ▸ Snap to grid and guides.
+    pub snap: bool,
     /// View ▸ Cursor coordinates: the pointer's place on the page, in the status bar.
     pub show_coordinates: bool,
     /// View ▸ Caret browsing: a text cursor in the page's text, moved with the arrow keys (#7850).

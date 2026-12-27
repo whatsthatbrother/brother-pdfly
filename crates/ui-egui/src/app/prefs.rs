@@ -217,6 +217,9 @@ impl PdfCraftApp {
             show_rulers: Some(self.show_rulers),
             caret_browsing: Some(self.caret_browsing),
             show_coordinates: Some(self.show_coordinates),
+            show_grid: Some(self.show_grid),
+            grid_step: Some(self.grid_step),
+            snap: Some(self.snap),
             fill_text_border: Some(self.fill_text_default.width),
             fill_text_border_shape: Some(self.fill_text_default.shape.name().to_string()),
             // Absent is "the text's colour": TOML has no null.
@@ -594,6 +597,9 @@ impl PdfCraftApp {
         if let Some(show) = b.show_page_edge_shadows {
             self.show_page_edge_shadows = show;
         }
+        self.show_grid = b.show_grid.unwrap_or(self.show_grid);
+        self.grid_step = b.grid_step.unwrap_or(self.grid_step);
+        self.snap = b.snap.unwrap_or(self.snap);
         if let Some(on) = b.show_coordinates {
             self.show_coordinates = on;
         }
