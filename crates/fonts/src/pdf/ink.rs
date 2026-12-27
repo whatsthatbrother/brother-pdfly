@@ -12,7 +12,7 @@ use skrifa::raw::ps::{cff::CffFontRef, string::Sid, type1::Type1Font};
 use skrifa::raw::{TableProvider as _, tables::cff::Cff};
 use skrifa::{FontRef, GlyphId, MetadataProvider as _};
 
-use super::{DecodeBudget, MAX_CID_TO_GID, MAX_SFNT, Metrics, Reads, dict, named_codes, named_glyphs, simple_glyph};
+use super::{DecodeBudget, MAX_CID_TO_GID, MAX_SFNT, Metrics, Reads, descriptor_flags, dict, has_mac_roman, named_codes, named_glyphs, simple_glyph};
 
 /// An embedded font program and how the font's codes reach its glyphs.
 pub struct GlyphInk {
@@ -88,7 +88,8 @@ impl GlyphInk {
             }
         } else if let Ok(face) = FontRef::from_index(&bytes, 0) {
             let (charmap, cmap) = (face.charmap(), face.cmap().ok());
-            Glyphs::Codes((0..=255).map(|code| simple_glyph(&charmap, cmap.as_ref(), &metrics.unicode.encoding, code)).collect())
+            let remap_mac = descriptor_flags(doc, &descriptor) & 32 != 0 && cmap.as_ref().is_some_and(has_mac_roman);
+            Glyphs::Codes((0..=255).map(|code| simple_glyph(&charmap, cmap.as_ref(), &metrics.unicode, code, remap_mac)).collect())
         } else {
             Glyphs::Codes(named_codes(doc, font, &metrics.unicode.encoding, &named_glyphs(&bytes)?))
         };

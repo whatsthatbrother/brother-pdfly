@@ -164,6 +164,8 @@ fn style_part(page: &mut Page, part: &str, change: impl Fn(&mut RangeStyle)) {
     let mut range = RangeStyle {
         range: start..start + part.len(),
         family: None,
+        bold: None,
+        italic: None,
         resource: None,
         size: None,
         color: None,
@@ -205,6 +207,8 @@ fn a_change_a_part_of_a_joined_row_cannot_take_is_refused() {
     let range = RangeStyle {
         range: 0..4,
         family: None,
+        bold: None,
+        italic: None,
         resource: None,
         size: Some(20.0),
         color: None,

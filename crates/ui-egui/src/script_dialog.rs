@@ -40,8 +40,8 @@ pub(crate) struct Pending {
     started: Instant,
     zoom: f64,
     page: usize,
-    /// What the clicked link still does once its script is done.
-    pub(crate) then: Option<crate::canvas::LinkSteps>,
+    /// The actions a link chains after this script, held until it has ended.
+    chain: Option<crate::canvas::HeldChain>,
 }
 
 /// The line naming the document a prompt comes from.
@@ -314,6 +314,29 @@ impl PdfCraftApp {
     pub(crate) fn start_link_script(&mut self, id: DocId, page: usize, index: usize, step: usize) {
         self.start_script_with(id, |s| s.start_link_step(id, page, index, step));
     }
+    /// The page and zoom of document `id`'s view as the running script's own click left them: a
+    /// link's click is not the reader moving away while the script runs, which would discard what
+    /// it did.
+    pub(crate) fn script_follows_view(&mut self, id: DocId) {
+        let Some(pending) = self.script_pending.as_mut().filter(|p| p.run.id == id) else { return };
+        if let Some(view) = self.views.iter().find(|v| v.id == id) {
+            pending.zoom = view.zoom();
+            pending.page = view.current();
+        }
+    }
+    /// Holds the actions a link chains after the script just started: they run when it has
+    /// completed, failed or been cancelled (`poll_script_dialog`).
+    pub(crate) fn hold_link_chain(&mut self, chain: crate::canvas::HeldChain) {
+        if let Some(pending) = self.script_pending.as_mut() {
+            pending.chain = Some(chain);
+        }
+    }
+    /// Runs the chain a link's script held, now that the script has ended.
+    fn release_link_chain(&mut self, ctx: &egui::Context, chain: Option<crate::canvas::HeldChain>) {
+        if let Some(chain) = chain {
+            crate::canvas::run_held_chain(self, ctx, chain);
+        }
+    }
     fn start_script_with(
         &mut self,
         id: DocId,
@@ -328,22 +351,9 @@ impl PdfCraftApp {
         self.session.set_javascript_view(id, zoom * 100.0, highlight, page);
         match start(&mut self.session) {
             Ok(run) => {
-                self.script_pending = Some(Pending { run, reply: None, dialog: None, asked: None, started: Instant::now(), zoom, page, then: None });
+                self.script_pending = Some(Pending { run, reply: None, dialog: None, asked: None, started: Instant::now(), zoom, page, chain: None });
             }
             Err(e) => self.notify(e.to_string()),
-        }
-    }
-
-    /// What the clicked link still does after the script that has just finished in document `id`, a failed one too:
-    /// its actions stand each for itself.
-    fn follow_rest(&mut self, ctx: &egui::Context, id: DocId, steps: crate::canvas::LinkSteps) {
-        let Some(i) = self.active_ids().filter(|(_, active)| *active == id).map(|(i, _)| i) else { return };
-        let open = crate::canvas::follow_chain(self, ctx, i, steps);
-        if let Some(edit) = self.views.get_mut(i).and_then(|v| v.session.pending_edit.take()) {
-            self.apply_edit(ctx, edit);
-        }
-        if let Some(open) = open {
-            crate::canvas::open_link(self, ctx, open);
         }
     }
 
@@ -403,6 +413,7 @@ impl PdfCraftApp {
             if xfa {
                 self.notify("The document changed while the form's script ran; what it did was not kept");
             }
+            self.release_link_chain(ctx, pending.chain.take());
             return;
         }
         // An XFA click is bounded by its own limits (the engine's start, the click's and the
@@ -415,6 +426,7 @@ impl PdfCraftApp {
             self.close_script_prompt(ctx, &pending);
             self.session.timeout_javascript(pending.run);
             self.notify("The form script timed out; its result was discarded");
+            self.release_link_chain(ctx, pending.chain.take());
             return;
         }
         if let (Some(id), Some(asked)) = (pending.dialog, pending.asked)
@@ -439,7 +451,7 @@ impl PdfCraftApp {
                     None => drop(reply),
                 },
                 Ok(InteractiveEvent::Complete(out)) => {
-                    let (id, then) = (pending.run.id, pending.then);
+                    let id = pending.run.id;
                     match self.session.finish_javascript(pending.run, out) {
                         Ok(out) => {
                             if let Some(i) = self.views.iter().position(|v| v.id == id)
@@ -455,14 +467,13 @@ impl PdfCraftApp {
                         }
                         Err(e) => self.notify(e.to_string()),
                     }
-                    if let Some(steps) = then {
-                        self.follow_rest(ctx, id, steps);
-                    }
+                    self.release_link_chain(ctx, pending.chain.take());
                     return;
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.session.discard_javascript(&pending.run);
                     self.notify("The form script stopped unexpectedly");
+                    self.release_link_chain(ctx, pending.chain.take());
                     return;
                 }
                 Err(TryRecvError::Empty) => {}
@@ -729,11 +740,10 @@ mod link_script_tests {
         let script = "getField\\('log'\\).value = 'ran';";
         app.open_bytes(ctx, "link.pdf", None, linked(script)).unwrap();
         let (i, id) = app.active_ids().unwrap();
-        let hide = LinkTarget::ShowHide { fields: vec!["log".into()], hide: true };
+        let hide = LinkTarget::Hide { fields: vec!["log".into()], hide: true };
         let own = app.session.get(id).unwrap().info.links[0].target.clone();
         assert!(matches!(own, LinkTarget::JavaScript(_)));
-        let steps = crate::canvas::LinkSteps { chain: vec![own, hide], link: Some((0, 0)), done: 0 };
-        assert!(crate::canvas::follow_chain(&mut app, ctx, i, steps).is_none());
+        assert!(crate::canvas::follow_actions(&mut app, ctx, i, [own, hide], Some((0, 0))).is_none());
         let log = |app: &PdfCraftApp| {
             let field = app.session.get(id).unwrap().form.iter().find(|f| f.name == "log").unwrap().clone();
             (field.value, field.widgets[0].hidden)
@@ -789,5 +799,29 @@ mod link_script_tests {
         let log = app.session.get(id).unwrap().form.iter().find(|f| f.name == "log").unwrap().value.clone();
         assert_eq!(log, ["aLink"]);
         assert!(app.pending_remote_link.as_ref().is_some_and(|p| p.path.ends_with("other.pdf")), "openDoc waits for consent");
+    }
+
+    /// The view as the link's click left it (here, another page) is the one its script is checked
+    /// against: the click's own doing, so the script's result is kept, not discarded as the reader
+    /// having moved on. The actions the link chains wait until the script has ended.
+    #[test]
+    fn a_link_script_is_kept_when_its_chain_moves_the_page() {
+        let ctx = &egui::Context::default();
+        let mut app = PdfCraftApp::for_unit_tests();
+        app.open_bytes(ctx, "link.pdf", None, linked("getField\\('log'\\).value = 'ran';")).unwrap();
+        let id = app.active_ids().unwrap().1;
+        app.run_link_script(ctx, id, (0, 0), 0);
+        assert!(app.script_pending.is_some(), "the script started");
+        app.views.iter_mut().find(|v| v.id == id).unwrap().view.current = 1;
+        app.script_follows_view(id);
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.script_pending.is_some() && Instant::now() < deadline {
+            app.poll_script_dialog(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.script_pending.is_none());
+        let log = app.session.get(id).unwrap().form.iter().find(|f| f.name == "log").unwrap().value.clone();
+        assert_eq!(log, ["ran"]);
     }
 }

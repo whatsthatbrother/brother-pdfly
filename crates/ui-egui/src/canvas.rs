@@ -25,7 +25,6 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::style::DataColor;
 use egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
-use pdfcraft_engine::form_scripts::ButtonAction;
 use pdfcraft_engine::text_links::TextLink;
 use pdfcraft_engine::{DocId, Edit};
 use pdfcraft_render::{DestView, DocInfo, LayerOp, LinkTarget, PageText, RenderRequest, RequestKind};
@@ -38,7 +37,6 @@ mod cache;
 mod caret;
 pub(super) mod crop;
 mod find;
-pub(crate) use find::note_escape;
 pub(super) mod image_pick;
 mod navigation;
 pub(crate) mod organize;
@@ -65,8 +63,8 @@ use area::{run_button, set_layers};
 use bars::{Notice, notices, page_size_hint};
 pub(crate) use cache::{BASE_SIDE, TILE_THRESHOLD, texture_image};
 pub use craft::pages::{Fit, PageDisplay, PageSpacing, ViewDefaults, display_token, parse_display_token};
-pub use find::Find;
 use find::find_bar;
+pub use find::{Find, Revealed};
 use organize::organize_grid;
 use page_menu::{FieldMenu, PageMenuAction};
 use page_overlays::{LinkEvent, LinkMode, PageLinks, PageOverlays, overlay_parts};
@@ -228,6 +226,9 @@ pub struct DocView {
     /// Previous view / Next view: pages visited before (and after, once going back).
     pub back: Vec<usize>,
     pub forward: Vec<usize>,
+    /// When (pass time) a field last refused the typing committed in this tab: a link clicked by
+    /// a press that began before then is not followed, as the click went to the field (#166).
+    pub(crate) typing_refused_at: Option<f64>,
     /// Target place (`GoTo` destination, point, or scrolled page fraction) aligned 1:1 with
     /// `back` and `forward` (`None` when a stack entry was pushed externally without a place, #6848).
     pub(crate) back_places: Vec<Option<craft::pages::ui::view::GoTo>>,
@@ -707,6 +708,7 @@ impl DocView {
             imported_image_dirty: std::cell::Cell::new(None),
             back: Vec::new(),
             forward: Vec::new(),
+            typing_refused_at: None,
             back_places: Vec::new(),
             forward_places: Vec::new(),
             interface: Default::default(),
@@ -825,7 +827,10 @@ impl DocView {
         let continuous = self.view.continuous;
         let baseline = self.imported_image_baseline.clone();
         let redactions = self.redaction_state();
+        // Only a reload or a save answers the notice that the file changed on disk.
+        let disk_changed = self.disk_changed;
         self.document_replaced(ctx, info);
+        self.disk_changed = disk_changed;
         self.view.continuous = continuous;
         self.imported_image_baseline = baseline;
         self.set_redaction_state(redactions);
@@ -923,20 +928,154 @@ fn close_requested_tab(ctx: &egui::Context, app: &mut PdfCraftApp, index: usize)
     true
 }
 
-/// Follows the link, or the bookmark's action, that was clicked. A link to another file, or to a
-/// PDF attached to this one, comes back, to be opened once the document is no longer borrowed
-/// ([`open_link`]).
-pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, target: Option<LinkTarget>) -> Option<LinkOpen> {
-    let view_id = app.views[index].id;
-    let target = target?;
-    let leaves = matches!(target, LinkTarget::Uri(_) | LinkTarget::RemoteGoTo { .. } | LinkTarget::EmbeddedGoTo { .. });
-    if leaves && app.safe_view_refuses(view_id) {
+/// A link clicked: its action, the actions its `/Next` entries chain, the link's page and index, and the
+/// pass time its press began.
+type ClickedLink = (LinkTarget, Vec<LinkTarget>, Option<(usize, usize)>, f64);
+
+/// Follows the link that was clicked: its action, then each one its `/Next` entries chain after
+/// it (ISO 32000-2 §12.6.2), in order. A link to another file, or to a PDF attached to this one,
+/// comes back, to be opened once the document is no longer borrowed ([`open_link`]). A click whose
+/// press committed typing the field refused is the field's (#166): the link is not followed, and
+/// its scripts do not run.
+fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, clicked: Option<ClickedLink>) -> Option<LinkOpen> {
+    let (target, next, link, pressed_at) = clicked?;
+    if app.views.get(index)?.typing_refused_at.is_some_and(|refused| refused >= pressed_at) {
         return None;
+    }
+    follow_actions(app, ctx, index, std::iter::once(target).chain(next), link)
+}
+
+/// Runs the action of the bookmark that was clicked, as a link runs it ([`follow_link`]).
+pub(crate) fn follow_action(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, target: LinkTarget) -> Option<LinkOpen> {
+    follow_actions(app, ctx, index, std::iter::once(target), None)
+}
+
+/// What a link still does. Its scripts run without holding up the window, so the actions after one
+/// are held while it runs: they come after the action that chains them (ISO 32000-2 §12.6.2), and
+/// none starts until the script has completed, failed or been cancelled
+/// ([`PdfCraftApp::poll_script_dialog`]). The view is found again by its key, as indices shift.
+pub(crate) struct HeldChain {
+    view_key: u64,
+    /// The link's page and index, which its scripts run with.
+    link: Option<(usize, usize)>,
+    /// How many of the link's actions have run.
+    done: usize,
+    targets: std::collections::VecDeque<LinkTarget>,
+}
+
+/// Runs a chain held by a script that has ended: its actions, then the edits they queued, applied
+/// together as one undoable step. Nothing runs when the view is gone. A link to another file is
+/// opened.
+pub(crate) fn run_held_chain(app: &mut PdfCraftApp, ctx: &egui::Context, chain: HeldChain) {
+    let Some(index) = app.tab_with_key(chain.view_key) else { return };
+    let open = run_chain(app, ctx, index, chain, Vec::new());
+    let _ = app.apply_queued_edit(ctx, index);
+    if let Some(open) = open {
+        open_link(app, ctx, open);
+    }
+}
+
+/// Runs `targets` in order. The document edits among them (a hide, a form reset) are applied
+/// together as one undoable step, up to a script of the link's ([`run_chain`]). `link` is the
+/// link's page and index. A click refused because another script is running runs none of them.
+pub(crate) fn follow_actions(
+    app: &mut PdfCraftApp,
+    ctx: &egui::Context,
+    index: usize,
+    targets: impl IntoIterator<Item = LinkTarget>,
+    link: Option<(usize, usize)>,
+) -> Option<LinkOpen> {
+    // A field's typed value, committed by this click, goes first and on its own: a value the
+    // field refuses reopens its editor with the typing (#166), and the link is not followed.
+    // Inside the link's batch its refusal would refuse the batch, and the typing would be lost.
+    if app.views.get(index)?.session.forms.committed.is_some() {
+        let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);
+        if !applied || scroll_refused {
+            return None;
+        }
+    }
+    let view = app.views.get_mut(index)?;
+    let chain = HeldChain { view_key: view.view_key(), link, done: 0, targets: targets.into_iter().collect() };
+    // A script already running is another click's: this click is refused (with its notice) and
+    // so are the actions chained before and after its own script, which would otherwise change the
+    // page or the document under the running one. An edit already waiting stays queued, to land
+    // with the pass's other edits.
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.script_pending.is_some()
+        && let Some(link) = link
+        && let Some(step) = chain.targets.iter().position(|t| matches!(t, LinkTarget::JavaScript(_)))
+    {
+        let id = app.views.get(index)?.id;
+        app.run_link_script(ctx, id, link, step);
+        return None;
+    }
+    // Another edit already waiting is applied first, in the same step.
+    let edits: Vec<Edit> = app.views.get_mut(index)?.session.pending_edit.take().into_iter().collect();
+    run_chain(app, ctx, index, chain, edits)
+}
+
+/// Runs the actions of `chain` in order and queues the edits they made, after `edits`, as one step.
+/// A script is started on the document as the actions before it left it, so their edits land first:
+/// held out of the document, they could be lost while the script runs, and applied then they would
+/// change the document under it. The actions after the script are held until it has ended. When
+/// none starts, or the platform (the web build) runs it at once, they go on now.
+fn run_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut chain: HeldChain, mut edits: Vec<Edit>) -> Option<LinkOpen> {
+    let one_step = |mut edits: Vec<Edit>| match edits.len() {
+        0 | 1 => edits.pop(),
+        _ => Some(Edit::Batch { label: "Link actions".into(), edits }),
+    };
+    let mut link_open = None;
+    while let Some(target) = chain.targets.pop_front() {
+        let step = chain.done;
+        chain.done += 1;
+        if let (LinkTarget::JavaScript(_), Some(link)) = (&target, chain.link) {
+            // Edits the document refuses are the click's to report, and the link goes no further.
+            if let Some(edit) = one_step(std::mem::take(&mut edits)) {
+                app.views.get_mut(index)?.session.pending_edit = Some(edit);
+                let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);
+                if !applied || scroll_refused {
+                    return link_open;
+                }
+            }
+            let id = app.views.get(index)?.id;
+            if !app.run_link_script(ctx, id, link, step) {
+                return link_open;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if app.script_pending.is_some() {
+                app.hold_link_chain(chain);
+                // The view as the click left it is the one the script is checked against.
+                app.script_follows_view(id);
+                return link_open;
+            }
+            continue;
+        }
+        follow_link_action(app, ctx, index, target, &mut link_open);
+        if let Some(e) = app.views.get_mut(index).and_then(|v| v.session.pending_edit.take()) {
+            edits.push(e);
+        }
+    }
+    if let Some(view) = app.views.get_mut(index) {
+        view.session.pending_edit = one_step(edits);
+    }
+    link_open
+}
+
+/// One action of a link. Hide and reset-form actions, and the named actions, run as a push
+/// button's do.
+fn follow_link_action(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, target: LinkTarget, link_open: &mut Option<LinkOpen>) {
+    use pdfcraft_engine::form_scripts::ButtonAction as B;
+    // A link is no widget. `run_button` reads the widget's identity only for an icon import or
+    // a script, which links never run.
+    const NO_WIDGET: u64 = 0;
+    let Some(id) = app.views.get(index).map(|v| v.id) else { return };
+    // What leaves the document waits for the reader to trust it.
+    if matches!(target, LinkTarget::Uri(_) | LinkTarget::RemoteGoTo { .. } | LinkTarget::EmbeddedGoTo { .. }) && app.safe_view_refuses(id) {
+        return;
     }
     match target {
         LinkTarget::Page(p, dest) => {
-            let view = &mut app.views[index];
-            if let Some(doc) = app.session.get(view.id) {
+            if let (Some(doc), Some(view)) = (app.session.get(id), app.views.get_mut(index)) {
                 view.go_to_dest(p, dest, &doc.info);
             }
         }
@@ -945,69 +1084,71 @@ pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usi
             Some((file, page)) => {
                 use pdfcraft_render::{DestView, RemoteDestination};
                 let destination = page.map_or(RemoteDestination::Default, |page| RemoteDestination::Page { page, view: DestView::Top });
-                return Some(LinkOpen::Remote(view_id, file, destination));
+                if link_open.is_none() {
+                    *link_open = Some(LinkOpen::Remote(id, file, destination));
+                }
             }
             None => app.request_document_url(&u, crate::LinkOrigin::Link),
         },
         LinkTarget::SetLayers { changes, preserve_rb } => set_layers(app, index, &changes, preserve_rb),
-        LinkTarget::RemoteGoTo { file, destination, .. } => return Some(LinkOpen::Remote(view_id, file, destination)),
-        LinkTarget::EmbeddedGoTo { source, destination, .. } => return Some(LinkOpen::Embedded(view_id, source, destination)),
-        // Run by `follow_chain`, which knows the link's page and index.
+        // The first other PDF a click names, local or attached, is the one opened.
+        LinkTarget::RemoteGoTo { file, destination, .. } => {
+            if link_open.is_none() {
+                *link_open = Some(LinkOpen::Remote(id, file, destination));
+            }
+        }
+        LinkTarget::EmbeddedGoTo { source, destination, .. } => {
+            if link_open.is_none() {
+                *link_open = Some(LinkOpen::Embedded(id, source, destination));
+            }
+        }
+        LinkTarget::Named(name) => match name.as_str() {
+            // §12.6.4.12, Table 215: the named actions every processor supports. Past either end
+            // of the document, NextPage and PrevPage stay put. These two turn at once, not in the
+            // page view's next pass as a button's do, so a GoTo or another turn chained after
+            // them starts from the page they reached.
+            "NextPage" | "PrevPage" => {
+                if let Some(view) = app.views.get_mut(index) {
+                    view.turn_page_now(name == "NextPage");
+                }
+            }
+            "FirstPage" | "LastPage" => run_button(app, ctx, index, "", NO_WIDGET, B::Named(name)),
+            // Nonstandard names (the Table 215 NOTE allows them) that documents widely use:
+            // back to the previous view, as View ▸ Previous view does (nothing without one), and
+            // the Print dialog, never printing without it.
+            "GoBack" => {
+                if let Some(view) = app.views.get_mut(index) {
+                    view.view_history(false);
+                }
+            }
+            // The dialog prints the active tab, so a link in a pane that isn't active (the old
+            // file in side-by-side compare) prints nothing rather than the other document. The
+            // command checks the print permission and says why when it is refused.
+            // Its Save As dialog, as a push button opens it.
+            "SaveAs" => run_button(app, ctx, index, "", NO_WIDGET, B::Named(name)),
+            "Print" => {
+                if app.active == Some(index) {
+                    app.execute(ctx, "print.dialog");
+                } else {
+                    log::info!("link: Print in a tab that isn't active; no action taken");
+                    app.notify_tr("This PDF's Print action only works in the document you are working in; open its tab first.");
+                }
+            }
+            // "If the PDF processor encounters a named action that is inappropriate for a
+            // viewing platform, or if the viewer does not recognise the name, it shall take no
+            // action." The reader is told it was skipped.
+            other => {
+                log::info!("link: named action {other:?} not recognised; no action taken");
+                let shown = if other.is_empty() { "Named" } else { other };
+                app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", shown)]);
+            }
+        },
+        LinkTarget::Hide { fields, hide } => run_button(app, ctx, index, "", NO_WIDGET, B::ShowHide { fields, hide }),
+        LinkTarget::ResetForm { fields, exclude } => run_button(app, ctx, index, "", NO_WIDGET, B::Reset { fields, exclude }),
+        // Run by `run_chain`, which knows the link's page and index.
         LinkTarget::JavaScript(_) => {}
-        // As a push button runs them.
-        LinkTarget::Named(name) if matches!(name.as_str(), "NextPage" | "PrevPage" | "FirstPage" | "LastPage" | "Print" | "SaveAs") => {
-            area::run_button(app, ctx, index, "", 0, ButtonAction::Named(name));
-        }
-        LinkTarget::ShowHide { fields, hide } => area::run_button(app, ctx, index, "", 0, ButtonAction::ShowHide { fields, hide }),
-        LinkTarget::ResetForm { fields, exclude } => area::run_button(app, ctx, index, "", 0, ButtonAction::Reset { fields, exclude }),
-        LinkTarget::Named(s) | LinkTarget::Other(s) => app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", &s)]),
+        LinkTarget::Other(s) => app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", &s)]),
     }
-    None
-}
-
-/// What a click on a link runs: its actions in order.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct LinkSteps {
-    /// Where the link goes, then the actions chained after that.
-    pub chain: Vec<LinkTarget>,
-    /// The link's page and index, which its scripts run with.
-    pub link: Option<(usize, usize)>,
-    /// How many of the actions have run.
-    pub done: usize,
-}
-
-/// Runs what a clicked link does: its action, then those chained after it. The changes they make to the
-/// form are one step to undo. A script runs without holding up the window, on the form as the actions before it
-/// left it, and the actions after it wait until it is done ([`PdfCraftApp::poll_script_dialog`]).
-pub(crate) fn follow_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut steps: LinkSteps) -> Option<LinkOpen> {
-    use pdfcraft_engine::Edit;
-    let mut open = None;
-    let mut edits: Vec<Edit> = Vec::new();
-    let take = |app: &mut PdfCraftApp, edits: &mut Vec<Edit>| match app.views[index].session.pending_edit.take() {
-        Some(Edit::Batch { edits: more, .. }) if !edits.is_empty() => edits.extend(more),
-        Some(edit) => edits.push(edit),
-        None => {}
-    };
-    let one = |mut edits: Vec<Edit>| if edits.len() > 1 { Some(Edit::Batch { label: "Link".into(), edits }) } else { edits.pop() };
-    while let Some(target) = steps.chain.get(steps.done).cloned() {
-        let step = steps.done;
-        steps.done += 1;
-        if let (LinkTarget::JavaScript(_), Some(link)) = (&target, steps.link) {
-            take(app, &mut edits);
-            if one(std::mem::take(&mut edits)).is_some_and(|edit| !app.apply_edit(ctx, edit)) {
-                return open;
-            }
-            let id = app.views[index].id;
-            if !app.run_link_script(ctx, id, link, step) || app.steps_after_script(&steps) {
-                return open;
-            }
-            continue;
-        }
-        open = follow_link(app, ctx, index, Some(target)).or(open);
-        take(app, &mut edits);
-    }
-    app.views[index].session.pending_edit = one(edits);
-    open
 }
 
 /// A Snapshot area's bar choice, a signature rectangle drawn, or an empty signature field clicked.
@@ -1143,8 +1284,9 @@ struct BodyOut {
     open_signature: Option<bool>,
     /// Where the canvas menu opens: a secondary press the tool did not take, or the Menu key.
     context: Option<ContextRequest>,
-    /// The link clicked, and the JavaScript link by page and annotation index (0-based).
-    link: Option<LinkSteps>,
+    /// The link clicked with the actions its `/Next` entries chain, and its page and
+    /// annotation index (0-based).
+    link: Option<ClickedLink>,
     /// The running tool finished and the app goes back to the Select tool (a stamp placed, a crop committed, Add
     /// text done, a field placed).
     back_to_select: bool,
@@ -1391,7 +1533,10 @@ fn route_press(
             let event = links_of(session, cx, body).read(press);
             if let Some(event) = event {
                 match event {
-                    LinkEvent::Follow(steps) => out.link = Some(steps),
+                    LinkEvent::Follow { target, next, link } => {
+                        let pressed_at = if let PressPhase::Release { start, .. } = &press.phase { start.time } else { f64::INFINITY };
+                        out.link = Some((target, next, link, pressed_at));
+                    }
                     LinkEvent::Select { .. } | LinkEvent::Context { .. } => crate::link_ui::link_edit_press(&mut session.links, &event),
                 }
             }
@@ -1570,7 +1715,8 @@ fn page_before(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallb
         && let Some(event) = links_of(session, cx, body).activate(owner, page)
     {
         match event {
-            LinkEvent::Follow(steps) => out.link = Some(steps),
+            // A key is not a press that committed a field's typing (`follow_link`), so it is always followed.
+            LinkEvent::Follow { target, next, link } => out.link = Some((target, next, link, f64::INFINITY)),
             LinkEvent::Select { .. } | LinkEvent::Context { .. } => crate::link_ui::link_edit_press(&mut session.links, &event),
         }
     }
@@ -2415,7 +2561,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     if let Some((page, area)) = body_out.snapshot {
         app.finish_marquee(ui.ctx(), index, (page, area));
     }
-    let link_open = clicked_link.and_then(|steps| follow_chain(app, ui.ctx(), index, steps));
+    let link_open = follow_link(app, ui.ctx(), index, clicked_link);
     let tool = finish_sign_requests(app, ui.ctx(), index, tool, body_out.area_choice);
     app.quick_tool = tool;
     let requests = FrameRequests {

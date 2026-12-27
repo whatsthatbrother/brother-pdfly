@@ -2,7 +2,7 @@
 
 ## hayro
 
-The page rasterizer, from storytold/craft-libs `3d597d241e1480be136940bfa5b5ec39f19d73ee` (`vendor/hayro`, itself
+The page rasterizer, from storytold/craft-libs `7c33613bb36839aa0d4a471174e29d14babd4b26` (`vendor/hayro`, itself
 hayro 0.7.1 with that project's patches), under its MIT and Apache-2.0 licences. Changes of ours, marked
 `Brother Pdfly patch`: `src/spare_letters.rs` draws Greek and Cyrillic letters that the standard faces standing in for a
 font the file lacks don't have, from the face the host names (`hayro::set_spare_letters`; tested in `crates/render`), and `src/screen_text.rs` fits small upright text to the rows of pixels while a page is drawn for the
@@ -16,7 +16,7 @@ copy its `vendor/hayro` here and put the patches back.
 ## hayro-interpret, hayro-syntax and craft-pdf
 
 The PDF interpreter, the renderer's file reader and the object layer behind `crates/cos`, from storytold/craft-libs
-`3d597d241e1480be136940bfa5b5ec39f19d73ee` (`vendor/hayro-interpret`, `vendor/hayro-syntax`, `crates/pdf`), under their
+`7c33613bb36839aa0d4a471174e29d14babd4b26` (`vendor/hayro-interpret`, `vendor/hayro-syntax`, `crates/pdf`), under their
 MIT and Apache-2.0 licences (the stand-in fonts and the CMYK profile in `hayro-interpret/assets` under their own; see
 `ATTRIBUTION.toml`). Left out: examples, craft-pdf's `tests/` and fuzz targets, and the `[[example]]` entries; craft-pdf's
 workspace dependencies are written out. Changes of ours, marked `Brother Pdfly patch`, tested in
@@ -66,7 +66,7 @@ field or flag that the library doesn't know is ignored, as the specification ask
 ## craft-update
 
 The updater (check, download, install, restart), from storytold/craft-libs
-`3d597d241e1480be136940bfa5b5ec39f19d73ee` (`crates/update`), under its MIT and Apache-2.0 licences. Changes of ours,
+`7c33613bb36839aa0d4a471174e29d14babd4b26` (`crates/update`), under its MIT and Apache-2.0 licences. Changes of ours,
 marked `Brother Pdfly patch`, all behind `App::by_checksum`:
 
 - it asks `api.github.com` for our own releases and never the ArtCraft catalog;
@@ -100,7 +100,7 @@ for a moment. The app still takes the style off after each frame (`apps/pdfcraft
 ## craft-ui-shell
 
 The window's own minimize, maximize and close buttons live in this crate, from storytold/craft-libs
-`3d597d241e1480be136940bfa5b5ec39f19d73ee` (`crates/ui-shell`), under its MIT and Apache-2.0 licences. Changes of ours, marked
+`7c33613bb36839aa0d4a471174e29d14babd4b26` (`crates/ui-shell`), under its MIT and Apache-2.0 licences. Changes of ours, marked
 `Brother Pdfly patch` (`src/shell/caption_button.rs`), for Windows: a clearer tint under the pointer and while pressed, a thin
 line before the buttons, and glyphs drawn on whole pixels, so they are sharp at 125% and 150%.
 

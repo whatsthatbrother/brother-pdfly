@@ -1,793 +1,1531 @@
-//! The structure trees (tags, ISO 32000-2 §14.7) of the files Combine Files puts together: one
-//! tree in the result, holding each file's under a common Document element, so a document
-//! assembled from accessible parts stays accessible (upstream report #7025). Extract Pages and
-//! Split keep the part of the tree that is on their pages, and Insert Pages from File puts it into
-//! the tree of the document the pages go to.
+//! Carrying the sources' structure trees (tags) into a combined document (#7025).
 //!
-//! The elements are copied, not the source's parent tree: that is built again from the marked
-//! content and objects the copied elements list, which numbers it without collisions.
+//! Combine copies each source's pages without their structure tree (see `copy`), so the copier
+//! strips the keys that point into it. Here, once a source's pages are in, its tree follows them:
+//! - each element is rebuilt in the destination with its `/P`, `/K` and `/Pg` pointing at the
+//!   copies. Its other entries (`/S`, `/Alt`, `/ActualText`, `/A`, `/C`, `/Lang`, `/ID`…) are
+//!   copied as they are, without following a reference to a page or to another part of the tree;
+//! - content on a page that was not copied is not kept, nor is an element left with none of its
+//!   content. An empty table cell stays in a row that is kept, so the cells after it keep their
+//!   columns, and an element with a part of it left behind loses the text that stood for all of
+//!   it (`/Alt`, `/ActualText`, `/E`). When the whole source came along, an element that never listed any content stays,
+//!   and one whose content can't be carried is left out, which counts as its tree cut off;
+//! - the parent tree is rebuilt from the copied elements, with new keys. A copied page or form
+//!   XObject gets `/StructParents`, a copied annotation or XObject named by an object reference
+//!   gets `/StructParent`. Keys a copied form XObject brought along that the new tree doesn't
+//!   use are removed, so they can't collide with the new ones;
+//! - each source's top-level elements go, in order, under one `Document` element. A source's own
+//!   top-level `Document` element becomes a `Part`, since documents don't nest. For interleaved
+//!   files, elements spanning runs are split so each run's tags follow it (see [`runs`]);
+//! - the role and class maps are merged (a role mapped to a name held indirectly counts by that
+//!   name). Where two sources map the same role differently, the first source's entry stands, the
+//!   later source's elements take a new role name (`Heading-2`, …), and the PDF/UA claim goes. It goes too
+//!   when a source maps a role that another source's elements have without mapping it, since
+//!   they would change meaning. A class the later source gives other attributes takes a new name
+//!   (`Class-2`, …) and its elements' `/C` name that, so each keeps its own attributes;
+//! - the files an element names (`/AF`) come only with a whole source, like its other attachments;
+//! - the sources' namespaces (the root's `/Namespaces` and the elements' `/NS`) are listed in the
+//!   combined root's `/Namespaces`. With any, the new `Document` is in the PDF 2.0 standard
+//!   structure namespace. A source's `Document` in another namespace can't
+//!   become a `Part` there, so the claim goes;
+//! - an element whose ID an earlier element already has is given a
+//!   new one (`ID-2`, …), and the table headers (`/Headers`) of its source that named the old ID,
+//!   in its elements' attributes and its class map's, name the new one, so IDs stay unique across the combined tree;
+//! - the document `/Lang` is the first tagged source's, unless a tagged source that brings
+//!   elements has none, before or after it (the document would be read in that language): the
+//!   document then has none, and every source with a language puts its own on its top-level
+//!   elements that don't name one. Otherwise a later source in another language does so;
+//! - `/MarkInfo` says `/Marked true` when a source's does, and `/Suspects true` and
+//!   `/UserProperties true` when any source said so. No tree is written when no source brought an
+//!   element.
+//!
+//! A source without a structure tree adds untagged pages. A page listed twice is copied twice, but
+//! only its first copy is tagged. PDF/UA-2 is not claimed, though the tags and namespaces of such
+//! sources are carried: it needs a PDF 2.x file and structure destinations in the bookmarks and
+//! links, which Combine does not write. The PDF/UA-1 identification is kept only when every source
+//! declares it, is tagged with `/Marked true` (and no `/Suspects`), and came along whole and once (no page left out or repeated, none of its tree cut off), its tags
+//! still follow the pages (Combine drops it when a file's pages are not all there once in their
+//! own order, or another file's pages come between two runs of one file: see
+//! [`Tags::drop_claim`]), no source's role map changes the meaning of another source's roles, and
+//! the first source has a title.
+//!
+//! The walk is bounded: each element is visited once (a cycle ends), nesting deeper than
+//! [`MAX_DEPTH`] and marked-content IDs above [`MAX_MCID`] are not carried, at most [`MAX_NODES`]
+//! tree entries (the ID tree's too) and copied values are read per source, at most [`MAX_COMPARED`] values are read to
+//! compare its class map with the earlier ones', and the parent tree's arrays hold at most
+//! [`MAX_PARENT_SLOTS`] entries across all the sources. Splitting elements for interleaved files
+//! has a budget of [`MAX_NODES`] repeated entries (the dictionary entries each extra fragment
+//! copies); a combine that would spend more fails rather than leave the tags out of reading order.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod runs;
 
+use super::{Dict, Document, HashMap, HashSet, ObjRef, Object, OrganizeError};
+use crate::pdfx::UaId;
 use pdfcraft_cos::PdfString;
 
-use super::{Copier, Dict, Document, HashMap, HashSet, Imported, ObjRef, Object, OrganizeError};
+/// How deep an element may sit below the tree root to be carried. Real trees are a few dozen
+/// levels at most; the walk recurses, so this also bounds the stack.
+const MAX_DEPTH: usize = 256;
+/// The largest marked-content ID carried: the parent tree holds an array indexed by it.
+const MAX_MCID: i64 = 1 << 20;
+/// How many tree entries (elements, content items, attribute objects) one source may bring.
+const MAX_NODES: usize = 1 << 22;
+/// How many entries the parent tree's arrays may hold, all owners of all sources together. Each
+/// page or form XObject gets an array as long as its largest marked-content ID, so a few entries
+/// with high IDs on many pages would otherwise allocate far more than the sources hold.
+const MAX_PARENT_SLOTS: usize = 1 << 22;
+/// How deep an element's other entries (attributes and the like) are copied.
+const MAX_VALUE_DEPTH: usize = 32;
 
-/// Most structure elements copied from one file, and how deep they nest: past either the file
-/// counts as untagged.
-const MAX_ELEMENTS: usize = 1_000_000;
-const MAX_DEPTH: usize = 200;
-/// The highest marked-content number a page's list in the parent tree is written for.
-const MAX_MCID: usize = 100_000;
-
-/// Lists longer than this are not looked through for empty elements (the blank cells of a row)
-/// when it is known which elements are on the pages.
-const MAX_EMPTY_SIBLINGS: usize = 1_000;
-
-/// Text that stands for all of an element's content. An element that lost some of it to pages left
-/// behind must not keep it: it would tell what those pages say.
-const REPLACEMENTS: [&[u8]; 4] = [b"Alt", b"ActualText", b"E", b"T"];
-
-/// The tags of the files added so far.
+/// The structure trees of the sources added so far, and what the combined tree needs from them.
 #[derive(Default)]
 pub(super) struct Tags {
-    /// The copied trees' top elements, their `/P` still to be set.
-    top: Vec<ObjRef>,
-    /// What the parent tree lists: for each page or form, its elements by marked-content number,
-    /// and for each annotation or image, its element.
-    marked: BTreeMap<(u32, u16), BTreeMap<usize, ObjRef>>,
-    objects: BTreeMap<(u32, u16), ObjRef>,
-    roles: Dict,
-    classes: Dict,
-    namespaces: Vec<Object>,
-    ids: BTreeMap<Vec<u8>, ObjRef>,
-    /// The first file's language.
-    lang: Option<PdfString>,
-    files: usize,
-    tagged: usize,
-}
-
-/// One file's elements being copied.
-struct Source<'a> {
-    src: &'a Document,
-    copier: Copier<'a>,
-    seen: HashSet<ObjRef>,
-    /// Copies of the elements that stay, for `/Ref`.
-    copied: HashMap<ObjRef, ObjRef>,
-    /// Elements that name others, and the names as the source has them.
-    refs: Vec<(ObjRef, Object)>,
-    /// Elements copied and taken back.
-    gone: HashSet<ObjRef>,
-    /// Every element made, to take back if the file's tree can't be copied.
-    made: Vec<ObjRef>,
-    /// Only some of the file's pages were copied.
-    partial: bool,
-    /// The elements with content on those pages and the ones above them, when known.
-    reach: Option<HashSet<ObjRef>>,
-    renamed_roles: HashMap<Vec<u8>, Vec<u8>>,
-    renamed_classes: HashMap<Vec<u8>, Vec<u8>>,
-    /// Put after each element's ID, when another file has one of them.
-    id_suffix: Vec<u8>,
-    marked: Vec<(ObjRef, usize, ObjRef)>,
-    objects: Vec<(ObjRef, ObjRef)>,
+    /// The `Document` element every source's elements go under, once a tagged source is added.
+    document: Option<ObjRef>,
+    /// The sources' top-level elements, in order.
+    kids: Vec<Object>,
+    /// For each tagged source, in order: how many of `kids` are its own, and its page copies.
+    spans: Vec<(usize, Vec<ObjRef>)>,
+    /// The parent tree's entries, by key.
+    parents: Vec<(i64, Object)>,
+    role_map: Dict,
+    class_map: Dict,
+    /// The ID tree's entries, one per ID.
     ids: Vec<(Vec<u8>, ObjRef)>,
+    seen_ids: HashSet<Vec<u8>>,
+    /// For an ID that was taken, the next number to try as its `-N` suffix: the ones before it are
+    /// all taken, so the next element with that ID doesn't walk past them again.
+    next_suffix: HashMap<Vec<u8>, u64>,
+    /// The parent tree's array entries so far, against [`MAX_PARENT_SLOTS`].
+    slots: usize,
+    /// Whether a source's `/MarkInfo` says it has user-properties attributes.
+    user_properties: bool,
+    /// Whether a source's `/MarkInfo` says its tags are `/Marked`.
+    marked: bool,
+    /// Whether a source's `/MarkInfo` says its tags are doubtful (`/Suspects`).
+    suspects: bool,
+    /// The roles (`/S`) the elements of the sources so far have that their own source's role map
+    /// doesn't map. Another source's role map mapping one would change what those elements are.
+    unmapped: HashSet<Vec<u8>>,
+    /// The document language: the first tagged source's `/Lang`, unless a tagged source has none
+    /// (see `lang_missing`).
+    lang: Option<Vec<u8>>,
+    /// The top-level elements of the sources in the document's language, and that language: they
+    /// get it on their own when the document ends up with none (see `lang_missing`).
+    in_document_lang: Vec<(ObjRef, Vec<u8>)>,
+    /// Whether a tagged source that brought elements has no `/Lang`, before or after the one that
+    /// gives the document's: the document gets no language then, since it would be read into that
+    /// source, and each source's language goes on its own elements.
+    lang_missing: bool,
+    /// How many sources were added.
+    sources: usize,
+    /// The PDF/UA identification every source declares so far (`None` once one doesn't, isn't
+    /// tagged, or didn't come along whole).
+    ua: Option<UaId>,
+    /// The first source's title, which a PDF/UA claim needs (ISO 14289-1 7.1).
+    title: Option<String>,
+    /// The copied namespaces of every source (each source's own copies), for the root's
+    /// `/Namespaces`.
+    namespaces: Vec<ObjRef>,
 }
 
-/// What became of an element.
-enum Kept {
-    /// Copied, with content on the pages copied; whether some of its content was left behind.
-    Full { element: ObjRef, lost: bool },
-    /// Copied, and it had no content in the source either: an empty table cell.
-    Empty(ObjRef),
-    /// Left behind with its pages.
-    Gone,
+/// Marked content of one page or form XObject: its IDs and their elements.
+type Marked = Vec<(i64, ObjRef)>;
+
+/// One source being carried: its document, what was copied from it, and the new tree's pieces.
+struct Walk<'a> {
+    src: &'a Document,
+    /// Whether every page of the source was copied. A source that gave only some of its pages
+    /// brings none of its attached files, as Combine takes none then, even those an element names.
+    whole: bool,
+    /// Source page → its copy (the first copy, for a page listed twice).
+    pages: &'a HashMap<ObjRef, ObjRef>,
+    /// Every source object the pages brought along → its copy.
+    objects: &'a HashMap<ObjRef, ObjRef>,
+    /// Source objects copied here (attribute dictionaries and the like) → their copies.
+    values: HashMap<ObjRef, ObjRef>,
+    /// Source elements visited, and the copies of those kept.
+    seen: HashSet<ObjRef>,
+    elements: HashMap<ObjRef, ObjRef>,
+    /// Copied elements whose `/Ref` names other elements (PDF 2.0), resolved at the end.
+    refs: Vec<(ObjRef, Object)>,
+    /// The content each copied page or form XObject holds: its marked-content IDs and their
+    /// elements, in the order first seen, and the length of its parent-tree array.
+    marked: Vec<(ObjRef, Marked, usize)>,
+    marked_at: HashMap<ObjRef, usize>,
+    /// The parent tree's array entries, this source's and the earlier ones'.
+    slots: usize,
+    /// The copied elements, in the order copied.
+    order: Vec<ObjRef>,
+    /// Copied objects named by an object reference, and their element (the first one).
+    objrs: Vec<(ObjRef, ObjRef)>,
+    objr_seen: HashSet<ObjRef>,
+    /// Entries read so far, against [`MAX_NODES`].
+    nodes: usize,
+    /// Whether anything was left out other than content on pages not copied.
+    cut: bool,
+    /// The copied namespaces: the source root's `/Namespaces` and the elements' `/NS`, once each.
+    namespaces: Vec<ObjRef>,
+    namespace_seen: HashSet<ObjRef>,
+    /// Namespaces written as direct dictionaries → the object each was made, by namespace name:
+    /// equal ones share one.
+    direct_namespaces: HashMap<Vec<u8>, (Dict, ObjRef)>,
+    /// Indirect `/Ref` arrays already remapped → their copies, which the elements sharing one share.
+    ref_arrays: HashMap<ObjRef, Option<ObjRef>>,
+    /// The copies of table cells that were empty in the source too, and what they are copies of.
+    blank_cells: HashMap<ObjRef, Option<ObjRef>>,
+    /// The copies of elements with a part of their content on pages not copied.
+    partial: HashSet<ObjRef>,
+    /// How many values were left out by the depth or work limits so far: a copy made while it grew
+    /// is incomplete, so a later use of the same object doesn't reuse it.
+    left_out: usize,
 }
 
 impl Tags {
-    /// Take in the tags of `src`, whose pages `imported` brought into `dst`; `whole`: all of them.
-    pub(super) fn add(&mut self, dst: &mut Document, src: &Document, imported: &Imported, whole: bool) -> Result<(), OrganizeError> {
-        self.add_reached(dst, src, imported, whole, None)
+    /// Carry `src`'s structure tree into `out`, after its pages were copied (`pages`: source page
+    /// → copy; `objects`: source object → copy). `whole`: every page of `src` was copied.
+    pub(super) fn add(
+        &mut self,
+        out: &mut Document,
+        src: &Document,
+        pages: &HashMap<ObjRef, ObjRef>,
+        objects: &HashMap<ObjRef, ObjRef>,
+        whole: bool,
+    ) -> Result<(), OrganizeError> {
+        let first = self.sources == 0;
+        self.sources = self.sources.saturating_add(1);
+        let catalog = src.root().and_then(|r| src.get(r).as_dict().cloned()).unwrap_or_default();
+        let claimed = UaId::of(src, &catalog);
+        if first {
+            self.ua = claimed.clone();
+            self.title = crate::info(src, "Title").filter(|t| !t.trim().is_empty());
+        } else if self.ua != claimed {
+            self.ua = None;
+        }
+        let root = catalog.get(b"StructTreeRoot").map(|r| src.resolve(r)).and_then(|r| r.as_dict().cloned());
+        let mark_info = catalog.get(b"MarkInfo").map(|m| src.resolve(m)).and_then(|m| m.as_dict().cloned()).unwrap_or_default();
+        let flag = |key: &[u8]| mark_info.get(key).is_some_and(|v| matches!(&*src.resolve(v), Object::Bool(true)));
+        let marked = flag(b"Marked");
+        let Some(root) = root else {
+            self.ua = None;
+            clear_stale_keys(out, objects, &HashSet::new())?;
+            return Ok(());
+        };
+        // Tags marked doubtful don't meet PDF/UA, and the result says so too.
+        let suspects = flag(b"Suspects");
+        if !whole || !marked || suspects {
+            self.ua = None;
+        }
+        self.marked |= marked;
+        self.suspects |= suspects;
+        self.user_properties |= flag(b"UserProperties");
+        let document = match self.document {
+            Some(d) => d,
+            None => {
+                let d = out.add(Object::Null);
+                self.document = Some(d);
+                // No source's role map may give the new `Document` another meaning.
+                self.unmapped.insert(b"Document".to_vec());
+                d
+            }
+        };
+        let mut walk = Walk::new(src, pages, objects, self.slots, whole);
+        let lang = catalog.get(b"Lang").and_then(|l| src.resolve(l).as_string().map(|s| s.bytes.clone())).filter(|l| !l.is_empty());
+        // The document's language is the first tagged source's, when none before it lacked one:
+        // otherwise it would be read into the source that has none. Any other language goes on the
+        // source's own top-level elements.
+        let own_lang = match (&self.lang, &lang) {
+            (None, Some(l)) if !self.lang_missing => {
+                self.lang = Some(l.clone());
+                None
+            }
+            (doc, Some(l)) if doc.as_ref() != Some(l) => Some(l.clone()),
+            _ => None,
+        };
+        let kids_before = self.kids.len();
+        // The namespaces first, so the elements' `/NS` share their copies.
+        for ns in list(src, root.get(b"Namespaces")) {
+            let copy = walk.value(out, &ns, 0)?;
+            walk.namespace_value(out, copy);
+        }
+        for kid in list(src, root.get(b"K")) {
+            if let Some(copy) = walk.element(out, &kid, document, None, 0, whole)? {
+                let held = out.get(copy).as_dict().cloned().unwrap_or_default();
+                if held.name(b"S") == Some(b"Document") && !standard_namespace(out, held.get(b"NS")) {
+                    // `Part` means what it should only in a standard namespace: in another, the
+                    // renamed element names something else.
+                    self.ua = None;
+                }
+                if let (None, Some(l)) = (&own_lang, &lang) {
+                    self.in_document_lang.push((copy, l.clone()));
+                }
+                out.update_dict(copy, |d| {
+                    if d.name(b"S") == Some(b"Document") {
+                        d.set(b"S".to_vec(), Object::name("Part"));
+                    }
+                    if let Some(l) = &own_lang
+                        && !d.contains(b"Lang")
+                    {
+                        d.set(b"Lang".to_vec(), Object::String(PdfString { bytes: l.clone(), hex: false }));
+                    }
+                })?;
+                self.kids.push(Object::Ref(copy));
+            }
+        }
+        self.spans.push((self.kids.len().saturating_sub(kids_before), pages.values().copied().collect()));
+        if lang.is_none() && self.kids.len() > kids_before {
+            self.lang_missing = true;
+        }
+        // The IDs before the class map, whose attributes may name them (`/Headers`).
+        let tree_ids = walk.ids_from(root.get(b"IDTree"));
+        let renamed_ids = unique_ids(out, &walk.order, tree_ids, self)?;
+        let mut headers_done = HashSet::new();
+        // The values read comparing this source's classes with the earlier ones'.
+        let mut compared = 0;
+        // This source's class names an earlier source gives other attributes → their new names.
+        let mut renamed_classes: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+        self.merge_roles(out, &mut walk, root.get(b"RoleMap"))?;
+        if let Some(theirs) = root.get(b"ClassMap").map(|m| src.resolve(m)).and_then(|m| m.as_dict().cloned()) {
+            let map = &mut self.class_map;
+            for (name, value) in theirs.iter() {
+                let mut target = name.clone();
+                if let Some(earlier) = map.get(name) {
+                    let mut comparison = Comparison { out, src, renamed_ids: &renamed_ids, compared: &mut compared };
+                    if comparison.same(earlier, value, 0, false) {
+                        continue;
+                    }
+                    // A class the earlier source gives other attributes: this source's takes a
+                    // free name, and its elements' `/C` follow, so each keeps its own attributes.
+                    target = free_name(name, |n| map.contains(n) || theirs.contains(n));
+                    renamed_classes.insert(name.clone(), target.clone());
+                }
+                // With the elements' cache and budget: entries sharing a value share one copy.
+                let mut copied = walk.value(out, value, 0)?;
+                if !renamed_ids.is_empty()
+                    && let Some(renamed) = rename_in_attributes(out, &copied, &renamed_ids, &mut headers_done)
+                {
+                    copied = renamed;
+                }
+                map.set(target, copied);
+            }
+        }
+        if !renamed_classes.is_empty() {
+            rename_classes(out, &walk.order, &renamed_classes)?;
+        }
+        walk.resolve_refs(out)?;
+        if walk.cut || walk.nodes > MAX_NODES {
+            self.ua = None;
+        }
+        walk.finish(out, self)
     }
 
-    /// [`Tags::add`], looking only at the elements among `reach` ([`Reach::of`]) and, in short
-    /// lists, at the empty ones beside them: a file split into hundreds of parts isn't read whole
-    /// for each.
-    pub(super) fn add_reached(
-        &mut self,
-        dst: &mut Document,
-        src: &Document,
-        imported: &Imported,
-        whole: bool,
-        reach: Option<HashSet<ObjRef>>,
-    ) -> Result<(), OrganizeError> {
-        self.files = self.files.saturating_add(1);
-        let catalog = src.root().and_then(|r| src.get(r).as_dict().cloned()).unwrap_or_default();
-        let lang = catalog.get(b"Lang").and_then(|l| src.resolve(l).as_string().cloned()).filter(|l| !l.bytes.is_empty());
-        // Copied forms still say where the source's parent tree lists them.
-        for copy in imported.objects.values() {
-            if dst.get(*copy).as_dict().is_some_and(|d| d.contains(b"StructParents") || d.contains(b"StructParent")) {
-                dst.update_dict(*copy, |d| {
-                    d.remove(b"StructParents");
-                    d.remove(b"StructParent");
+    /// Merge a tagged source's `/RoleMap` (`map`) into the combined one: the first source's entry
+    /// for a role stands. Another source's elements of a role it maps differently take a new role
+    /// name; when it has elements of that role that its own map leaves alone (and the other way
+    /// round), they change meaning. The result isn't said to meet PDF/UA in either case. `walk` holds the source's
+    /// copied elements.
+    fn merge_roles(&mut self, out: &mut Document, walk: &mut Walk<'_>, map: Option<&Object>) -> Result<(), OrganizeError> {
+        let src = walk.src;
+        let theirs = map.map(|m| src.resolve(m)).and_then(|m| m.as_dict().cloned()).unwrap_or_default();
+        let mut mapped: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        for (name, value) in theirs.iter() {
+            if !walk.spend() {
+                break;
+            }
+            // A role maps to a name, which may be held indirectly; anything else there is junk.
+            if let Object::Name(target) = &*src.resolve(value) {
+                mapped.push((name.clone(), target.clone()));
+            }
+        }
+        // The roles this source's elements have that its own map doesn't change.
+        let own: HashSet<&[u8]> = mapped.iter().map(|(name, _)| name.as_slice()).collect();
+        let mut unmapped: HashSet<Vec<u8>> = HashSet::new();
+        for copy in &walk.order {
+            let role = out.get(*copy).as_dict().and_then(|d| d.get(b"S")).and_then(|s| out.resolve(s).as_name().map(<[u8]>::to_vec));
+            if let Some(role) = role.filter(|r| !own.contains(r.as_slice())) {
+                unmapped.insert(role);
+            }
+        }
+        if unmapped.iter().any(|role| self.role_map.contains(role)) || mapped.iter().any(|(role, _)| self.unmapped.contains(role)) {
+            self.ua = None;
+        }
+        // The first source's entry for a role stands. This source's elements of it take a free name with
+        // their own meaning (`Heading-2`), so its headings are not read as the first one's paragraphs.
+        let mut renamed: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+        for (name, target) in &mapped {
+            if self.role_map.get(name).is_some_and(|earlier| earlier.as_name() != Some(target.as_slice())) {
+                self.ua = None;
+                let free = free_name(name, |n| self.role_map.contains(n) || theirs.contains(n) || unmapped.contains(n));
+                renamed.insert(name.clone(), free);
+            }
+        }
+        for (name, target) in mapped {
+            let [name, target] = [name, target].map(|n| renamed.get(&n).cloned().unwrap_or(n));
+            self.role_map.set(name, Object::Name(target));
+        }
+        if !renamed.is_empty() {
+            for copy in &walk.order {
+                let new = out.get(*copy).as_dict().filter(|d| !d.contains(b"NS")).and_then(|d| renamed.get(d.name(b"S")?).cloned());
+                if let Some(new) = new {
+                    out.update_dict(*copy, |d| d.set(b"S".to_vec(), Object::Name(new)))?;
+                }
+            }
+        }
+        self.unmapped.extend(unmapped);
+        Ok(())
+    }
+
+    /// The result no longer meets PDF/UA whatever the sources are. Combine says so when a file's
+    /// pages are reordered or one is listed twice (the tags keep the file's order, and a second
+    /// copy is untagged) or when interleaving could split a logical unit such as a table.
+    pub(super) fn drop_claim(&mut self) {
+        self.ua = None;
+    }
+
+    /// Write the combined structure tree into `out`, if any source was tagged, and the PDF/UA
+    /// identification's part when every source keeps it (see the module notes).
+    pub(super) fn finish(mut self, out: &mut Document, runs: Option<&HashMap<ObjRef, usize>>) -> Result<Option<UaId>, OrganizeError> {
+        let Some(document) = self.document else { return Ok(None) };
+        if self.kids.is_empty() {
+            // No source brought an element (the pages taken from the tagged ones had no tags):
+            // the result is untagged, and says nothing of tags or a language.
+            out.free(document);
+            return Ok(None);
+        }
+        let catalog = out.root().ok_or(OrganizeError::NoPageTree)?;
+        // A source without a language would be read in the document's, so there is none: the
+        // sources in it name it on their own elements.
+        let lang = if self.lang_missing { None } else { self.lang };
+        if self.lang_missing {
+            for (kid, l) in self.in_document_lang {
+                out.update_dict(kid, |d| {
+                    if !d.contains(b"Lang") {
+                        d.set(b"Lang".to_vec(), Object::String(PdfString { bytes: l, hex: false }));
+                    }
                 })?;
             }
         }
-        let root = catalog.get(b"StructTreeRoot").and_then(|r| src.dict(r));
-        let marked = catalog.get(b"MarkInfo").and_then(|m| src.dict(m)).and_then(|m| m.get(b"Marked").cloned());
-        let is_marked = marked.is_some_and(|m| matches!(*src.resolve(&m), Object::Bool(true)));
-        let Some(root) = root else {
-            self.lang_of(lang, dst, &[])?;
-            return Ok(());
-        };
-        let map: HashMap<ObjRef, ObjRef> = imported.objects.iter().chain(&imported.page_map).map(|(a, b)| (*a, *b)).collect();
-        let mut from = Source {
-            src,
-            copier: Copier::new(src, map, imported.page_map.clone()),
-            seen: HashSet::new(),
-            copied: HashMap::new(),
-            refs: Vec::new(),
-            gone: HashSet::new(),
-            made: Vec::new(),
-            partial: !whole,
-            reach,
-            renamed_roles: HashMap::new(),
-            renamed_classes: HashMap::new(),
-            id_suffix: Vec::new(),
-            marked: Vec::new(),
-            objects: Vec::new(),
-            ids: Vec::new(),
-        };
-        let roles = root.get(b"RoleMap").and_then(|m| src.dict(m)).unwrap_or_default();
-        let classes = root.get(b"ClassMap").and_then(|m| src.dict(m)).unwrap_or_default();
-        let roles = Dict::from_iter(roles.iter().filter_map(|(k, v)| Some((k.clone(), Object::Name(src.resolve(v).as_name()?.to_vec())))));
-        from.renamed_roles = renames(&self.roles, &roles);
-        if !self.ids.is_empty() {
-            from.id_suffix = format!("-{}", self.files).into_bytes();
+        if let Some(runs) = runs {
+            self.ua = None;
+            self.kids = runs::ordered(out, runs, self.kids, &self.spans, &mut self.parents)?;
         }
-        // Classes are attribute objects, copied like any other.
-        let mut copied_classes = Dict::new();
-        for (k, v) in classes.iter() {
-            copied_classes.set(k.clone(), from.copier.copy_value(dst, v, None)?);
-        }
-        from.renamed_classes = renames(&self.classes, &copied_classes);
-
-        let kids = root.get(b"K").map(|k| src.resolve(k));
-        let single = root.get(b"K").cloned();
-        let list = match kids.as_deref() {
-            Some(Object::Array(a)) => a.clone(),
-            Some(_) => single.into_iter().collect(),
-            None => Vec::new(),
-        };
-        let mut top = Vec::new();
-        for kid in &list {
-            match from.element(dst, kid, None, 0) {
-                Ok(Kept::Full { element, .. }) => top.push(element),
-                Ok(Kept::Empty(element)) => from.discard(dst, element, &[]),
-                Ok(Kept::Gone) => {}
-                // A tree too large or too deep to follow is left out, as every file's was before.
-                Err(TooLarge) => {
-                    from.made.iter().for_each(|r| dst.free(*r));
-                    return self.lang_of(lang, dst, &[]);
+        let root = out.add(Object::Null);
+        let mut element = Dict::new();
+        element.set(b"Type".to_vec(), Object::name("StructElem"));
+        element.set(b"S".to_vec(), Object::name("Document"));
+        element.set(b"P".to_vec(), Object::Ref(root));
+        element.set(b"K".to_vec(), Object::Array(self.kids));
+        let mut namespaces = self.namespaces;
+        // With namespaces, the new `Document` is in the PDF 2.0 standard structure namespace: the
+        // sources' copy of it, or a new one.
+        if !namespaces.is_empty() {
+            let pdf2 = namespaces.iter().copied().find(|ns| namespace_name(out, *ns).as_deref() == Some(PDF2_NAMESPACE));
+            let pdf2 = match pdf2 {
+                Some(ns) => ns,
+                None => {
+                    let mut ns = Dict::new();
+                    ns.set(b"Type".to_vec(), Object::name("Namespace"));
+                    ns.set(b"NS".to_vec(), Object::String(PdfString { bytes: PDF2_NAMESPACE.to_vec(), hex: false }));
+                    let ns = out.add(Object::Dict(ns));
+                    namespaces.push(ns);
+                    ns
                 }
-            }
+            };
+            element.set(b"NS".to_vec(), Object::Ref(pdf2));
         }
-        from.ids.retain(|(_, element)| !from.gone.contains(element));
-        let resolved: Vec<(ObjRef, Vec<Object>)> = from
-            .refs
-            .iter()
-            .filter(|(element, _)| !from.gone.contains(element))
-            .map(|(element, list)| {
-                let list = src.resolve(list);
-                let named = list.as_array().into_iter().flatten().filter_map(Object::as_ref);
-                (*element, named.filter_map(|r| from.copied.get(&r)).filter(|r| !from.gone.contains(r)).map(|r| Object::Ref(*r)).collect())
-            })
-            .collect();
-        for (element, named) in resolved.into_iter().filter(|(_, named)| !named.is_empty()) {
-            dst.update_dict(element, |d| d.set(b"Ref".to_vec(), Object::Array(named.clone())))?;
+        out.set(document, Object::Dict(element));
+        let next_key = self.parents.len();
+        let mut nums = Vec::with_capacity(self.parents.len().saturating_mul(2));
+        for (key, value) in self.parents {
+            nums.push(Object::Int(key));
+            nums.push(value);
         }
-        if let Some(Object::Array(a)) = root.get(b"Namespaces").map(|n| (*src.resolve(n)).clone()) {
-            for n in &a {
-                self.namespaces.push(from.copier.copy_value(dst, n, None)?);
-            }
+        let mut parent_tree = Dict::new();
+        parent_tree.set(b"Nums".to_vec(), Object::Array(nums));
+        let parent_tree = out.add(Object::Dict(parent_tree));
+        let mut tree = Dict::new();
+        tree.set(b"Type".to_vec(), Object::name("StructTreeRoot"));
+        tree.set(b"K".to_vec(), Object::Ref(document));
+        tree.set(b"ParentTree".to_vec(), Object::Ref(parent_tree));
+        tree.set(b"ParentTreeNextKey".to_vec(), Object::Int(i64::try_from(next_key).unwrap_or(i64::MAX)));
+        if !self.role_map.is_empty() {
+            tree.set(b"RoleMap".to_vec(), Object::Dict(self.role_map));
         }
-        for (k, v) in roles.iter() {
-            let value = v.as_name().unwrap_or_default();
-            self.roles.set(renamed(&from.renamed_roles, k), Object::Name(renamed(&from.renamed_roles, value)));
+        if !self.class_map.is_empty() {
+            tree.set(b"ClassMap".to_vec(), Object::Dict(self.class_map));
         }
-        for (k, v) in copied_classes.iter() {
-            self.classes.set(renamed(&from.renamed_classes, k), v.clone());
-        }
-        for (container, number, element) in from.marked {
-            self.marked.entry((container.num, container.generation)).or_default().entry(number).or_insert(element);
-        }
-        for (object, element) in from.objects {
-            self.objects.entry((object.num, object.generation)).or_insert(element);
-        }
-        for (id, element) in from.ids {
-            self.ids.entry(id).or_insert(element);
-        }
-        // A page put in twice has its tags once: its second copy is untagged.
-        let once = imported.page_map.values().collect::<HashSet<_>>().len() >= imported.pages.len();
-        if is_marked && once && !top.is_empty() {
-            self.tagged = self.tagged.saturating_add(1);
-        }
-        self.lang_of(lang, dst, &top)?;
-        self.top.extend(top);
-        Ok(())
-    }
-
-    /// The first file's language is the document's; another file's goes on its own `top` elements.
-    fn lang_of(&mut self, lang: Option<PdfString>, dst: &mut Document, top: &[ObjRef]) -> Result<(), OrganizeError> {
-        if self.files == 1 {
-            self.lang = lang;
-            return Ok(());
-        }
-        let Some(lang) = lang.filter(|l| self.lang.as_ref() != Some(l)) else { return Ok(()) };
-        for element in top {
-            dst.update_dict(*element, |d| {
-                if !d.contains(b"Lang") {
-                    d.set(b"Lang".to_vec(), Object::String(lang.clone()));
-                }
-            })?;
-        }
-        Ok(())
-    }
-
-    /// Write the tree into `dst`. The document is marked as tagged only when every file was.
-    pub(super) fn finish(self, dst: &mut Document) -> Result<(), OrganizeError> {
-        let Some(catalog) = dst.root().filter(|_| !self.top.is_empty()) else { return Ok(()) };
-        let root = dst.add(Object::Null);
-        let mut top = self.top;
-        let mut above = root;
-        if self.files > 1 {
-            above = dst.add(Object::Null);
-            let mut d = Dict::new();
-            d.set(b"Type".to_vec(), Object::name("StructElem"));
-            d.set(b"S".to_vec(), Object::name("Document"));
-            d.set(b"P".to_vec(), Object::Ref(root));
-            d.set(b"K".to_vec(), refs(&top));
-            dst.set(above, Object::Dict(d));
-        }
-        for element in &top {
-            dst.update_dict(*element, |d| d.set(b"P".to_vec(), Object::Ref(above)))?;
-        }
-        if above != root {
-            top = vec![above];
-        }
-
-        let mut next = 0i64;
-        let numbers = number(dst, &self.marked, &self.objects, &mut next)?;
-        let mut parents = Dict::new();
-        parents.set(b"Nums".to_vec(), Object::Array(numbers));
-        let parents = dst.add(Object::Dict(parents));
-
-        let mut d = Dict::new();
-        d.set(b"Type".to_vec(), Object::name("StructTreeRoot"));
-        d.set(b"K".to_vec(), refs(&top));
-        d.set(b"ParentTree".to_vec(), Object::Ref(parents));
-        d.set(b"ParentTreeNextKey".to_vec(), Object::Int(next));
-        if !self.roles.is_empty() {
-            d.set(b"RoleMap".to_vec(), Object::Dict(self.roles));
-        }
-        if !self.classes.is_empty() {
-            d.set(b"ClassMap".to_vec(), Object::Dict(self.classes));
-        }
-        if !self.namespaces.is_empty() {
-            d.set(b"Namespaces".to_vec(), Object::Array(self.namespaces));
+        if !namespaces.is_empty() {
+            tree.set(b"Namespaces".to_vec(), Object::Array(namespaces.into_iter().map(Object::Ref).collect()));
         }
         if !self.ids.is_empty() {
-            d.set(b"IDTree".to_vec(), id_tree(dst, &self.ids));
+            let mut ids = self.ids;
+            ids.sort_by(|a, b| a.0.cmp(&b.0));
+            let names = ids.into_iter().flat_map(|(id, r)| [Object::String(PdfString { bytes: id, hex: false }), Object::Ref(r)]).collect();
+            let mut id_tree = Dict::new();
+            id_tree.set(b"Names".to_vec(), Object::Array(names));
+            tree.set(b"IDTree".to_vec(), Object::Dict(id_tree));
         }
-        dst.set(root, Object::Dict(d));
-        let all_tagged = self.tagged == self.files;
-        dst.update_dict(catalog, |c| {
+        out.set(root, Object::Dict(tree));
+        // Only part 1 is claimed: PDF/UA-2 asks for a PDF 2.x file whose internal destinations are
+        // structure destinations, and Combine writes neither (a 1.7 header, page destinations in
+        // its bookmarks, and links rebuilt without `/SD`). The tags and namespaces stay.
+        let ua = self.ua.filter(|u| u.part != "2" && self.title.is_some());
+        let (marked, suspects, user_properties) = (self.marked, self.suspects, self.user_properties);
+        out.update_dict(catalog, |c| {
             c.set(b"StructTreeRoot".to_vec(), Object::Ref(root));
-            if all_tagged {
-                c.set(b"MarkInfo".to_vec(), Object::Dict(Dict::from_iter([(b"Marked".to_vec(), Object::Bool(true))])));
+            // Marked when a source's tags are; doubtful when a source's are.
+            let mut mark_info = Dict::new();
+            mark_info.set(b"Marked".to_vec(), Object::Bool(marked));
+            if suspects {
+                mark_info.set(b"Suspects".to_vec(), Object::Bool(true));
             }
-            if let Some(lang) = &self.lang {
-                c.set(b"Lang".to_vec(), Object::String(lang.clone()));
+            // Readers look for user-properties attributes only when this says they are there.
+            if user_properties {
+                mark_info.set(b"UserProperties".to_vec(), Object::Bool(true));
+            }
+            c.set(b"MarkInfo".to_vec(), Object::Dict(mark_info));
+            if let Some(l) = lang {
+                c.set(b"Lang".to_vec(), Object::String(PdfString { bytes: l, hex: false }));
+            }
+            if ua.is_some() {
+                // PDF/UA asks a viewer to show the title rather than the file name.
+                let mut prefs = c.get(b"ViewerPreferences").and_then(Object::as_dict).cloned().unwrap_or_default();
+                prefs.set(b"DisplayDocTitle".to_vec(), Object::Bool(true));
+                c.set(b"ViewerPreferences".to_vec(), Object::Dict(prefs));
             }
         })?;
+        if ua.is_some()
+            && let Some(title) = &self.title
+            && crate::info(out, "Title").is_none()
+        {
+            crate::set_info(out, "Title", title)?;
+        }
+        Ok(ua)
+    }
+}
+
+impl<'a> Walk<'a> {
+    /// A walk of `src` (see the fields), with `slots` parent-tree entries taken by earlier sources.
+    fn new(src: &'a Document, pages: &'a HashMap<ObjRef, ObjRef>, objects: &'a HashMap<ObjRef, ObjRef>, slots: usize, whole: bool) -> Self {
+        Walk {
+            src,
+            whole,
+            pages,
+            objects,
+            values: HashMap::new(),
+            seen: HashSet::new(),
+            elements: HashMap::new(),
+            refs: Vec::new(),
+            marked: Vec::new(),
+            marked_at: HashMap::new(),
+            slots,
+            order: Vec::new(),
+            objr_seen: HashSet::new(),
+            objrs: Vec::new(),
+            nodes: 0,
+            cut: false,
+            namespaces: Vec::new(),
+            namespace_seen: HashSet::new(),
+            direct_namespaces: HashMap::new(),
+            ref_arrays: HashMap::new(),
+            blank_cells: HashMap::new(),
+            partial: HashSet::new(),
+            left_out: 0,
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// List the copied namespace `ns` in the combined root's `/Namespaces`, once.
+    fn namespace(&mut self, ns: ObjRef) {
+        if self.namespace_seen.insert(ns) {
+            self.namespaces.push(ns);
+        }
+    }
+
+    /// List the copied namespace `ns` (what [`Walk::value`] gave: a reference, or a direct
+    /// dictionary) in the combined root's `/Namespaces`, and return what the element should name.
+    /// A direct dictionary becomes an object of its own, as the list holds objects, shared by
+    /// equal ones with the same name.
+    fn namespace_value(&mut self, out: &mut Document, ns: Object) -> Object {
+        match ns {
+            Object::Ref(r) => {
+                self.namespace(r);
+                Object::Ref(r)
+            }
+            Object::Dict(d) => {
+                let name = d.get(b"NS").and_then(|n| out.resolve(n).as_string().map(|s| s.bytes.clone())).unwrap_or_default();
+                let shared = self.direct_namespaces.get(&name).filter(|(held, _)| *held == d).map(|(_, r)| *r);
+                let r = shared.unwrap_or_else(|| {
+                    let r = out.add(Object::Dict(d.clone()));
+                    self.direct_namespaces.entry(name).or_insert((d, r));
+                    r
+                });
+                self.namespace(r);
+                Object::Ref(r)
+            }
+            other => other,
+        }
+    }
+
+    /// Point each copied element's `/Ref` at the copies of the elements it names. An indirect
+    /// array shared by many elements is remapped once and shared by their copies; each entry read
+    /// counts against [`MAX_NODES`].
+    fn resolve_refs(&mut self, out: &mut Document) -> Result<(), OrganizeError> {
+        for (copy, refs) in std::mem::take(&mut self.refs) {
+            // The budget is spent (and `cut` set): the rest are not read, nor is their array copied.
+            if self.nodes > MAX_NODES {
+                break;
+            }
+            // What is shared is the array at the end of a chain of references.
+            let shared = refs.as_ref().map(|r| last_reference(self.src, r));
+            let value = match shared.and_then(|r| self.ref_arrays.get(&r).copied()) {
+                Some(done) => done.map(Object::Ref),
+                None => {
+                    let mut kept = Vec::new();
+                    for r in list(self.src, Some(&refs)) {
+                        if !self.spend() {
+                            break;
+                        }
+                        if let Some(c) = r.as_ref().and_then(|r| self.elements.get(&r).copied()) {
+                            kept.push(Object::Ref(c));
+                        }
+                    }
+                    let kept = (!kept.is_empty()).then_some(Object::Array(kept));
+                    match shared {
+                        Some(r) => {
+                            let held = kept.map(|k| out.add(k));
+                            self.ref_arrays.insert(r, held);
+                            held.map(Object::Ref)
+                        }
+                        None => kept,
+                    }
+                }
+            };
+            if let Some(value) = value {
+                out.update_dict(copy, |d| d.set(b"Ref".to_vec(), value))?;
+            }
+        }
         Ok(())
     }
-}
 
-/// Give each page and form of `marked`, and each annotation of `objects`, its number from `next` on,
-/// and return what the parent tree lists for them.
-fn number(
-    dst: &mut Document,
-    marked: &BTreeMap<(u32, u16), BTreeMap<usize, ObjRef>>,
-    objects: &BTreeMap<(u32, u16), ObjRef>,
-    next: &mut i64,
-) -> Result<Vec<Object>, OrganizeError> {
-    let mut numbers = Vec::new();
-    for ((num, generation), elements) in marked {
-        let last = elements.keys().next_back().copied().unwrap_or_default();
-        let list = (0..=last).map(|i| elements.get(&i).map_or(Object::Null, |r| Object::Ref(*r))).collect();
-        let list = dst.add(Object::Array(list));
-        dst.update_dict(ObjRef::new(*num, *generation), |d| d.set(b"StructParents".to_vec(), Object::Int(*next)))?;
-        numbers.extend([Object::Int(*next), Object::Ref(list)]);
-        *next = next.saturating_add(1);
-    }
-    for ((num, generation), element) in objects {
-        dst.update_dict(ObjRef::new(*num, *generation), |d| d.set(b"StructParent".to_vec(), Object::Int(*next)))?;
-        numbers.extend([Object::Int(*next), Object::Ref(*element)]);
-        *next = next.saturating_add(1);
-    }
-    Ok(numbers)
-}
-
-/// The tree of element IDs, as one list.
-fn id_tree(dst: &mut Document, ids: &BTreeMap<Vec<u8>, ObjRef>) -> Object {
-    let names = ids.iter().flat_map(|(id, r)| [Object::String(PdfString::literal(id.clone())), Object::Ref(*r)]).collect();
-    let mut tree = Dict::new();
-    tree.set(b"Names".to_vec(), Object::Array(names));
-    Object::Ref(dst.add(Object::Dict(tree)))
-}
-
-/// Insert Pages from File: the tags of the pages `imported` brought into the tagged document `dst` at
-/// page `at`, put into its tree where those pages went. A document without tags stays so: marking
-/// some of its pages would claim more for it than is there.
-pub(super) fn insert(dst: &mut Document, src: &Document, imported: &Imported, at: usize) -> Result<(), OrganizeError> {
-    let Some(catalog) = dst.root() else { return Ok(()) };
-    let found = dst.get(catalog).as_dict().and_then(|c| c.get(b"StructTreeRoot").cloned());
-    // A tree root held in the catalog itself isn't valid, and has no reference its elements could name.
-    let Some(root) = found.as_ref().and_then(Object::as_ref) else { return Ok(()) };
-    let Some(mut tree) = dst.get(root).as_dict().cloned() else { return Ok(()) };
-    let ids = ids_of(dst, tree.get(b"IDTree"));
-    // Its suffix tells the new IDs from those of files put in before.
-    let used = |n: usize| ids.keys().any(|id| id.ends_with(format!("-{n}").as_bytes()));
-    let files = (1..=ids.len().saturating_add(1)).find(|n| !used(n.saturating_add(1))).unwrap_or(1);
-    let entry = |key: &[u8]| tree.get(key).and_then(|m| dst.dict(m)).unwrap_or_default();
-    let lang = dst.get(catalog).as_dict().and_then(|c| c.get(b"Lang").cloned());
-    let mut tags = Tags {
-        roles: entry(b"RoleMap"),
-        classes: entry(b"ClassMap"),
-        ids,
-        lang: lang.and_then(|l| dst.resolve(&l).as_string().cloned()),
-        files,
-        ..Tags::default()
-    };
-    let reach = Reach::of(src).map(|r| r.on(src, imported));
-    tags.add_reached(dst, src, imported, false, reach)?;
-    if tags.top.is_empty() {
-        return Ok(());
-    }
-
-    let mut next = Reach::of(dst).and_then(|r| r.entries.keys().max().copied()).map_or(0, |n| n.saturating_add(1));
-    next = next.max(tree.int(b"ParentTreeNextKey").unwrap_or(0));
-    let first = next;
-    let numbers = number(dst, &tags.marked, &tags.objects, &mut next)?;
-    let mut parents = tree.get(b"ParentTree").and_then(|p| dst.dict(p)).unwrap_or_default();
-    let kids = parents.get(b"Kids").and_then(|k| dst.resolve(k).as_array().cloned());
-    match kids {
-        // A tree of several nodes takes one more, with the highest numbers.
-        Some(mut kids) => {
-            let mut node = Dict::new();
-            node.set(b"Limits".to_vec(), Object::Array(vec![Object::Int(first), Object::Int(next.saturating_sub(1))]));
-            node.set(b"Nums".to_vec(), Object::Array(numbers));
-            kids.push(Object::Ref(dst.add(Object::Dict(node))));
-            parents.set(b"Kids".to_vec(), Object::Array(kids));
+    /// Count one tree entry against [`MAX_NODES`]; `false` once the budget is spent.
+    fn spend(&mut self) -> bool {
+        self.nodes = self.nodes.saturating_add(1);
+        if self.nodes > MAX_NODES {
+            self.cut = true;
+            return false;
         }
-        None => {
-            let mut nums = parents.get(b"Nums").and_then(|n| dst.resolve(n).as_array().cloned()).unwrap_or_default();
-            nums.extend(numbers);
-            parents.set(b"Nums".to_vec(), Object::Array(nums));
-        }
-    }
-    tree.set(b"ParentTree".to_vec(), Object::Ref(dst.add(Object::Dict(parents))));
-    tree.set(b"ParentTreeNextKey".to_vec(), Object::Int(next));
-    for (key, map) in [(&b"RoleMap"[..], tags.roles), (b"ClassMap", tags.classes)] {
-        if !map.is_empty() {
-            tree.set(key.to_vec(), Object::Dict(map));
-        }
-    }
-    if !tags.namespaces.is_empty() {
-        let mut namespaces = tree.get(b"Namespaces").and_then(|n| dst.resolve(n).as_array().cloned()).unwrap_or_default();
-        namespaces.extend(tags.namespaces);
-        tree.set(b"Namespaces".to_vec(), Object::Array(namespaces));
-    }
-    if !tags.ids.is_empty() {
-        tree.set(b"IDTree".to_vec(), id_tree(dst, &tags.ids));
-    }
-
-    // Under the one element that holds the document, else beside its top elements.
-    let list = |dst: &Document, d: &Dict| -> Vec<Object> {
-        let Some(k) = d.get(b"K") else { return Vec::new() };
-        match &*dst.resolve(k) {
-            Object::Array(a) => a.clone(),
-            Object::Null => Vec::new(),
-            _ => vec![k.clone()],
-        }
-    };
-    let top = list(dst, &tree);
-    let document = match top.as_slice() {
-        [one] => one.as_ref().filter(|r| dst.get(*r).as_dict().is_some_and(|d| d.name(b"S") == Some(b"Document"))),
-        _ => None,
-    };
-    let above = document.unwrap_or(root);
-    let mut kids = match document {
-        Some(r) => dst.get(r).as_dict().map(|d| list(dst, d)).unwrap_or_default(),
-        None => top,
-    };
-    // Before the first element that begins on a page after the new ones.
-    let pages: HashMap<ObjRef, usize> = pdfcraft_model::pages(dst).iter().enumerate().map(|(i, p)| (p.obj, i)).collect();
-    let after = at.saturating_add(imported.pages.len());
-    let mut left = MAX_ELEMENTS;
-    let place = kids.iter().position(|k| begins_on(dst, k, None, &pages, 0, &mut left).is_some_and(|p| p >= after)).unwrap_or(kids.len());
-    kids.splice(place..place, tags.top.iter().map(|r| Object::Ref(*r)));
-    for element in &tags.top {
-        set_parent(dst, *element, above);
-    }
-    let kids = Object::Array(kids);
-    match document {
-        Some(r) => dst.update_dict(r, |d| d.set(b"K".to_vec(), kids.clone()))?,
-        None => tree.set(b"K".to_vec(), kids),
-    }
-    dst.set(root, Object::Dict(tree));
-    Ok(())
-}
-
-/// The first page an element, or content item, has something on.
-fn begins_on(doc: &Document, item: &Object, page: Option<ObjRef>, pages: &HashMap<ObjRef, usize>, depth: usize, left: &mut usize) -> Option<usize> {
-    *left = left.checked_sub(1)?;
-    let item = doc.resolve(item);
-    let number = |page: Option<ObjRef>| page.and_then(|p| pages.get(&p).copied());
-    let d = match &*item {
-        Object::Int(_) => return number(page),
-        Object::Dict(d) if depth < MAX_DEPTH => d,
-        _ => return None,
-    };
-    let page = d.reference(b"Pg").or(page);
-    match d.get(b"K").map(|k| doc.resolve(k)) {
-        Some(kids) => match &*kids {
-            Object::Array(kids) => kids.iter().find_map(|k| begins_on(doc, k, page, pages, depth.saturating_add(1), left)),
-            _ => begins_on(doc, d.get(b"K")?, page, pages, depth.saturating_add(1), left),
-        },
-        None if d.contains(b"MCID") || d.contains(b"Obj") => number(page),
-        None => None,
-    }
-}
-
-/// The element IDs the name tree `tree` lists.
-fn ids_of(doc: &Document, tree: Option<&Object>) -> BTreeMap<Vec<u8>, ObjRef> {
-    let mut out = BTreeMap::new();
-    let mut seen = HashSet::new();
-    let mut pending: Vec<Object> = tree.into_iter().cloned().collect();
-    while let Some(node) = pending.pop() {
-        if node.as_ref().is_some_and(|r| !seen.insert(r)) || out.len() > MAX_ELEMENTS {
-            continue;
-        }
-        let Some(node) = doc.dict(&node) else { continue };
-        if let Some(names) = node.get(b"Names").map(|n| doc.resolve(n)) {
-            for [id, element] in names.as_array().map_or(&[][..], |a| a.as_chunks::<2>().0) {
-                if let (Some(id), Some(element)) = (doc.resolve(id).as_string(), element.as_ref()) {
-                    out.insert(id.bytes.clone(), element);
-                }
-            }
-        }
-        if let Some(kids) = node.get(b"Kids").map(|k| doc.resolve(k)) {
-            pending.extend(kids.as_array().into_iter().flatten().cloned());
-        }
-    }
-    out
-}
-
-/// A file's parent tree, read once: which elements are on which page, form or annotation.
-pub(super) struct Reach {
-    entries: HashMap<i64, Object>,
-}
-
-impl Reach {
-    /// `None` for a file without a parent tree to go by.
-    pub(super) fn of(src: &Document) -> Option<Self> {
-        let catalog = src.root().and_then(|r| src.get(r).as_dict().cloned())?;
-        let root = src.dict(catalog.get(b"StructTreeRoot")?)?;
-        let mut entries = HashMap::new();
-        let mut seen = HashSet::new();
-        let mut pending = vec![root.get(b"ParentTree")?.clone()];
-        while let Some(node) = pending.pop() {
-            if node.as_ref().is_some_and(|r| !seen.insert(r)) || entries.len() > MAX_ELEMENTS {
-                continue;
-            }
-            let Some(node) = src.dict(&node) else { continue };
-            if let Some(nums) = node.get(b"Nums").map(|n| src.resolve(n)) {
-                for pair in nums.as_array().map_or(&[][..], |a| a.as_chunks::<2>().0) {
-                    if let Some(key) = pair[0].as_int() {
-                        entries.entry(key).or_insert_with(|| pair[1].clone());
-                    }
-                }
-            }
-            if let Some(kids) = node.get(b"Kids").map(|k| src.resolve(k)) {
-                pending.extend(kids.as_array().into_iter().flatten().cloned());
-            }
-        }
-        (!entries.is_empty()).then_some(Self { entries })
-    }
-
-    /// The elements with content on the pages, forms and annotations `imported` copied, and every
-    /// element above one.
-    pub(super) fn on(&self, src: &Document, imported: &Imported) -> HashSet<ObjRef> {
-        let mut out = HashSet::new();
-        for r in imported.page_map.keys().chain(imported.objects.keys()) {
-            let object = src.get(*r);
-            let Some(d) = object.as_dict() else { continue };
-            for key in [&b"StructParents"[..], b"StructParent"] {
-                let Some(entry) = d.int(key).and_then(|n| self.entries.get(&n)) else { continue };
-                let mut elements: Vec<ObjRef> = entry.as_ref().into_iter().collect();
-                if let Some(list) = src.resolve(entry).as_array() {
-                    elements = list.iter().filter_map(Object::as_ref).collect();
-                }
-                for element in elements {
-                    let mut at = Some(element);
-                    // Up the tree until an element met before, with all above it.
-                    while let Some(r) = at.filter(|r| out.insert(*r)) {
-                        at = src.get(r).as_dict().and_then(|d| d.reference(b"P"));
-                    }
-                }
-            }
-        }
-        out
-    }
-}
-
-/// The tree has more elements, or nests them deeper, than is followed.
-struct TooLarge;
-
-impl Source<'_> {
-    /// Copy the element `o` of the tree, under an element whose page is `page` (of the source).
-    fn element(&mut self, dst: &mut Document, o: &Object, page: Option<ObjRef>, depth: usize) -> Result<Kept, TooLarge> {
-        if depth > MAX_DEPTH || self.made.len() >= MAX_ELEMENTS {
-            return Err(TooLarge);
-        }
-        let reference = o.as_ref();
-        // An element listed twice, or above itself, is copied where it is met first.
-        if reference.is_some_and(|r| !self.seen.insert(r)) {
-            return Ok(Kept::Gone);
-        }
-        let held = self.src.resolve(o);
-        let Some(d) = held.as_dict() else { return Ok(Kept::Gone) };
-        let own_page = d.reference(b"Pg").or(page);
-        let new = dst.add(Object::Null);
-        self.made.push(new);
-
-        let kids = d.get(b"K").map(|k| (k, self.src.resolve(k)));
-        let list: &[Object] = match &kids {
-            Some((_, list)) if list.as_array().is_some() => list.as_array().map_or(&[], Vec::as_slice),
-            Some((one, _)) => std::slice::from_ref(*one),
-            None => &[],
-        };
-        let mut out: Vec<Object> = Vec::with_capacity(list.len());
-        let (mut full, mut lost) = (false, false);
-        for kid in list {
-            if list.len() > MAX_EMPTY_SIBLINGS && self.reach.as_ref().is_some_and(|known| kid.as_ref().is_some_and(|r| !known.contains(&r))) {
-                lost = true;
-                continue;
-            }
-            let resolved = self.src.resolve(kid);
-            let kept = match &*resolved {
-                Object::Int(n) => self.content(*n, own_page, None, new).then_some(Object::Int(*n)),
-                // An element says what it is (`/S`); some writers leave out the others' `/Type`.
-                Object::Dict(k) if k.name(b"Type") == Some(b"MCR") || (k.contains(b"MCID") && !k.contains(b"S")) => {
-                    self.marked_content(k, own_page, new)
-                }
-                Object::Dict(k) if k.name(b"Type") == Some(b"OBJR") || (k.contains(b"Obj") && !k.contains(b"S")) => self.object(k, new),
-                // Not on these pages, unless it is on none.
-                Object::Dict(k) if k.contains(b"K") && self.reach.as_ref().is_some_and(|known| kid.as_ref().is_some_and(|r| !known.contains(&r))) => {
-                    None
-                }
-                Object::Dict(_) => match self.element(dst, kid, own_page, depth + 1)? {
-                    Kept::Full { element, lost: below } => {
-                        lost |= below;
-                        set_parent(dst, element, new);
-                        Some(Object::Ref(element))
-                    }
-                    // Says nothing of whether this element is on the pages copied.
-                    Kept::Empty(element) => {
-                        set_parent(dst, element, new);
-                        out.push(Object::Ref(element));
-                        continue;
-                    }
-                    Kept::Gone => None,
-                },
-                _ => None,
-            };
-            match kept {
-                Some(kid) => {
-                    full = true;
-                    out.push(kid);
-                }
-                None => lost = true,
-            }
-        }
-        if self.partial && !full && lost {
-            self.discard(dst, new, &out);
-            return Ok(Kept::Gone);
-        }
-        let mut copied = self.attributes(dst, d, own_page, lost && self.partial).map_err(|_| TooLarge)?;
-        if !out.is_empty() {
-            copied.set(b"K".to_vec(), if out.len() == 1 { out.remove(0) } else { Object::Array(out) });
-        }
-        if let Some(Object::String(id)) = d.get(b"ID").map(|i| (*self.src.resolve(i)).clone()) {
-            let id = self.id(&id.bytes);
-            self.ids.push((id.clone(), new));
-            copied.set(b"ID".to_vec(), Object::String(PdfString::literal(id)));
-        }
-        dst.set(new, Object::Dict(copied));
-        if let Some(r) = reference {
-            self.copied.insert(r, new);
-        }
-        if let Some(list) = d.get(b"Ref") {
-            self.refs.push((new, list.clone()));
-        }
-        Ok(if full || !self.partial { Kept::Full { element: new, lost } } else { Kept::Empty(new) })
-    }
-
-    /// Take back the element `element` and the empty ones `kids` copied below it.
-    fn discard(&mut self, dst: &mut Document, element: ObjRef, kids: &[Object]) {
-        let mut pending: Vec<ObjRef> = kids.iter().filter_map(Object::as_ref).collect();
-        self.gone.insert(element);
-        dst.free(element);
-        while let Some(r) = pending.pop() {
-            if let Some(k) = dst.get(r).as_dict().and_then(|d| d.get(b"K")) {
-                match k {
-                    Object::Array(a) => pending.extend(a.iter().filter_map(Object::as_ref)),
-                    one => pending.extend(one.as_ref()),
-                }
-            }
-            self.gone.insert(r);
-            dst.free(r);
-        }
-    }
-
-    /// Everything of the element `d` but its place in the tree and its content.
-    fn attributes(&mut self, dst: &mut Document, d: &Dict, page: Option<ObjRef>, incomplete: bool) -> Result<Dict, OrganizeError> {
-        let mut out = Dict::new();
-        out.set(b"Type".to_vec(), Object::name("StructElem"));
-        if let Some(s) = d.get(b"S").and_then(|s| self.src.resolve(s).as_name().map(<[u8]>::to_vec)) {
-            // A name in a namespace of its own is not one the role map speaks of.
-            let s = if d.contains(b"NS") { s } else { renamed(&self.renamed_roles, &s) };
-            out.set(b"S".to_vec(), Object::Name(s));
-        }
-        if let Some(page) = page.and_then(|p| self.copier.pages.get(&p)) {
-            out.set(b"Pg".to_vec(), Object::Ref(*page));
-        }
-        for key in [&b"Lang"[..], b"R", b"Phoneme", b"PhoneticAlphabet"].into_iter().chain(REPLACEMENTS) {
-            if incomplete && REPLACEMENTS.contains(&key) {
-                continue;
-            }
-            match d.get(key).map(|v| (*self.src.resolve(v)).clone()) {
-                Some(v @ (Object::String(_) | Object::Name(_) | Object::Int(_))) => out.set(key.to_vec(), v),
-                _ => continue,
-            };
-        }
-        for key in [&b"A"[..], b"AF", b"NS"] {
-            if let Some(v) = d.get(key) {
-                // Attributes name cells by their IDs, which may be new: a copy of this element's own.
-                let v = if key == b"A" { (*self.src.resolve(v)).clone() } else { v.clone() };
-                let mut v = self.copier.copy_value(dst, &v, None)?;
-                if key == b"A" && !self.id_suffix.is_empty() {
-                    v = self.headers(dst, v);
-                }
-                out.set(key.to_vec(), v);
-            }
-        }
-        if let Some(c) = d.get(b"C") {
-            let rename = |o: &Object| match o {
-                Object::Name(n) => Object::Name(renamed(&self.renamed_classes, n)),
-                other => other.clone(),
-            };
-            match &*self.src.resolve(c) {
-                Object::Array(a) => out.set(b"C".to_vec(), Object::Array(a.iter().map(|o| rename(&self.src.resolve(o))).collect())),
-                o @ Object::Name(_) => out.set(b"C".to_vec(), rename(o)),
-                _ => {}
-            }
-        }
-        Ok(out)
-    }
-
-    fn id(&self, id: &[u8]) -> Vec<u8> {
-        [id, &self.id_suffix].concat()
-    }
-
-    /// The attributes `v` (one object or an array of them) with the cell IDs in `/Headers` as the
-    /// copied cells have them. Attribute objects given by reference are written in place.
-    fn headers(&self, dst: &Document, v: Object) -> Object {
-        let one = |o: Object| {
-            let held = dst.resolve(&o);
-            let Some(list) = held.as_dict().and_then(|d| d.get(b"Headers")).map(|h| dst.resolve(h)) else { return o };
-            let Some(list) = list.as_array() else { return o };
-            let ids = list.iter().map(|id| match id {
-                Object::String(s) => Object::String(PdfString::literal(self.id(&s.bytes))),
-                other => other.clone(),
-            });
-            let mut d = held.as_dict().cloned().unwrap_or_default();
-            d.set(b"Headers".to_vec(), Object::Array(ids.collect()));
-            Object::Dict(d)
-        };
-        match v {
-            Object::Array(a) => Object::Array(a.into_iter().map(one).collect()),
-            other => one(other),
-        }
-    }
-
-    /// Note marked content `number` of `page` (or of the copied form `form`) as `element`'s, when it
-    /// is on a page copied.
-    fn content(&mut self, number: i64, page: Option<ObjRef>, form: Option<ObjRef>, element: ObjRef) -> bool {
-        let Some(page) = page.and_then(|p| self.copier.pages.get(&p)).copied() else { return false };
-        let Some(number) = usize::try_from(number).ok().filter(|n| *n <= MAX_MCID) else { return false };
-        self.marked.push((form.unwrap_or(page), number, element));
         true
     }
 
-    /// The marked-content reference `d`, naming the copies.
-    fn marked_content(&mut self, d: &Dict, page: Option<ObjRef>, element: ObjRef) -> Option<Object> {
-        let number = d.get(b"MCID").and_then(|n| self.src.resolve(n).as_int())?;
-        let page = d.reference(b"Pg").or(page);
-        let form = match d.reference(b"Stm") {
-            Some(form) => Some(*self.copier.map.get(&form)?),
-            None => None,
+    /// The copy of the source page `page`, if it was copied.
+    fn page(&self, page: Option<&Object>) -> Option<ObjRef> {
+        page.and_then(Object::as_ref).and_then(|p| self.pages.get(&p).copied())
+    }
+
+    /// Copy the element `kid` (of the source) under `parent`, with `pg` (a source page) as the page
+    /// its content is on unless it names one; `None` when it is not kept.
+    fn element(
+        &mut self,
+        out: &mut Document,
+        kid: &Object,
+        parent: ObjRef,
+        pg: Option<&Object>,
+        depth: usize,
+        whole: bool,
+    ) -> Result<Option<ObjRef>, OrganizeError> {
+        if depth >= MAX_DEPTH {
+            self.cut = true;
+            return Ok(None);
+        }
+        if !self.spend() {
+            return Ok(None);
+        }
+        if let Some(r) = kid.as_ref()
+            && !self.seen.insert(r)
+        {
+            // Listed twice, or a cycle: an element has one parent.
+            self.cut = true;
+            return Ok(None);
+        }
+        let resolved = self.src.resolve(kid);
+        let Some(d) = resolved.as_dict().filter(|d| d.contains(b"S")).cloned() else { return Ok(None) };
+        let copy = out.add(Object::Null);
+        let pg = d.get(b"Pg").cloned().or_else(|| pg.cloned());
+        let page = self.page(pg.as_ref());
+        let mut kids = Vec::new();
+        let listed = list(self.src, d.get(b"K"));
+        for k in &listed {
+            if !self.spend() {
+                break;
+            }
+            match k {
+                Object::Int(mcid) => {
+                    if let Some(page) = page
+                        && self.content(page, *mcid, copy)
+                    {
+                        kids.push(Object::Int(*mcid));
+                    }
+                }
+                _ => {
+                    let item = self.src.resolve(k);
+                    // A marked-content ID may be held indirectly.
+                    if let Object::Int(mcid) = &*item {
+                        if let Some(page) = page
+                            && self.content(page, *mcid, copy)
+                        {
+                            kids.push(Object::Int(*mcid));
+                        }
+                        continue;
+                    }
+                    let item = item.as_dict();
+                    if let Some(item) = item.filter(|i| i.name(b"Type") == Some(b"MCR") || (i.contains(b"MCID") && !i.contains(b"S"))) {
+                        if let Some(c) = self.marked_reference(out, item, pg.as_ref(), copy) {
+                            kids.push(Object::Dict(c));
+                        }
+                    } else if let Some(item) = item.filter(|i| i.name(b"Type") == Some(b"OBJR") || (i.contains(b"Obj") && !i.contains(b"S"))) {
+                        if let Some(c) = self.object_reference(out, item, pg.as_ref(), copy) {
+                            kids.push(Object::Dict(c));
+                        }
+                    } else if let Some(c) = self.element(out, k, copy, pg.as_ref(), depth.saturating_add(1), whole)? {
+                        kids.push(Object::Ref(c));
+                    }
+                }
+            }
+        }
+        let mut partial = false;
+        if !whole {
+            // Blank cells alone are no content of their row's.
+            let blank = |k: &Object| k.as_ref().is_some_and(|k| self.blank_cells.contains_key(&k));
+            if !kids.is_empty() && kids.iter().all(blank) {
+                // The last elements copied.
+                self.order.truncate(self.order.len().saturating_sub(kids.len()));
+                for cell in kids.drain(..).filter_map(|k| k.as_ref()) {
+                    if let Some(source) = self.blank_cells.remove(&cell).flatten() {
+                        self.elements.remove(&source);
+                    }
+                    out.free(cell);
+                }
+            }
+            partial = kids.len() < listed.len() || kids.iter().filter_map(Object::as_ref).any(|k| self.partial.contains(&k));
+            if listed.is_empty() && matches!(d.name(b"S"), Some(b"TD" | b"TH")) {
+                self.blank_cells.insert(copy, kid.as_ref());
+            }
+        }
+        // An element with none of its content left goes; one that never had any (an empty
+        // section) stays when its whole source came along. In a whole source, one that lists
+        // content that can't be carried goes too, and the tree counts as cut off.
+        if kids.is_empty() && !(listed.is_empty() && (whole || self.blank_cells.contains_key(&copy))) {
+            if whole {
+                self.cut = true;
+            }
+            out.free(copy);
+            return Ok(None);
+        }
+        let mut e = Dict::new();
+        for (k, v) in d.iter() {
+            match k.as_slice() {
+                b"P" | b"K" | b"Pg" => {}
+                b"Ref" => self.refs.push((copy, v.clone())),
+                // The attached files an element names come with the whole file, like the others.
+                b"AF" if !self.whole => {}
+                // The text stands for content that isn't here.
+                b"Alt" | b"ActualText" | b"E" if partial => {}
+                _ => {
+                    let mut v = self.value(out, v, 0)?;
+                    if k.as_slice() == b"NS" {
+                        v = self.namespace_value(out, v);
+                    }
+                    e.set(k.clone(), v);
+                }
+            }
+        }
+        e.set(b"P".to_vec(), Object::Ref(parent));
+        if d.contains(b"Pg")
+            && let Some(page) = page
+        {
+            e.set(b"Pg".to_vec(), Object::Ref(page));
+        }
+        if !kids.is_empty() {
+            e.set(b"K".to_vec(), Object::Array(kids));
+        }
+        out.set(copy, Object::Dict(e));
+        if let Some(r) = kid.as_ref() {
+            self.elements.insert(r, copy);
+        }
+        self.order.push(copy);
+        if partial {
+            self.partial.insert(copy);
+        }
+        Ok(Some(copy))
+    }
+
+    /// Record marked content `mcid` of the copied page or form XObject `owner` as `element`'s.
+    fn content(&mut self, owner: ObjRef, mcid: i64, element: ObjRef) -> bool {
+        let Some(len) = usize::try_from(mcid).ok().filter(|_| mcid <= MAX_MCID).map(|m| m.saturating_add(1)) else {
+            self.cut = true;
+            return false;
         };
-        if !self.content(number, page, form, element) {
+        let at = self.marked_at.get(&owner).copied();
+        let held = at.and_then(|at| self.marked.get(at)).map_or(0, |(_, _, held)| *held);
+        // The owner's array grows to hold this ID within the budget for all owners, or not at all.
+        let more = len.saturating_sub(held);
+        if more > MAX_PARENT_SLOTS.saturating_sub(self.slots) {
+            self.cut = true;
+            return false;
+        }
+        self.slots = self.slots.saturating_add(more);
+        let at = match at {
+            Some(at) => at,
+            None => {
+                self.marked.push((owner, Vec::new(), 0));
+                self.marked_at.insert(owner, self.marked.len() - 1);
+                self.marked.len() - 1
+            }
+        };
+        if let Some((_, list, held)) = self.marked.get_mut(at) {
+            list.push((mcid, element));
+            *held = (*held).max(len);
+        }
+        true
+    }
+
+    /// A marked-content reference's copy, its content recorded, or `None` when its page or stream
+    /// was not copied.
+    fn marked_reference(&mut self, out: &Document, item: &Dict, pg: Option<&Object>, element: ObjRef) -> Option<Dict> {
+        let mcid = item.get(b"MCID").and_then(|m| self.src.resolve(m).as_int())?;
+        let page = self.page(item.get(b"Pg").or(pg))?;
+        let mut c = Dict::new();
+        c.set(b"Type".to_vec(), Object::name("MCR"));
+        if item.contains(b"Pg") {
+            c.set(b"Pg".to_vec(), Object::Ref(page));
+        }
+        let owner = match item.get(b"Stm") {
+            Some(stm) => {
+                let stm = stm.as_ref().and_then(|s| self.objects.get(&s).copied())?;
+                // The stream's key goes on its copy: that must be a stream (the copier leaves
+                // null for an object the source doesn't have).
+                if !matches!(&*out.get(stm), Object::Stream(_)) {
+                    self.cut = true;
+                    return None;
+                }
+                c.set(b"Stm".to_vec(), Object::Ref(stm));
+                if let Some(own) = item.get(b"StmOwn").and_then(Object::as_ref).and_then(|o| self.objects.get(&o).copied()) {
+                    c.set(b"StmOwn".to_vec(), Object::Ref(own));
+                }
+                stm
+            }
+            None => page,
+        };
+        if !self.content(owner, mcid, element) {
             return None;
         }
-        let mut out = Dict::new();
-        out.set(b"Type".to_vec(), Object::name("MCR"));
-        out.set(b"Pg".to_vec(), Object::Ref(*self.copier.pages.get(&page?)?));
-        out.set(b"MCID".to_vec(), Object::Int(number));
-        if let Some(form) = form {
-            out.set(b"Stm".to_vec(), Object::Ref(form));
+        c.set(b"MCID".to_vec(), Object::Int(mcid));
+        Some(c)
+    }
+
+    /// An object reference's copy, or `None` when its object was not copied, or its copy is not a
+    /// dictionary or stream (the copier leaves null for an object the source doesn't have, and
+    /// that can't take a parent-tree key): the tree counts as cut off then.
+    fn object_reference(&mut self, out: &Document, item: &Dict, pg: Option<&Object>, element: ObjRef) -> Option<Dict> {
+        let obj = item.get(b"Obj").and_then(Object::as_ref)?;
+        let copy = self.objects.get(&obj).copied().or_else(|| self.pages.get(&obj).copied())?;
+        if !matches!(&*out.get(copy), Object::Dict(_) | Object::Stream(_)) {
+            self.cut = true;
+            return None;
         }
-        Some(Object::Dict(out))
-    }
-
-    /// The object reference `d` (an annotation or image that is an element's content), naming the
-    /// copy.
-    fn object(&mut self, d: &Dict, element: ObjRef) -> Option<Object> {
-        let object = *self.copier.map.get(&d.reference(b"Obj")?)?;
-        self.objects.push((object, element));
-        let mut out = Dict::new();
-        out.set(b"Type".to_vec(), Object::name("OBJR"));
-        out.set(b"Obj".to_vec(), Object::Ref(object));
-        if let Some(page) = d.reference(b"Pg").and_then(|p| self.copier.pages.get(&p)) {
-            out.set(b"Pg".to_vec(), Object::Ref(*page));
+        // An object can come along with a copied page (a form XObject in shared resources) while
+        // the reference names its rendering on a page left out: the reference goes with its page.
+        let pg = item.get(b"Pg").or(pg);
+        let page = self.page(pg);
+        if pg.is_some() && page.is_none() {
+            return None;
         }
-        Some(Object::Dict(out))
+        let mut c = Dict::new();
+        c.set(b"Type".to_vec(), Object::name("OBJR"));
+        c.set(b"Obj".to_vec(), Object::Ref(copy));
+        if let Some(page) = page
+            && item.contains(b"Pg")
+        {
+            c.set(b"Pg".to_vec(), Object::Ref(page));
+        }
+        if self.objr_seen.insert(copy) {
+            self.objrs.push((copy, element));
+        }
+        Some(c)
+    }
+
+    /// The source's ID tree entries whose elements were copied (the IDs as the elements name them
+    /// are what matters; the tree is read for the IDs of elements that don't).
+    /// Each node and each entry read counts against [`MAX_NODES`], so nodes sharing one array of
+    /// entries can't make the read grow with the square of the file; the tree counts as cut off
+    /// where it stops.
+    fn ids_from(&mut self, tree: Option<&Object>) -> Vec<(Vec<u8>, ObjRef)> {
+        // How deep a name tree's nodes may nest.
+        const MAX_TREE_DEPTH: usize = 32;
+        let src = self.src;
+        let mut found = Vec::new();
+        let mut seen: HashSet<ObjRef> = HashSet::new();
+        let mut todo: Vec<(Object, usize)> = tree.map(|t| (t.clone(), 0)).into_iter().collect();
+        while let Some((node, depth)) = todo.pop() {
+            if depth > MAX_TREE_DEPTH || node.as_ref().is_some_and(|r| !seen.insert(r)) {
+                continue;
+            }
+            if !self.spend() {
+                break;
+            }
+            let node = src.resolve(&node);
+            let Some(d) = node.as_dict() else { continue };
+            if let Some(names) = d.get(b"Names").map(|n| src.resolve(n)) {
+                for pair in names.as_array().map(Vec::as_slice).unwrap_or_default().chunks(2) {
+                    if !self.spend() {
+                        return found;
+                    }
+                    if let [k, v] = pair
+                        && let Some(id) = src.resolve(k).as_string().map(|s| s.bytes.clone())
+                        && let Some(element) = v.as_ref().and_then(|v| self.elements.get(&v).copied())
+                    {
+                        found.push((id, element));
+                    }
+                }
+            }
+            if let Some(kids) = d.get(b"Kids").map(|k| src.resolve(k)) {
+                // Pushed last first, so the nodes are read in order.
+                let kids = kids.as_array().map(Vec::as_slice).unwrap_or_default();
+                let mut next = Vec::new();
+                for kid in kids {
+                    if !self.spend() {
+                        return found;
+                    }
+                    next.push((kid.clone(), depth.saturating_add(1)));
+                }
+                todo.extend(next.into_iter().rev());
+            }
+        }
+        found
+    }
+
+    /// Give the copied pages, streams and objects their new parent-tree keys, and hand the
+    /// entries to `tags`.
+    fn finish(self, out: &mut Document, tags: &mut Tags) -> Result<(), OrganizeError> {
+        let mut keyed = HashSet::new();
+        // Keys run 0, 1, 2… across the sources, one per entry.
+        let next = |tags: &Tags| i64::try_from(tags.parents.len()).unwrap_or(i64::MAX);
+        tags.slots = self.slots;
+        for (owner, list, len) in self.marked {
+            let key = next(tags);
+            // `len` was counted against MAX_PARENT_SLOTS as the content was recorded.
+            let mut parents = vec![Object::Null; len];
+            for (mcid, element) in list {
+                if let Some(slot) = usize::try_from(mcid).ok().and_then(|m| parents.get_mut(m))
+                    && matches!(slot, Object::Null)
+                {
+                    *slot = Object::Ref(element);
+                }
+            }
+            set_key(out, owner, b"StructParents", key)?;
+            keyed.insert(owner);
+            tags.parents.push((key, Object::Array(parents)));
+        }
+        for (owner, element) in self.objrs {
+            let key = next(tags);
+            set_key(out, owner, b"StructParent", key)?;
+            keyed.insert(owner);
+            tags.parents.push((key, Object::Ref(element)));
+        }
+        tags.namespaces.extend(self.namespaces);
+        clear_stale_keys(out, self.objects, &keyed)
     }
 }
 
-fn set_parent(dst: &mut Document, element: ObjRef, parent: ObjRef) {
-    let mut d = dst.get(element).as_dict().cloned().unwrap_or_default();
-    d.set(b"P".to_vec(), Object::Ref(parent));
-    dst.set(element, Object::Dict(d));
+/// Give the copied elements (`order`) IDs no element of the combined tree has yet, and list them
+/// in `tags`' ID tree. An element's ID is its `/ID`, or else the one the source's ID tree gives it
+/// (`tree`). One an earlier element already has becomes `ID-2` (or the next number free), and the
+/// table headers (`/Headers` in the elements' attributes) that named it name the new one. Returns
+/// the IDs that changed and their new ones, for the class map's attributes.
+fn unique_ids(
+    out: &mut Document,
+    order: &[ObjRef],
+    tree: Vec<(Vec<u8>, ObjRef)>,
+    tags: &mut Tags,
+) -> Result<HashMap<Vec<u8>, Vec<u8>>, OrganizeError> {
+    let mut from_tree: HashMap<ObjRef, Vec<u8>> = HashMap::new();
+    for (id, copy) in tree {
+        from_tree.entry(copy).or_insert(id);
+    }
+    let named: Vec<(ObjRef, Vec<u8>, bool)> = order
+        .iter()
+        .filter_map(|copy| {
+            // The `/ID` may be held indirectly.
+            let own = out.get(*copy).as_dict().and_then(|d| d.get(b"ID")).and_then(|v| out.resolve(v).as_string().map(|s| s.bytes.clone()));
+            match own {
+                Some(id) => Some((*copy, id, true)),
+                None => from_tree.get(copy).map(|id| (*copy, id.clone(), false)),
+            }
+        })
+        .collect();
+    let own: HashSet<Vec<u8>> = named.iter().map(|(_, id, _)| id.clone()).collect();
+    let mut renamed: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+    let mut here: HashSet<Vec<u8>> = HashSet::new();
+    for (copy, id, on_element) in named {
+        let first_here = here.insert(id.clone());
+        let new = if tags.seen_ids.contains(&id) {
+            // The numbers before the next one for this ID are taken (by this or an earlier source:
+            // a number skipped for being one of this source's IDs ends up taken too).
+            let mut n: u64 = tags.next_suffix.get(&id).copied().unwrap_or(2);
+            let fresh = loop {
+                let mut candidate = id.clone();
+                candidate.extend_from_slice(format!("-{n}").as_bytes());
+                if !tags.seen_ids.contains(&candidate) && !own.contains(&candidate) {
+                    break candidate;
+                }
+                n = n.saturating_add(1);
+            };
+            tags.next_suffix.insert(id.clone(), n.saturating_add(1));
+            // A reference to the ID means the first of this source's elements that has it.
+            if first_here {
+                renamed.insert(id.clone(), fresh.clone());
+            }
+            fresh
+        } else {
+            id.clone()
+        };
+        if new != id || !on_element {
+            let value = Object::String(PdfString { bytes: new.clone(), hex: false });
+            out.update_dict(copy, |d| d.set(b"ID".to_vec(), value))?;
+        }
+        tags.seen_ids.insert(new.clone());
+        tags.ids.push((new, copy));
+    }
+    if renamed.is_empty() {
+        return Ok(renamed);
+    }
+    let mut done = HashSet::new();
+    for copy in order {
+        let Some(attrs) = out.get(*copy).as_dict().and_then(|d| d.get(b"A").cloned()) else { continue };
+        if let Some(value) = rename_in_attributes(out, &attrs, &renamed, &mut done) {
+            out.update_dict(*copy, |d| d.set(b"A".to_vec(), value))?;
+        }
+    }
+    Ok(renamed)
 }
 
-fn refs(list: &[ObjRef]) -> Object {
-    match list {
-        [one] => Object::Ref(*one),
-        many => Object::Array(many.iter().map(|r| Object::Ref(*r)).collect()),
+/// Point the table headers of the copied attributes `attrs` (an attribute object, or an array of
+/// them) at the new IDs in `renamed`. The attribute objects are this source's own copies
+/// (`Walk::value`), so an indirect one is changed where it is, once (`done`); the new value is
+/// returned when `attrs` itself holds what changed.
+fn rename_in_attributes(out: &mut Document, attrs: &Object, renamed: &HashMap<Vec<u8>, Vec<u8>>, done: &mut HashSet<ObjRef>) -> Option<Object> {
+    // `attrs` may name an array of attribute objects (`held`): the array is changed where it is.
+    let held = attrs.as_ref().filter(|r| matches!(&*out.get(*r), Object::Array(_)));
+    if let Some(r) = held
+        && !done.insert(r)
+    {
+        return None;
+    }
+    let (list, single) = match (held, attrs) {
+        (Some(r), _) => (out.get(r).as_array().cloned().unwrap_or_default(), false),
+        (None, Object::Array(a)) => (a.clone(), false),
+        (None, other) => (vec![other.clone()], true),
+    };
+    let mut kept = Vec::with_capacity(list.len());
+    let mut changed = false;
+    for a in list {
+        match a {
+            Object::Ref(r) => {
+                if done.insert(r)
+                    && let Some(mut d) = out.get(r).as_dict().cloned()
+                    && rename_headers(out, &mut d, renamed, done)
+                {
+                    out.set(r, Object::Dict(d));
+                }
+                kept.push(Object::Ref(r));
+            }
+            Object::Dict(mut d) => {
+                changed |= rename_headers(out, &mut d, renamed, done);
+                kept.push(Object::Dict(d));
+            }
+            other => kept.push(other),
+        }
+    }
+    if !changed {
+        return None;
+    }
+    let value = if single { kept.pop()? } else { Object::Array(kept) };
+    match held {
+        Some(r) => {
+            out.set(r, value);
+            None
+        }
+        None => Some(value),
     }
 }
 
-/// New names for the entries of `theirs` that `ours` has with another meaning.
-fn renames(ours: &Dict, theirs: &Dict) -> HashMap<Vec<u8>, Vec<u8>> {
-    let mut taken: BTreeSet<Vec<u8>> = ours.iter().chain(theirs.iter()).map(|(k, _)| k.clone()).collect();
-    let mut out = HashMap::new();
-    for (name, value) in theirs.iter() {
-        if ours.get(name).is_none_or(|v| v == value) {
+/// Point the table headers (`/Headers`, element IDs) of the attribute dictionary `attr` at the
+/// new IDs in `renamed`; whether `attr` changed. An indirect array is changed where it is, once
+/// (`done`).
+fn rename_headers(out: &mut Document, attr: &mut Dict, renamed: &HashMap<Vec<u8>, Vec<u8>>, done: &mut HashSet<ObjRef>) -> bool {
+    let Some(headers) = attr.get(b"Headers") else { return false };
+    let held = headers.as_ref().map(|r| last_reference(out, r));
+    if let Some(r) = held
+        && !done.insert(r)
+    {
+        return false;
+    }
+    let list = match held {
+        Some(r) => out.get(r).as_array().cloned(),
+        None => headers.as_array().cloned(),
+    };
+    let mut changed = false;
+    let headers: Vec<Object> = list
+        .unwrap_or_default()
+        .into_iter()
+        .map(|h| match out.resolve(&h).as_string().and_then(|s| renamed.get(&s.bytes)) {
+            Some(new) => {
+                changed = true;
+                Object::String(PdfString { bytes: new.clone(), hex: false })
+            }
+            None => h,
+        })
+        .collect();
+    if !changed {
+        return false;
+    }
+    match held {
+        Some(r) => {
+            out.set(r, Object::Array(headers));
+            false
+        }
+        None => {
+            attr.set(b"Headers".to_vec(), Object::Array(headers));
+            true
+        }
+    }
+}
+
+/// The reference that `r` leads to through objects that are themselves references: what is shared
+/// is the object at the end. Past [`MAX_VALUE_DEPTH`] of them it is still a reference's.
+fn last_reference(out: &Document, mut r: ObjRef) -> ObjRef {
+    for _ in 0..MAX_VALUE_DEPTH {
+        match &*out.get(r) {
+            Object::Ref(next) => r = *next,
+            _ => break,
+        }
+    }
+    r
+}
+
+/// How many values comparing one source's class map with the earlier ones' reads, all its classes
+/// together, before it calls the rest different. Real class maps hold a few thousand at most.
+const MAX_COMPARED: usize = 1 << 18;
+
+/// Compares a class's attributes in the combined document with a source's.
+struct Comparison<'a> {
+    out: &'a Document,
+    src: &'a Document,
+    /// The source's IDs that changed → their new ones, which its `/Headers` will name.
+    renamed_ids: &'a HashMap<Vec<u8>, Vec<u8>>,
+    /// The values read so far for this source, against [`MAX_COMPARED`].
+    compared: &'a mut usize,
+}
+
+impl Comparison<'_> {
+    /// Whether `a` in `out` and `b` in `src` hold the same value (references followed). Past
+    /// [`MAX_VALUE_DEPTH`] or [`MAX_COMPARED`] values, or with a stream, they count as different:
+    /// a class then takes a new name, which loses nothing. `headers`: they are in `/Headers`,
+    /// where the source's IDs count as their new ones.
+    fn same(&mut self, a: &Object, b: &Object, depth: usize, headers: bool) -> bool {
+        *self.compared = self.compared.saturating_add(1);
+        if depth > MAX_VALUE_DEPTH || *self.compared > MAX_COMPARED {
+            return false;
+        }
+        let deeper = depth.saturating_add(1);
+        let (a, b) = (self.out.resolve(a), self.src.resolve(b));
+        match (&*a, &*b) {
+            (Object::Dict(x), Object::Dict(y)) => {
+                x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| self.same(v, w, deeper, k.as_slice() == b"Headers")))
+            }
+            (Object::Array(x), Object::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(v, w)| self.same(v, w, deeper, headers)),
+            (Object::Stream(_), _) | (_, Object::Stream(_)) | (Object::Ref(_), _) | (_, Object::Ref(_)) => false,
+            (Object::String(x), Object::String(y)) if headers => x.bytes == *self.renamed_ids.get(&y.bytes).unwrap_or(&y.bytes),
+            (x, y) => x == y,
+        }
+    }
+}
+
+/// `name` with the first suffix `-2`, `-3`… that `taken` says is free.
+fn free_name(name: &[u8], taken: impl Fn(&[u8]) -> bool) -> Vec<u8> {
+    let mut n: u64 = 2;
+    loop {
+        let mut candidate = name.to_vec();
+        candidate.extend_from_slice(format!("-{n}").as_bytes());
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n = n.saturating_add(1);
+    }
+}
+
+/// Point the class names (`/C`: a name, or an array of names and revision numbers) of the copied
+/// elements `order` at their new names in `renamed`. An indirect array shared by many elements is
+/// renamed once, in a copy they share.
+fn rename_classes(out: &mut Document, order: &[ObjRef], renamed: &HashMap<Vec<u8>, Vec<u8>>) -> Result<(), OrganizeError> {
+    // Indirect `/C` values already read → their renamed copies (`None`: no name in them changed).
+    let mut lists: HashMap<ObjRef, Option<ObjRef>> = HashMap::new();
+    for copy in order {
+        let Some(classes) = out.get(*copy).as_dict().and_then(|d| d.get(b"C").cloned()) else { continue };
+        let value = match classes.as_ref().map(|r| last_reference(out, r)) {
+            Some(r) => {
+                let held = match lists.get(&r) {
+                    Some(held) => *held,
+                    None => {
+                        let held = renamed_class_list(out, &out.get(r), renamed).map(|v| out.add(v));
+                        lists.insert(r, held);
+                        held
+                    }
+                };
+                held.map(Object::Ref)
+            }
+            None => renamed_class_list(out, &classes, renamed),
+        };
+        // Set on the element itself: an indirect array it named stays as it was.
+        if let Some(value) = value {
+            out.update_dict(*copy, |d| d.set(b"C".to_vec(), value))?;
+        }
+    }
+    Ok(())
+}
+
+/// The `/C` value `classes` with its names (direct or indirect) replaced by their new ones in
+/// `renamed`, or `None` when none changed.
+fn renamed_class_list(out: &Document, classes: &Object, renamed: &HashMap<Vec<u8>, Vec<u8>>) -> Option<Object> {
+    let rename = |o: &Object| match &*out.resolve(o) {
+        Object::Name(n) => renamed.get(n.as_slice()).map(|new| Object::Name(new.clone())),
+        _ => None,
+    };
+    let Object::Array(list) = classes else { return rename(classes) };
+    let mut changed = false;
+    let list = list
+        .iter()
+        .map(|c| {
+            let new = rename(c);
+            changed |= new.is_some();
+            new.unwrap_or_else(|| c.clone())
+        })
+        .collect();
+    changed.then_some(Object::Array(list))
+}
+
+/// Set `key` (`/StructParents` or `/StructParent`) on the copied page, stream or annotation `r`.
+fn set_key(out: &mut Document, r: ObjRef, key: &[u8], value: i64) -> Result<(), OrganizeError> {
+    match &*out.get(r) {
+        Object::Stream(s) => {
+            let mut s = s.clone();
+            s.dict.set(key.to_vec(), Object::Int(value));
+            out.set(r, Object::Stream(s));
+        }
+        Object::Dict(_) => out.update_dict(r, |d| d.set(key.to_vec(), Object::Int(value)))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Remove the parent-tree keys copied form XObjects brought along from their source, except on
+/// `keyed`, the ones the new tree gave keys: left, they would name another source's entries.
+fn clear_stale_keys(out: &mut Document, objects: &HashMap<ObjRef, ObjRef>, keyed: &HashSet<ObjRef>) -> Result<(), OrganizeError> {
+    for copy in objects.values() {
+        if keyed.contains(copy) {
             continue;
         }
-        // One of the first `taken.len() + 1` numbers is free.
-        let free = (2..=taken.len().saturating_add(2)).map(|n| [name.as_slice(), format!("-{n}").as_bytes()].concat()).find(|n| !taken.contains(n));
-        if let Some(free) = free {
-            taken.insert(free.clone());
-            out.insert(name.clone(), free);
+        let held = out.get(*copy);
+        let Object::Stream(s) = &*held else { continue };
+        if !(s.dict.contains(b"StructParents") || s.dict.contains(b"StructParent")) {
+            continue;
         }
+        let mut s = s.clone();
+        s.dict.remove(b"StructParents");
+        s.dict.remove(b"StructParent");
+        out.set(*copy, Object::Stream(s));
     }
-    out
+    Ok(())
 }
 
-fn renamed(renames: &HashMap<Vec<u8>, Vec<u8>>, name: &[u8]) -> Vec<u8> {
-    renames.get(name).cloned().unwrap_or_else(|| name.to_vec())
+/// The entries of `value` (a kid, or an array of them; resolved), as a list.
+fn list(src: &Document, value: Option<&Object>) -> Vec<Object> {
+    let Some(value) = value else { return Vec::new() };
+    match value {
+        Object::Array(a) => a.clone(),
+        Object::Ref(_) => match &*src.resolve(value) {
+            Object::Array(a) => a.clone(),
+            _ => vec![value.clone()],
+        },
+        Object::Null => Vec::new(),
+        other => vec![other.clone()],
+    }
+}
+
+/// The PDF 2.0 standard structure namespace.
+const PDF2_NAMESPACE: &[u8] = b"http://iso.org/pdf2/ssn";
+/// The PDF 1.7 one, which an element without `/NS` is in.
+const PDF1_NAMESPACE: &[u8] = b"http://iso.org/pdf/ssn";
+
+/// The name (`/NS`) of the copied namespace dictionary `ns`.
+fn namespace_name(out: &Document, ns: ObjRef) -> Option<Vec<u8>> {
+    let held = out.get(ns);
+    let name = out.resolve(held.as_dict()?.get(b"NS")?);
+    name.as_string().map(|s| s.bytes.clone())
+}
+
+/// Whether the copied element's `/NS` (`ns`) is a standard structure namespace, where `Document`
+/// and `Part` are both standard types. No `/NS` is the PDF 1.7 one.
+fn standard_namespace(out: &Document, ns: Option<&Object>) -> bool {
+    match ns {
+        None | Some(Object::Null) => true,
+        Some(ns) => ns.as_ref().and_then(|r| namespace_name(out, r)).is_some_and(|n| n == PDF2_NAMESPACE || n == PDF1_NAMESPACE),
+    }
+}
+
+/// Whether `d` is part of the page tree or the structure tree, which an element's other entries
+/// must not drag along.
+fn structural(d: &Dict) -> bool {
+    matches!(d.name(b"Type"), Some(b"Page" | b"Pages" | b"Catalog" | b"StructTreeRoot" | b"StructElem" | b"MCR" | b"OBJR"))
+        || (d.contains(b"S") && d.contains(b"P"))
+}
+
+impl Walk<'_> {
+    /// Copy an element's entry `v` from the source into `out`: what the pages brought along already
+    /// is reused (`objects`), other objects are copied once (`values`, shared by everything copied
+    /// from one source). A reference to the page tree or the structure tree becomes null. A value
+    /// past [`MAX_VALUE_DEPTH`], or one read once the source's work (`nodes`) passes [`MAX_NODES`],
+    /// is left out and the walk counts as `cut` (an array or dictionary stops there). An attached
+    /// file the source holds encrypted (it was opened without the password its embedded files need)
+    /// is refused, as the page copier refuses it. Of a source copied in part (`whole`), no attached
+    /// file is copied.
+    fn value(&mut self, out: &mut Document, v: &Object, depth: usize) -> Result<Object, OrganizeError> {
+        if !self.spend() || depth > MAX_VALUE_DEPTH {
+            self.cut = true;
+            self.left_out = self.left_out.saturating_add(1);
+            return Ok(Object::Null);
+        }
+        let deeper = depth.saturating_add(1);
+        Ok(match v {
+            Object::Ref(r) => {
+                if let Some(c) = self.objects.get(r).or_else(|| self.values.get(r)) {
+                    return Ok(Object::Ref(*c));
+                }
+                let held = self.src.get(*r);
+                // A file attached to the source stays out of a partial copy (see `whole`).
+                let attached = !self.whole;
+                let skip = match &*held {
+                    Object::Dict(d) => structural(d) || (attached && d.contains(b"EF")),
+                    Object::Stream(s) => structural(&s.dict) || (attached && s.dict.name(b"Type") == Some(b"EmbeddedFile")),
+                    _ => false,
+                };
+                if skip {
+                    return Ok(Object::Null);
+                }
+                let copy = out.add(Object::Null);
+                self.values.insert(*r, copy);
+                let left_out = self.left_out;
+                let mut copied = self.value(out, &held, deeper)?;
+                if self.left_out != left_out {
+                    // Cut short by a limit, which this use of the object hit by being deep: a
+                    // shallower one gets a copy of its own rather than this one.
+                    self.values.remove(r);
+                }
+                // The parent-tree keys of the source mean nothing here (the new tree's keys are
+                // set on the pages' own copies); one left would name another owner's entry.
+                if let Object::Stream(s) = &mut copied {
+                    s.dict.remove(b"StructParents");
+                    s.dict.remove(b"StructParent");
+                } else if let Object::Dict(d) = &mut copied {
+                    d.remove(b"StructParents");
+                    d.remove(b"StructParent");
+                }
+                out.set(copy, copied);
+                Object::Ref(copy)
+            }
+            Object::Array(a) => {
+                let mut c = Vec::with_capacity(a.len().min(MAX_NODES.saturating_sub(self.nodes)));
+                for x in a {
+                    if self.nodes >= MAX_NODES {
+                        self.cut = true;
+                        break;
+                    }
+                    c.push(self.value(out, x, deeper)?);
+                }
+                Object::Array(c)
+            }
+            // An inline file specification can point to a stream with no /Type to identify it.
+            Object::Dict(d) if !self.whole && d.contains(b"EF") => Object::Null,
+            Object::Dict(d) => Object::Dict(self.dict(out, d, deeper)?),
+            // Copied, its encrypted bytes would read as the file (see `copy`).
+            Object::Stream(s) if self.src.reads_as_stored(s) => {
+                return Err(OrganizeError::Invalid(
+                    "an attached file is encrypted and the document was opened without its password: open it with the password to copy it".into(),
+                ));
+            }
+            Object::Stream(s) => {
+                let mut s = s.clone();
+                s.dict = self.dict(out, &s.dict, deeper)?;
+                Object::Stream(s)
+            }
+            other => other.clone(),
+        })
+    }
+
+    /// [`Walk::value`] of each entry of `d`, stopping once the budget is spent.
+    fn dict(&mut self, out: &mut Document, d: &Dict, depth: usize) -> Result<Dict, OrganizeError> {
+        let mut c = Dict::new();
+        for (k, x) in d.iter() {
+            if self.nodes >= MAX_NODES {
+                self.cut = true;
+                break;
+            }
+            c.set(k.clone(), self.value(out, x, depth)?);
+        }
+        Ok(c)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_stops_copying_once_the_budget_is_spent() {
+        let (src, mut out) = (Document::new_empty(), Document::new_empty());
+        let (pages, objects) = (HashMap::new(), HashMap::new());
+        let mut dict = Dict::new();
+        for i in 0..10 {
+            dict.set(format!("K{i}").into_bytes(), Object::Int(1));
+        }
+        for (depth, expected) in [(0, Object::Int(1)), (MAX_VALUE_DEPTH, Object::Null)] {
+            let mut walk = Walk::new(&src, &pages, &objects, 0, true);
+            walk.nodes = MAX_NODES - 3;
+            let copied = walk.value(&mut out, &Object::Array(vec![Object::Int(1); 10]), depth).unwrap();
+            // The array itself and two entries fit; the loop stops there rather than reading on.
+            assert_eq!(copied.as_array().map(Vec::as_slice), Some([expected.clone(), expected.clone()].as_slice()));
+            assert_eq!(walk.nodes, MAX_NODES);
+            assert!(walk.cut);
+
+            let mut walk = Walk::new(&src, &pages, &objects, 0, true);
+            walk.nodes = MAX_NODES - 3;
+            let copied = walk.value(&mut out, &Object::Dict(dict.clone()), depth).unwrap();
+            assert_eq!(copied.as_dict().map(Dict::len), Some(2));
+            assert_eq!(copied.as_dict().and_then(|d| d.get(b"K0")), Some(&expected));
+            assert_eq!(walk.nodes, MAX_NODES);
+            assert!(walk.cut);
+        }
+    }
+
+    #[test]
+    fn ref_arrays_are_shared_by_the_end_of_a_chain_and_not_read_once_the_budget_is_spent() {
+        let mut src = Document::new_empty();
+        let named = src.add(Object::Null);
+        let array = src.add(Object::Array(vec![Object::Ref(named); 5]));
+        // Two elements reach the one array through a reference of their own each.
+        let (first, second) = (src.add(Object::Ref(array)), src.add(Object::Ref(array)));
+        let mut out = Document::new_empty();
+        let target = out.add(Object::Null);
+        let (a, b) = (out.add(Object::Dict(Dict::new())), out.add(Object::Dict(Dict::new())));
+        let (pages, objects) = (HashMap::new(), HashMap::new());
+        let walk_with = |nodes: usize, out: &mut Document| {
+            let mut walk = Walk::new(&src, &pages, &objects, 0, true);
+            walk.elements.insert(named, target);
+            walk.refs = vec![(a, Object::Ref(first)), (b, Object::Ref(second))];
+            walk.nodes = nodes;
+            walk.resolve_refs(out).unwrap();
+            walk
+        };
+        let walk = walk_with(0, &mut out);
+        let held = |out: &Document, e: ObjRef| out.get(e).as_dict().and_then(|d| d.get(b"Ref")).and_then(Object::as_ref);
+        assert!(held(&out, a).is_some());
+        assert_eq!(held(&out, a), held(&out, b), "one copy for both");
+        assert_eq!(walk.nodes, 5, "the array was read once");
+
+        // The budget is spent: nothing is read, and no array is copied.
+        let mut out = Document::new_empty();
+        let target = out.add(Object::Null);
+        let (a, b) = (out.add(Object::Dict(Dict::new())), out.add(Object::Dict(Dict::new())));
+        let before = out.add(Object::Null).num;
+        let mut walk = Walk::new(&src, &pages, &objects, 0, true);
+        walk.elements.insert(named, target);
+        walk.refs = vec![(a, Object::Ref(first)), (b, Object::Ref(second))];
+        walk.nodes = MAX_NODES + 1;
+        walk.cut = true;
+        walk.resolve_refs(&mut out).unwrap();
+        assert_eq!(walk.nodes, MAX_NODES + 1);
+        assert_eq!(out.add(Object::Null).num, before + 1, "no array was added");
+        assert!(held(&out, a).is_none() && held(&out, b).is_none());
+    }
+
+    #[test]
+    fn reading_the_id_tree_spends_the_sources_budget() {
+        // Many nodes sharing one array of entries: read in full, the entries grow with the square
+        // of the file. Near the end of the budget, the read stops short and counts as a cut.
+        const KIDS: usize = 20;
+        const ENTRIES: usize = 100;
+        let mut src = Document::new_empty();
+        let element = src.add(Object::Null);
+        let mut names = Vec::new();
+        for i in 0..ENTRIES {
+            names.push(Object::String(PdfString { bytes: format!("id{i}").into_bytes(), hex: false }));
+            names.push(Object::Ref(element));
+        }
+        let names = src.add(Object::Array(names));
+        let kid = |names: ObjRef| {
+            let mut d = Dict::new();
+            d.set(b"Names".to_vec(), Object::Ref(names));
+            Object::Dict(d)
+        };
+        let mut tree = Dict::new();
+        tree.set(b"Kids".to_vec(), Object::Array((0..KIDS).map(|_| kid(names)).collect()));
+        let tree = Object::Dict(tree);
+
+        let (pages, objects) = (HashMap::new(), HashMap::new());
+        let mut out = Document::new_empty();
+        let copy = out.add(Object::Null);
+        let read = |nodes: usize| {
+            let mut walk = Walk::new(&src, &pages, &objects, 0, true);
+            walk.elements.insert(element, copy);
+            walk.nodes = nodes;
+            let found = walk.ids_from(Some(&tree)).len();
+            (found, walk.nodes, walk.cut)
+        };
+        // With the budget to spare, every entry of every node is read, and each is counted.
+        let (found, spent, cut) = read(0);
+        assert_eq!((found, cut), (KIDS * ENTRIES, false));
+        assert!(spent >= found, "{spent} read for {found} entries");
+        // Near its end, the read stops, and the tree counts as cut.
+        let (found, spent, cut) = read(MAX_NODES - ENTRIES);
+        assert!(cut && found < ENTRIES, "{found} entries read");
+        assert!(spent <= MAX_NODES + 1);
+    }
+
+    #[test]
+    fn comparing_class_maps_stays_within_one_budget_per_source() {
+        // Every class of both files is the same long array, so each comparison reads all of it.
+        const LONG: usize = 1000;
+        let classes = MAX_COMPARED / LONG * 2;
+        let mut src = Document::new_empty();
+        let attrs = src.add(Object::Array(vec![Object::Int(1); LONG]));
+        let mut class_map = Dict::new();
+        for i in 0..classes {
+            class_map.set(format!("C{i}").into_bytes(), Object::Ref(attrs));
+        }
+        let mut root = Dict::new();
+        root.set(b"ClassMap".to_vec(), Object::Dict(class_map));
+        let catalog = src.root().unwrap();
+        src.update_dict(catalog, |c| c.set(b"StructTreeRoot".to_vec(), Object::Dict(root))).unwrap();
+
+        let (mut out, mut tags) = (Document::new_empty(), Tags::default());
+        for _ in 0..2 {
+            tags.add(&mut out, &src, &HashMap::new(), &HashMap::new(), true).unwrap();
+        }
+        // A class found the same was read whole; one not read to its end took a new name.
+        let renamed = tags.class_map.len() - classes;
+        let read = (classes - renamed) * LONG;
+        assert!(read > 0 && read <= MAX_COMPARED, "{read} values read for {classes} classes");
+    }
 }

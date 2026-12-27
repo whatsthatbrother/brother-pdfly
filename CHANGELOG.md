@@ -19,6 +19,28 @@
 - **Forms** whose scripts look for a plug-in go on, told there is none. The script used to stop there.
 - **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
 
+- **Extract pages** takes odd or even pages only.
+- **Links** with Go back, Print and Save as actions work. A press on a link that also ends typing in a field goes no further when the field refuses it.
+- **Combine files in Brother Pdfly** is on the right-click menu of pictures in Windows too, and of Dolphin, Nemo and PCManFM on Linux.
+- **Set Page Boxes** says which boxes lie outside a new media box.
+
+### Fixed
+
+- **Combine files** keeps more of the tags screen readers use: the language of each file, its attributes and namespaces, and the PDF/UA mark when
+  it still holds. Pages of several files mixed together are read in their new order.
+- **Forms** made with LiveCycle: times and dates in the format of their field, tooltips, page breaks that don't apply, spaces in rich text, and
+  typeface styles.
+- **Editing text:** letters with marks in fonts that lack them, words in fonts coded for the Mac, and bold or italic for a part of a paragraph
+  that keeps the rest of its look.
+- **Tables** in Word and HTML no longer take in a paragraph well away from them.
+- **Extract pages with Delete** doesn't replace a file it wrote before.
+- **Text typed in a box** isn't added to another document that a form's script opened meanwhile.
+- **Split view:** a file changed on disk is loaded again in both halves.
+- **The page scrolls** when the pointer is over a check box or radio button that was just clicked.
+- **Lists of results** in Search, Compare and Measure reach their end, and say when there is more than they show.
+- **Windows:** a start that can't open a window says why. Print keeps the two-sided choice made in the printer's own window. No dark flash on exit.
+- **Comments:** the Eraser keeps the dots of a drawing it doesn't touch, and a copied comment keeps the opacity of its fill.
+
 ### Security
 
 - **Linux:** a message that the D-Bus library didn't understand, from any program on the desktop's bus, could cut the app off from it: a screen

@@ -43,7 +43,7 @@ pub(crate) fn text_style_levels(a: &Args) -> Result<Vec<pdfcraft_engine::text_st
 pub(crate) const MAX_STYLE_RANGES: usize = 1024;
 
 /// The `ranges` of a text edit. A range made bold or italic without a font keeps the kind of face `block` is set in.
-pub(crate) fn parse_style_ranges(value: Option<&Value>, block: &pdfcraft_engine::TextBlock) -> Result<Vec<pdfcraft_engine::RangeStyle>> {
+pub(crate) fn parse_style_ranges(value: Option<&Value>) -> Result<Vec<pdfcraft_engine::RangeStyle>> {
     let Some(value) = value else { return Ok(Vec::new()) };
     let values =
         value.as_array().filter(|v| v.len() <= MAX_STYLE_RANGES).ok_or_else(|| Args::wrong("ranges", "an array of at most 1024 style objects"))?;
@@ -75,18 +75,15 @@ pub(crate) fn parse_style_ranges(value: Option<&Value>, block: &pdfcraft_engine:
                     _ => Err(Args::wrong("font", "helvetica, times or courier")),
                 })
                 .transpose()?;
-            let (bold, italic, resource) = (a.opt_bool("bold")?, a.opt_bool("italic")?, a.opt_str("font_resource")?);
-            let family = match family {
-                Some(family) => Some((family, bold.unwrap_or(false), italic.unwrap_or(false))),
-                None if resource.is_none() && (bold.is_some() || italic.is_some()) => {
-                    Some((pdfcraft_engine::source_family(&block.base_font), bold.unwrap_or(block.bold), italic.unwrap_or(block.italic)))
-                }
-                None => None,
-            };
+            let (bold, italic) = (a.opt_bool("bold")?, a.opt_bool("italic")?);
+            // With a family, unset flags mean regular; without one they keep the source's (#7275).
+            let family = family.map(|f| (f, bold.unwrap_or(false), italic.unwrap_or(false)));
             Ok(pdfcraft_engine::RangeStyle {
                 range: start..end,
                 family,
-                resource: resource.map(str::to_owned),
+                bold: if family.is_none() { bold } else { None },
+                italic: if family.is_none() { italic } else { None },
+                resource: a.opt_str("font_resource")?.map(str::to_owned),
                 size: a.opt_num("size")?,
                 color: a.opt_str("color")?.map(comments::parse_color).transpose()?,
                 underline: a.opt_bool("underline")?,
@@ -346,6 +343,8 @@ pub(crate) fn info(d: &Document, box_pages: &BTreeSet<usize>) -> Value {
         "links": i.links.iter().map(|l| json!({
             "page": page1(l.page), "rect": view_rect(i, l.page, l.rect),
             "target": link_target(i, &l.target),
+            // The actions its /Next entries chain after it (ISO 32000-2 §12.6.2), in order.
+            "next": l.next.iter().map(|t| link_target(i, t)).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "layers": i.layers.iter().map(|l| json!({ "name": l.name, "visible": l.visible, "initial": l.initial })).collect::<Vec<_>>(),
         // The Layers panel's rows, the default configuration's /Order (ISO 32000-2 Table 99): a
@@ -435,7 +434,8 @@ fn outline(i: &pdfcraft_render::DocInfo, items: &[pdfcraft_render::OutlineItem])
 }
 
 /// Where a link goes, or what a bookmark's action does: a 1-based page, a web address, layer
-/// changes, another PDF, or the name of an action that isn't run.
+/// changes, another PDF, a named, hide or reset-form action, or the name of an action that isn't
+/// run.
 fn link_target(i: &pdfcraft_render::DocInfo, target: &pdfcraft_render::LinkTarget) -> Value {
     // A remote page number is the file's, however large.
     let page1 = |p: usize| p.saturating_add(1);
@@ -478,8 +478,8 @@ fn link_target(i: &pdfcraft_render::DocInfo, target: &pdfcraft_render::LinkTarge
             "new_window": new_window,
         }),
         pdfcraft_render::LinkTarget::Named(name) => json!({ "menu": name }),
-        pdfcraft_render::LinkTarget::ShowHide { fields, hide: true } => json!({ "hide": fields }),
-        pdfcraft_render::LinkTarget::ShowHide { fields, hide: false } => json!({ "show": fields }),
+        pdfcraft_render::LinkTarget::Hide { fields, hide: true } => json!({ "hide": fields }),
+        pdfcraft_render::LinkTarget::Hide { fields, hide: false } => json!({ "show": fields }),
         pdfcraft_render::LinkTarget::ResetForm { fields, exclude } => json!({ "reset": fields, "all_but_these": exclude }),
         pdfcraft_render::LinkTarget::Other(o) => json!({ "other": o }),
     }

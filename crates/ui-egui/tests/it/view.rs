@@ -3537,3 +3537,22 @@ fn going_to_a_narrow_page_beside_a_very_wide_one_shows_it() {
     let large = seen(&h, 0);
     assert!(first && third && large, "{first} {third} {large}");
 }
+
+#[test]
+fn full_screen_esc_closes_typed_find_before_exiting() {
+    let mut h = harness(&[]);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run_steps(6);
+    assert!(h.state().full_screen());
+    h.state_mut().views[0].open_find();
+    h.run_steps(3);
+    h.event(egui::Event::Text("hello".to_owned()));
+    h.run_steps(3);
+    assert_eq!(h.state().views[0].find.as_ref().map(|f| f.query.as_str()), Some("hello"));
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().views[0].find.is_none() && h.state().full_screen());
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(!h.state().full_screen());
+}

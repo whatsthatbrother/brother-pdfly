@@ -173,7 +173,7 @@ fn cases() -> Vec<Case> {
             edit: |h| type_into(h, "Pattern", "dd.mm.yyyy"),
             applied: |a| a.session.date_format() == "dd.mm.yyyy",
         },
-        Case { name: "javascript", page: "JavaScript", edit: |h| click(h, "Enable Acrobat JavaScript"), applied: |a| !a.session.javascript() },
+        Case { name: "javascript", page: "JavaScript", edit: |h| click(h, "Use JavaScript"), applied: |a| !a.session.javascript() },
     ]
 }
 
@@ -221,9 +221,9 @@ fn what_the_administrator_fixed_stays() {
     assert!(!h.state().web_links, "not fixed: changed as asked");
     h.state_mut().open_preferences();
     h.run_steps(2);
-    h.get_by_label("Enable Acrobat JavaScript").scroll_to_me();
+    h.get_by_label("Use JavaScript").scroll_to_me();
     h.run_steps(4);
-    let row = h.get_by_label("Enable Acrobat JavaScript");
+    let row = h.get_by_label("Use JavaScript");
     assert!(row.accesskit_node().is_disabled());
     row.click();
     h.run_steps(2);

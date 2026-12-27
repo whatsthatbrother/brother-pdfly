@@ -153,6 +153,56 @@ limit, or the OpenGL renderer. Also look for the `drawing it at … and scaling 
 means Brother Pdfly hit the surface-size safety fallback and rendered below the physical window size, so
 softness is expected.
 
+## macOS warns about a downloaded PDF
+
+First check which item the alert names. If it names **Brother Pdfly.app**, check where you
+obtained the app and whether it opens on its own. If it names **the PDF**, macOS can
+stop the Finder request before Brother Pdfly receives an open-documents event. In that case
+there may be no corresponding entry in `pdfcraft.log`.
+
+For a reproducible report, use a harmless PDF you created yourself. Keep the local
+original and download a copy through the same browser or mail app that showed the problem.
+Leave the default viewer and security settings unchanged.
+
+1. Before opening the download, check it in Terminal if you want to record whether it
+   has a quarantine attribute. Paste this function into Terminal once. It takes the
+   file as an argument, so the path is never part of the shell code. This prints only
+   the result, without the download source or file name.
+
+   ```sh
+   check_quarantine() {
+       if attributes=$(xattr "$1" 2>/dev/null); then
+           if printf '%s\n' "$attributes" | grep -Fxq com.apple.quarantine; then
+               echo "Quarantine attribute present"
+           else
+               echo "No quarantine attribute listed"
+           fi
+       else
+           echo "Could not read attributes"
+       fi
+   }
+   ```
+
+   Then type `check_quarantine` followed by a space, and drag the PDF from Finder onto
+   the Terminal window. Terminal inserts the path already escaped for the shell, so it
+   reaches the function as one argument. Check that the line shows the path you expect
+   before pressing Return. Do not type or paste the path yourself, and skip this check
+   for a file whose name you did not choose.
+
+2. Compare double-clicking the local original and the download in Finder. Record the
+   app that opens each file (**Get Info → Open with** shows it; one file can differ from
+   another), whether Brother Pdfly was already running, and whether a tab appeared. If that
+   app is not Brother Pdfly, also try **Open With → Brother Pdfly** from the file’s context menu,
+   without changing its default.
+3. If the warning affected the download, cancel it. For the known test document, try a
+   fresh download through **File → Open** in Brother Pdfly. Opening a file can change its
+   quarantine state, so record the order of the checks.
+
+Include the macOS and Brother Pdfly versions, download method, attribute result and the outcome
+of each step in the report. Leave out personal documents, file paths and download URLs.
+The presence of the attribute alone does not establish why macOS showed the warning.
+If you are unsure about a document’s origin, leave it closed.
+
 ## Renderer fallback
 
 Brother Pdfly draws with wgpu, and starts again with eframe's own OpenGL renderer (glow) when wgpu fails
@@ -260,3 +310,25 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
   embeds a font that is not an `ATTRIBUTION.toml` entry.
 - The ArtCraft name, wordmark and logos in `docs/brand/` are trademarks of the ArtCraft Team, not open
   source (terms in `docs/brand/LICENSE-brand.txt`); they stay in Brother Pdfly, unmodified.
+
+## Taking PdfCraft's fixes
+
+The commit taken last is in `THIRD_PARTY_NOTICES.md`. This repository's history starts after that project's, so `git merge` finds no common commit:
+give it one. With `OLD` the commit taken last and `upstream` the remote of that project:
+
+```sh
+git fetch upstream main
+git switch -c take-upstream main
+tree=$(git merge-tree --write-tree --merge-base=OLD HEAD upstream/main | head -1)
+git read-tree -u --reset "$tree"
+git grep -l '^<<<<<<< '
+```
+
+Then, before the tests:
+
+1. Settle each conflict. When both sides fixed the same report, keep the one that goes further and add what only the other did.
+2. Leave out files this repository removed on purpose: the roadmap, `docs/research`, logos.
+3. Give new files, texts and IDs our name (`crates/brand`). `git diff main | grep '^+.*PdfCraft'` lists what came along. Marks written into files
+   (`/PdfCraft…`) stay as they are, or files saved before lose them.
+4. When the `craft-libs` `rev` moved, compare its two commits and put what changed into the copies in `vendor/`.
+5. Write the new commit into `THIRD_PARTY_NOTICES.md`. Commit it as an ordinary commit, not as a merge.

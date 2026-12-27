@@ -214,6 +214,12 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 56 (2026-12-27), PdfCraft's own fixes:** everything on its `main` from `edc23bddb` up to `e3bdf0c41` (101 merges), 102 places where both had
+  changed the same code. Where both had fixed a report, theirs is kept if it goes further: links with several actions, Combine's tags, tables with a
+  band, part of a paragraph in bold. Ours stays in each: a script anywhere in a link's chain, the blank cells of a table and a role two files use
+  differently (tags), the reading of damaged files, millimetres and centimetres. Extract, Split and Insert have our own code for tags
+  (`import/page_tags.rs`). `docs/development.md`, "Taking PdfCraft's fixes", says how it is done.
+- **Limits of day 56:** the fixes for Mac updates came along and are untested here. A combined file is marked as tagged when one of its files is.
 - **Day 55 (2026-12-27), medium reports, each with a test:** #6496 (a drawing scale on every page), #5899 (its unit: the part about millimetres turning
   into metres), #4812 (`app.plugIns` is an empty list; the forms it names still want a plug-in this app doesn't have, and may say so).
 - **Limits of day 55:** a scale for every page covers whole pages, not a rectangle on each. Snap to drawing (#6496's other half) already holds for the

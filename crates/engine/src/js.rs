@@ -3,7 +3,7 @@
 //! input run on request ([`Session::run_javascript`]). What scripts ask of the viewer (alerts,
 //! printing, navigation, links) is kept for the front end in [`JsOutput`].
 //!
-//! Preferences ▸ JavaScript ▸ Enable Acrobat JavaScript is [`Session::set_javascript`]; with it
+//! Preferences ▸ JavaScript ▸ Use JavaScript is [`Session::set_javascript`]; with it
 //! off, scripts don't run and AF calls keep working natively.
 
 use pdfcraft_forms::{Field, FieldChange, FieldEvent, FieldKind, FieldProps, ScriptResult, Scripts};
@@ -885,7 +885,7 @@ fn unasked_requests(requests: &mut Vec<Request>) {
 }
 
 impl Session {
-    /// Preferences ▸ JavaScript ▸ Enable Acrobat JavaScript (on by default).
+    /// Preferences ▸ JavaScript ▸ Use JavaScript (on by default).
     pub fn set_javascript(&mut self, on: bool) {
         self.js_off = !on;
         if !on {
@@ -895,7 +895,7 @@ impl Session {
         }
     }
 
-    /// Whether JavaScript is on (Preferences ▸ JavaScript ▸ Enable Acrobat JavaScript).
+    /// Whether JavaScript is on (Preferences ▸ JavaScript ▸ Use JavaScript).
     pub fn javascript(&self) -> bool {
         !self.js_off
     }
@@ -1838,7 +1838,7 @@ impl Session {
         }
         let doc = self.get(id).ok_or(EditError::NoDocument)?;
         let link = doc.info.links.iter().find(|l| l.page == page && l.index == index).ok_or_else(|| EditError::Invalid("link not found".into()))?;
-        let action = step.checked_sub(1).map_or(Some(&link.target), |after| link.then.get(after));
+        let action = step.checked_sub(1).map_or(Some(&link.target), |after| link.next.get(after));
         let Some(pdfcraft_render::LinkTarget::JavaScript(script)) = action else {
             return Err(EditError::Invalid("the link has no JavaScript action".into()));
         };
