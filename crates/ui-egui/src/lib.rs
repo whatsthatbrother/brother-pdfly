@@ -161,7 +161,7 @@ pub use platform::ui_scale;
 use state::OpenRequest;
 pub use state::{
     CommentClip, DeletePagesDraft, LeftPanel, LinkOrigin, Mode, OpenOutcome, PageClip, PagePropsDraft, PasswordPrompt, PendingLink,
-    PendingRemoteLink, QuickTool, RECENT_FILES_DEFAULT, RECENT_FILES_MAX, RecentFile, RightPanel, UnlockPrompt,
+    PendingRemoteLink, QuickTool, RECENT_FILES_DEFAULT, RECENT_FILES_MAX, RecentFile, RightPanel, SafeViewFor, UnlockPrompt,
 };
 pub use tools::bulk_fields;
 use tools::calc_order_ui;
@@ -512,6 +512,12 @@ pub struct PdfCraftApp {
     pub last_session: craft::platform::session::Session,
     /// What a quit that closes unsaved tabs one by one began with.
     session_keeper: craft::platform::session::SessionKeeper,
+    /// Preferences: web and email links in documents can be opened. Off, none is.
+    pub web_links: bool,
+    /// Preferences: the sites whose links open without the question, by the host's ASCII name.
+    pub allowed_sites: Vec<String>,
+    /// Preferences: which files open in safe view (#4210).
+    pub safe_view: SafeViewFor,
     /// Preferences: reload a document when its file changes on disk (#431).
     pub reload_changed_files: bool,
     /// Preferences: ask for a newer release when the desktop app starts (#5737). Off, the app

@@ -111,6 +111,9 @@ impl PdfCraftApp {
                 prompt = prompt.tone(Tone::Warn, tl!("This web address uses letters from another alphabet, which can look like familiar ones."));
             }
         }
+        if self.site_to_allow().is_some() {
+            prompt = prompt.button(PromptChoice::Alternate, tl!("Always open this site"));
+        }
         let prompt = prompt.lines([pending.url.clone().into()]).note(tl!(
             "Only continue if you trust this document. An address can carry information from the document, such as what you typed into its form."
         ));
@@ -174,9 +177,18 @@ impl PdfCraftApp {
             }
         }
         if let Some(dialog) = self.prompts.link {
-            if let Some(open) = proceeded(self.dialogs.take_by_id::<StandardPrompt>(dialog)) {
+            if let Some(result) = self.dialogs.take_by_id::<StandardPrompt>(dialog) {
                 self.prompts.link = None;
-                self.resolve_pending_link(open);
+                let choice = match result {
+                    DialogResult::Ok(answer) => answer.choice,
+                    _ => PromptChoice::Cancel,
+                };
+                if choice == PromptChoice::Alternate
+                    && let Some(site) = self.site_to_allow()
+                {
+                    self.allowed_sites.push(site);
+                }
+                self.resolve_pending_link(matches!(choice, PromptChoice::Proceed | PromptChoice::Alternate));
             } else if self.pending_link.is_none() {
                 self.dialogs.cancel_by_id(ctx, dialog);
                 self.prompts.link = None;

@@ -199,7 +199,13 @@ impl PdfCraftApp {
     /// (#90, #91). While one request is waiting, further ones are dropped, so a script can't
     /// queue up a stream of dialogs.
     pub fn request_document_url(&mut self, url: &str, origin: LinkOrigin) {
+        if self.active_ids().is_some_and(|(_, id)| self.safe_view_refuses(id)) {
+            return;
+        }
         match pdfcraft_engine::links::document_url(url) {
+            Ok(_) if !self.web_links => self.notify(tl!("Web and email links in documents are turned off in Preferences.")),
+            // Only what the reader clicks: a script would open a page with nobody asking for it.
+            Ok(url) if origin == LinkOrigin::Link && self.opens_without_asking(&url) => self.open_url(&url),
             Ok(url) => {
                 if self.pending_link.is_none() && self.pending_remote_link.is_none() {
                     self.pending_link = Some(PendingLink { url, origin });
@@ -215,6 +221,18 @@ impl PdfCraftApp {
                 self.notify_fmt(template, &[("who", tl!(origin.noun())), ("e", &e.to_string())]);
             }
         }
+    }
+
+    /// Whether the reader allowed the site `url` leads to: the same host, not one that ends in it.
+    fn opens_without_asking(&self, url: &str) -> bool {
+        pdfcraft_engine::links::display_host(url).is_some_and(|host| self.allowed_sites.contains(&host.ascii))
+    }
+
+    /// The site the question about a clicked link can offer to open from now on without asking. Not one
+    /// whose name imitates another's.
+    pub(crate) fn site_to_allow(&self) -> Option<String> {
+        let pending = self.pending_link.as_ref().filter(|p| p.origin == LinkOrigin::Link)?;
+        pdfcraft_engine::links::display_host(&pending.url).filter(|host| !host.mixed_scripts).map(|host| host.ascii)
     }
 
     pub(crate) fn is_mail(url: &str) -> bool {

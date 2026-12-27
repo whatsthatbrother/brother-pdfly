@@ -198,7 +198,20 @@ impl Session {
     /// layout and scripts, signatures, repairs), but the document keeps its id, name and path,
     /// so its tab and view stay with it. Undo history goes, as with Revert. The password it was
     /// opened with is tried; on any failure the document is left as it was.
+    /// A document in safe view stays in it.
     pub fn reload(&mut self, id: DocId, bytes: Arc<Vec<u8>>) -> Result<(), OpenError> {
+        let doc = self.get(id).ok_or_else(|| OpenError::Invalid("the document is not open".into()))?;
+        let safe_view = doc.safe_view.is_some();
+        let reopen = match &doc.safe_view {
+            Some(held) => held.password.clone(),
+            None => doc.editor.as_ref().and_then(|e| e.keys.reopen.clone()),
+        };
+        let password = reopen.or_else(|| doc.password.clone());
+        self.reopen(id, bytes, password.as_deref(), safe_view)
+    }
+
+    /// Open `bytes` in the place of document `id`, in safe view when `safe_view`.
+    pub(crate) fn reopen(&mut self, id: DocId, bytes: Arc<Vec<u8>>, password: Option<&str>, safe_view: bool) -> Result<(), OpenError> {
         let old = self.docs.iter().position(|d| d.id == id).ok_or_else(|| OpenError::Invalid("the document is not open".into()))?;
         let doc = &self.docs[old];
         // Opening the replacement can initialize a new worker. Wait for the old
@@ -209,8 +222,8 @@ impl Session {
         }
         let (name, path, generation, content_generation, reload_generation) =
             (doc.name.clone(), doc.path.clone(), doc.generation, doc.content_generation, doc.reload_generation);
-        let password = doc.editor.as_ref().and_then(|e| e.keys.reopen.clone()).or_else(|| doc.password.clone());
-        let new_id = self.open(name, path, bytes, password.as_deref())?;
+        let prepared = self.open_context().with_safe_view(safe_view).prepare_open(name, path, bytes, password)?;
+        let new_id = self.commit_open(prepared);
         let at = self.docs.iter().position(|d| d.id == new_id).ok_or_else(|| OpenError::Invalid("the new version was not kept".into()))?;
         let mut doc = self.docs.remove(at);
         doc.id = id;

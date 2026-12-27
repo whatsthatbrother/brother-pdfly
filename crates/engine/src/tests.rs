@@ -1751,6 +1751,15 @@ fn protected(user: &str, owner: &str, permissions: i32) -> Arc<Vec<u8>> {
     Arc::new(pdfcraft_cos::write_full(&doc, &Default::default()).unwrap())
 }
 
+/// Leaving safe view keeps what the password it was opened with allows.
+#[test]
+fn enabling_editing_keeps_the_owners_rights() {
+    let mut s = Session::new();
+    let id = s.open_safe_view("locked.pdf", None, protected("open", "boss", -3904), Some("boss")).unwrap();
+    s.enable_editing(id).unwrap();
+    s.apply(id, Edit::RotatePages { pages: vec![0], degrees: 90 }).unwrap();
+}
+
 /// Two pages protected with `algorithm` under the permissions password "boss" (no open
 /// password), restricting changes to `changes`.
 fn protected_with_changes(algorithm: pdfcraft_cos::Algorithm, changes: Changes) -> Arc<Vec<u8>> {

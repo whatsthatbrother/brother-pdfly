@@ -81,6 +81,29 @@ pub fn zone_of(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether the system recorded that the file at `path` came from the internet: Windows' zone 3
+/// (Internet) or 4 (Restricted), macOS' quarantine, the download address browsers keep on Linux.
+/// `false` when nothing says so, as for a file copied through a USB stick.
+pub fn from_internet(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        read_zone(path).and_then(|zone| zone_id(&zone)).is_some_and(|id| id >= 3)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        rustix::fs::getxattr_query(path, "com.apple.quarantine").is_ok()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        rustix::fs::getxattr_query(path, "user.xdg.origin.url").is_ok()
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// `path`'s `Zone.Identifier` stream, when it has one that reads as a zone.
 #[cfg(windows)]
 pub fn read_zone(path: &Path) -> Option<Vec<u8>> {
@@ -92,10 +115,16 @@ pub fn read_zone(path: &Path) -> Option<Vec<u8>> {
     (fits && has_zone_id(&zone)).then_some(zone)
 }
 
-/// Whether `stream` has a `ZoneId=<number>` entry inside its `[ZoneTransfer]` section. Text that
-/// only mentions those words elsewhere (say a `HostUrl` ending in `?ZoneId=3`) is not a zone.
+/// Whether `stream` names a zone.
 #[cfg(windows)]
 fn has_zone_id(stream: &[u8]) -> bool {
+    zone_id(stream).is_some()
+}
+
+/// The number of the first `ZoneId=<number>` entry inside `stream`'s `[ZoneTransfer]` section. Text
+/// that only mentions those words elsewhere (say a `HostUrl` ending in `?ZoneId=3`) is not a zone.
+#[cfg(windows)]
+fn zone_id(stream: &[u8]) -> Option<u64> {
     let mut in_section = false;
     for line in stream.split(|&b| b == b'\n').map(<[u8]>::trim_ascii) {
         if line.starts_with(b"[") {
@@ -106,10 +135,10 @@ fn has_zone_id(stream: &[u8]) -> bool {
         let (key, value) = line.split_at(eq);
         let value = value.get(1..).unwrap_or_default().trim_ascii();
         if in_section && key.trim_ascii().eq_ignore_ascii_case(b"ZoneId") && (1..=10).contains(&value.len()) && value.iter().all(u8::is_ascii_digit) {
-            return true;
+            return std::str::from_utf8(value).ok()?.parse().ok();
         }
     }
-    false
+    None
 }
 
 /// The path of `path`'s `Zone.Identifier` alternate data stream.
@@ -183,6 +212,9 @@ mod tests {
         std::fs::write(&target, b"PK").unwrap();
         mark_from(&target, Some(&source)).unwrap();
         assert_eq!(read_zone(&target).unwrap(), zone.as_bytes());
+        assert!(from_internet(&target));
+        std::fs::write(zone_stream(&source), "[ZoneTransfer]\r\nZoneId=1\r\n").unwrap();
+        assert!(!from_internet(&source), "the local network");
     }
 
     #[test]

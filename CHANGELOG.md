@@ -8,6 +8,10 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Safe view** opens a file to be read only, with its scripts, links and attachments off, until you choose Enable editing. Preferences ▸
+  Documents and view ▸ Open in safe view: never, files from the internet, or all files.
+- **Links to a site you trust** can open without the question: "Always open this site". Preferences lists the sites, and can turn off all web
+  and email links.
 - **Print ▸ Pages with comments** prints only the pages somebody commented on.
 - **Repeat on other pages**, in a comment's menu, copies the selected comments, a redaction mark among them, to the same place on the pages
   chosen.

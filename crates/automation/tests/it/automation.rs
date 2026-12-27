@@ -18361,3 +18361,17 @@ fn a_folder_of_files_is_searched() {
     let r = ok(&mut a, "folder_find", json!({ "folder": ".", "query": "PAGE 3", "recursive": false, "case_sensitive": true }));
     assert_eq!(r["count"], 0);
 }
+
+/// A file opened in safe view is read, not changed, until editing is enabled.
+#[test]
+fn safe_view_through_tools() {
+    let dir = workdir("safe-view");
+    let mut a = auto(&dir);
+    let r = ok(&mut a, "doc_open", json!({ "path": "a.pdf", "safe_view": true }));
+    assert_eq!((&r["safe_view"], &r["editable"]), (&json!(true), &json!(false)), "{r}");
+    let turn = json!({ "doc": r["doc"], "pages": [1], "degrees": 90 });
+    assert!(matches!(a.call("page_rotate", &turn), Err(ToolError::Failed(_))));
+    let r = ok(&mut a, "doc_enable_editing", json!({ "doc": r["doc"] }));
+    assert_eq!((&r["safe_view"], &r["editable"]), (&json!(false), &json!(true)), "{r}");
+    ok(&mut a, "page_rotate", turn);
+}

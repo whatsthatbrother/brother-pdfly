@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 45 (2026-12-27), missing features, each with a test:** #4210 safe view (`OpenContext::with_safe_view`, `Session::enable_editing`,
+  `zone::from_internet`), sites that open without asking and a switch for all web links (`app/links.rs`).
+- **Limits of day 45:** safe view is off unless chosen in Preferences. The file is still read by the same program with the same rights (#7191 is the
+  separate process). It isn't remembered that you enabled editing: a downloaded file asks again next time. Whether a file came from the
+  internet is what the system recorded: a copy from a USB stick or a FAT disk has no such mark. The Downloads folder itself isn't a rule.
+  A document without a file, such as an attachment opened from a trusted one, doesn't open in it. The setting isn't locked by an administrator yet
+  (#3992).
 - **Day 44 (2026-12-27), missing features, each with a test:** searching the PDFs of a folder (`crates/engine/src/folder_search.rs`,
   `folder_find`, `panels/folder_search_ui.rs`), the reader's place among the bookmarks (`here` in `panels/bookmarks.rs`).
 - **Limits of day 44:** a folder search starts from the Search panel, so a document has to be open; it reads every file anew each time, there is no
@@ -793,7 +800,7 @@ update the numbers.
 
 - **Missing:** encrypting for certificate recipients (and opening such files), security policies,
   attachment-only encryption, redaction pattern locales and partial-word redaction, folder
-  redaction, protected view, URL and attachment trust.
+  redaction, attachment trust.
 - **Estimate:** 15–30 h. **Doc:** [pdf-spec-parity.md](pdf-spec-parity.md).
 
 ### 18. Print production tools absent

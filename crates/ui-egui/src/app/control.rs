@@ -484,6 +484,23 @@ impl PdfCraftApp {
                 };
             }
             ("ui-scale", _) => self.ui_scale = ui_scale::parse(value)?,
+            // `--safe-view internet`: files the system recorded as downloaded open in safe view.
+            ("safe-view", _) => {
+                self.safe_view = match value {
+                    "off" => crate::SafeViewFor::Off,
+                    "internet" => crate::SafeViewFor::Internet,
+                    "all" => crate::SafeViewFor::All,
+                    _ => return Err("safe-view must be off, internet or all".into()),
+                };
+            }
+            // `--web-links false`: no web or email link of a document opens.
+            ("web-links", _) => {
+                self.web_links = match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err("web-links must be true or false".into()),
+                };
+            }
             // `--secured-notice false`: no notice above the pages that a document is secured.
             ("secured-notice", _) => {
                 self.show_secured_notice = match value {

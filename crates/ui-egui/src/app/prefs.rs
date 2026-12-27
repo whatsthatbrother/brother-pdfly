@@ -149,6 +149,9 @@ impl PdfCraftApp {
             last_views: json_text(&self.last_views_to_save()),
             system_title_bar: Some(self.title_bar_choice == TitleBarPref::System),
             reload_changed_files: Some(self.reload_changed_files),
+            safe_view: Some(self.safe_view),
+            web_links: Some(self.web_links),
+            allowed_sites: Some(self.allowed_sites.clone()),
             update_check_at_start: Some(self.update_check_at_start),
             last_update_prompt_day: self.last_update_prompt_day,
             show_secured_notice: Some(self.show_secured_notice),
@@ -385,6 +388,15 @@ impl PdfCraftApp {
         if let Some(on) = s.system_title_bar {
             // The window follows in the next frame (`prepare_raw_input`).
             self.title_bar_choice = if on { TitleBarPref::System } else { TitleBarPref::Integrated };
+        }
+        if let Some(on) = s.web_links {
+            self.web_links = on;
+        }
+        if let Some(sites) = &s.allowed_sites {
+            self.allowed_sites.clone_from(sites);
+        }
+        if let Some(safe_view) = s.safe_view {
+            self.safe_view = safe_view;
         }
         if let Some(on) = s.reload_changed_files {
             self.reload_changed_files = on;

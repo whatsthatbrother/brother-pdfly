@@ -54,6 +54,8 @@ pub(super) fn page_size_hint(ui: &mut egui::Ui, body: &PageBody<'_>, page: &pdfc
 pub(super) enum Notice {
     /// Reload the file that changed on disk, dropping unsaved changes.
     Reload,
+    /// Leave safe view.
+    EnableEditing,
     Security,
     Signatures,
     Repairs,
@@ -128,6 +130,16 @@ pub(super) fn notices(
             view.disk_changed = false;
         }
         return (out.action == Some(0)).then_some(Notice::Reload);
+    }
+    // Safe view (#4210) stays until editing is enabled: it says why nothing here can be changed.
+    if doc.in_safe_view() {
+        let text = tl!(
+            "Safe view: this file opened to be read only. Its scripts, links and attachments are off. Enable editing only if you trust where it came from."
+        );
+        let out = bar(Tone::Info, IconId::new("lock"), text.to_string())
+            .action(NoticeAction::new(tl!("Enable editing").to_string()).default_action())
+            .show(ui);
+        return (out.action == Some(0)).then_some(Notice::EnableEditing);
     }
     // A historical snapshot (View signed version / View revision): what it is, above the
     // signature and security bars, so the tab is never mistaken for the live document.

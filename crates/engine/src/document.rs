@@ -14,6 +14,15 @@ use crate::{
 #[cfg(test)]
 use crate::{record_link_scan, record_marker_scan};
 
+/// What a document in safe view is opened again from when its editing is enabled.
+#[derive(Clone)]
+pub(crate) struct SafeView {
+    /// The file as read.
+    pub file: Arc<Vec<u8>>,
+    /// The password it was opened with.
+    pub password: Option<String>,
+}
+
 pub struct Document {
     pub id: DocId,
     pub name: String,
@@ -39,6 +48,8 @@ pub struct Document {
     pub(crate) content_generation: u64,
     /// Changes when reload replaces this document while retaining its id.
     pub(crate) reload_generation: u64,
+    /// What opening the document for editing needs, while it is shown in safe view (#4210).
+    pub(crate) safe_view: Option<SafeView>,
     /// Why the document cannot be edited (e.g. encryption), if so.
     pub read_only_reason: Option<String>,
     /// Interactive form fields of the current state (empty without a form).
@@ -513,6 +524,22 @@ impl Document {
     /// Identifies the current loaded incarnation of this document id.
     pub fn reload_generation(&self) -> u64 {
         self.reload_generation
+    }
+
+    /// Whether the document is shown in safe view: to be read, its scripts, links and attachments
+    /// off, until [`Session::enable_editing`](crate::Session::enable_editing).
+    pub fn in_safe_view(&self) -> bool {
+        self.safe_view.is_some()
+    }
+
+    /// Put a document just opened in safe view. What draws it is ready by now; without the
+    /// editor nothing changes the file or runs a script of it. One that couldn't be read for editing
+    /// is as it was: there is nothing to turn on.
+    pub(crate) fn protect(&mut self) {
+        let Some(editor) = self.editor.take() else { return };
+        self.safe_view = Some(SafeView { file: editor.file, password: editor.keys.reopen });
+        self.xfa_template = None;
+        self.read_only_reason = Some("it is open in safe view; enable editing first".into());
     }
 
     /// The styles the document's text is set in, the largest first, for bookmarks from text

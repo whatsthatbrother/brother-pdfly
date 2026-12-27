@@ -6226,11 +6226,11 @@ title = "Control internet access from PDFs"
 area = "G"
 tier = "P1"
 milestone = "M6"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/document_links.rs::an_allowed_site_opens_without_the_question"]
+notes = "Asked about each time, with sites that open without asking, or all off. No per-document rules."
 
 [[feature]]
 id = "protect.protected-view"
@@ -6238,11 +6238,11 @@ title = "Open untrusted files in a restricted view"
 area = "G"
 tier = "P2"
 milestone = "M14"
-status = "planned"
+status = "shipped"
 commands = []
-tools = []
-evidence = []
-notes = ""
+tools = ["doc_open", "doc_enable_editing"]
+evidence = ["crates/engine/src/document_actions_tests.rs::a_document_in_safe_view_runs_and_changes_nothing_until_editing_is_enabled", "crates/ui-egui/tests/it/document_links.rs::a_file_in_safe_view_follows_no_link_until_editing_is_enabled", "crates/automation/tests/it/automation.rs::safe_view_through_tools"]
+notes = "Safe view: Preferences ▸ Documents and view ▸ Open in safe view (never, files the system recorded as downloaded, all files). It turns off scripts, links, attachments and changes; it is not a separate process (#7191)."
 
 [[feature]]
 id = "protect.security-envelope"

@@ -61,6 +61,30 @@ fn the_open_action_runs_once_on_opening_in_the_document_realm() {
     assert_eq!(s.run_javascript(id, "opened;", None).unwrap().result.as_deref(), Some("1"));
 }
 
+/// Safe view (#4210): no script of the file runs and nothing changes it, a reload included, until
+/// editing is enabled; then it is as if opened.
+#[test]
+fn a_document_in_safe_view_runs_and_changes_nothing_until_editing_is_enabled() {
+    let bytes = Arc::new(form("/OpenAction 6 0 R", &["<< /S /JavaScript /JS (getField\\('log'\\).value = 'ran';) >>"]));
+    let rotate = || crate::Edit::RotatePages { pages: vec![0], degrees: 90 };
+    let mut s = Session::new();
+    let id = s.open_safe_view("mail.pdf", None, bytes.clone(), None).unwrap();
+    for reloaded in [false, true] {
+        assert!(s.get(id).unwrap().in_safe_view(), "reloaded: {reloaded}");
+        assert_eq!(log(&s, id), "", "reloaded: {reloaded}");
+        assert!(s.run_javascript(id, "getField('log').value = 'x';", None).is_err());
+        assert!(matches!(s.apply(id, rotate()), Err(crate::EditError::ReadOnly(_))));
+        s.reload(id, bytes.clone()).unwrap();
+    }
+    s.enable_editing(id).unwrap();
+    assert!(!s.get(id).unwrap().in_safe_view());
+    assert_eq!(log(&s, id), "ran");
+    s.apply(id, rotate()).unwrap();
+    // Nothing to enable any more: the change stays.
+    s.enable_editing(id).unwrap();
+    assert!(s.get(id).unwrap().dirty);
+}
+
 /// An open action chain runs in order through `/Next` (a dictionary or an array), skipping
 /// actions of other types, and a cycle in it runs each action once.
 #[test]

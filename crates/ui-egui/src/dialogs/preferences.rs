@@ -236,6 +236,10 @@ struct PrefsDraft {
     reopen_last_session: bool,
     restore_last_view: bool,
     reload_changed_files: bool,
+    safe_view: crate::SafeViewFor,
+    web_links: bool,
+    /// The allowed sites as typed, one after the other.
+    allowed_sites: String,
     update_check_at_start: bool,
     show_secured_notice: bool,
     show_signature_badges: bool,
@@ -282,6 +286,9 @@ impl PrefsDraft {
             reopen_last_session: app.reopen_last_session,
             restore_last_view: app.restore_last_view,
             reload_changed_files: app.reload_changed_files,
+            safe_view: app.safe_view,
+            web_links: app.web_links,
+            allowed_sites: app.allowed_sites.join(", "),
             update_check_at_start: app.update_check_at_start,
             show_secured_notice: app.show_secured_notice,
             show_signature_badges: app.show_signature_badges,
@@ -331,6 +338,9 @@ impl PrefsDraft {
             reopen_last_session: false,
             restore_last_view: true,
             reload_changed_files: true,
+            safe_view: Default::default(),
+            web_links: true,
+            allowed_sites: String::new(),
             update_check_at_start: true,
             show_secured_notice: true,
             show_signature_badges: true,
@@ -592,6 +602,26 @@ fn mode_table<'a>() -> Table<'a, Mode> {
     ]
 }
 
+/// The sites in `typed`: names or whole addresses with commas or spaces between them, each kept as the host a
+/// browser connects to. What names no host is left out.
+fn sites_typed(typed: &str) -> Vec<String> {
+    let mut sites = Vec::new();
+    for entry in typed.split([',', ' ', ';']).filter(|entry| !entry.is_empty()) {
+        let url = if entry.contains("://") { entry.to_string() } else { format!("https://{entry}") };
+        if let Some(host) = pdfcraft_engine::links::display_host(&url)
+            && !sites.contains(&host.ascii)
+        {
+            sites.push(host.ascii);
+        }
+    }
+    sites
+}
+
+fn safe_view_table<'a>() -> Table<'a, crate::SafeViewFor> {
+    use crate::SafeViewFor::{All, Internet, Off};
+    vec![(Off, "off", tl!("Never")), (Internet, "internet", tl!("Files from the internet")), (All, "all", tl!("All files"))]
+}
+
 fn layout_table<'a>() -> Table<'a, PageDisplay> {
     vec![(PageDisplay::Single, "single", tl!("Single page")), (PageDisplay::TwoUp, "two-up", tl!("Two-page view"))]
 }
@@ -694,6 +724,9 @@ impl PreferencesModel for Prefs<'_> {
             ("general.recent", PrefValue::Int(v)) => d.recent_limit = usize::try_from(v).unwrap_or(0).min(crate::RECENT_FILES_MAX),
             ("general.title_bar", PrefValue::Bool(v)) => d.system_title_bar = v,
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
+            ("view.web_links", PrefValue::Bool(v)) => d.web_links = v,
+            ("view.allowed_sites", PrefValue::Text(v)) => d.allowed_sites = v,
+            ("view.safe_view", PrefValue::Choice(id)) => d.safe_view = lookup(&safe_view_table(), &id).unwrap_or(d.safe_view),
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
             ("appearance.reading.mode", PrefValue::Choice(id)) => {
@@ -867,6 +900,9 @@ impl PreferencesModel for Prefs<'_> {
                 d.units = fresh.units;
                 d.show_page_boxes = fresh.show_page_boxes;
                 d.scroll_speed = fresh.scroll_speed;
+                d.safe_view = fresh.safe_view;
+                d.web_links = fresh.web_links;
+                d.allowed_sites = fresh.allowed_sites;
                 d.invert_middle_drag = fresh.invert_middle_drag;
             }
             "comment" => {
@@ -951,6 +987,9 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.reopen_last_session = d.reopen_last_session;
         self.app.restore_last_view = d.restore_last_view;
         self.app.reload_changed_files = d.reload_changed_files;
+        self.app.safe_view = d.safe_view;
+        self.app.web_links = d.web_links;
+        self.app.allowed_sites = sites_typed(&d.allowed_sites);
         self.app.update_check_at_start = d.update_check_at_start;
         self.app.show_secured_notice = d.show_secured_notice;
         self.app.show_signature_badges = d.show_signature_badges;
@@ -1122,6 +1161,9 @@ impl Prefs<'_> {
         let rows = vec![
             choice_row("view.mode", tl!("Default workspace mode"), d.default_mode, &mode_table())
                 .help(tl!("Used when opening PDFs. An explicit launch or control mode takes precedence for the session.")),
+            choice_row("view.safe_view", tl!("Open in safe view"), d.safe_view, &safe_view_table())
+                .keywords("security untrusted downloaded read only")
+                .help(tl!("A file in safe view can be read. Its scripts, links and attachments stay off, and it can't be changed, until you choose Enable editing.")),
             RowSpec::new("view.form_reminder", tl!("Show form field reminder"), RowKind::Bool(d.show_form_field_reminder)),
             choice_row("view.layout", tl!("Default page display"), v.display, &layout_table()),
             RowSpec::new("view.continuous", tl!("Continuous scrolling"), RowKind::Bool(v.continuous)),
@@ -1137,6 +1179,10 @@ impl Prefs<'_> {
                 .help(tl!("Used when a PDF doesn't ask for a layout or zoom. Continuous scrolling never snaps between pages.")),
             RowSpec::new("view.zoom", tl!("Custom zoom (%)"), RowKind::int((v.zoom * 100.0).round() as i64, 8..=6400)),
             RowSpec::new("view.always", tl!("Always use my default zoom and page layout"), RowKind::Bool(d.always_default_view)),
+            RowSpec::new("view.web_links", tl!("Open web and email links in documents"), RowKind::Bool(d.web_links))
+                .help(tl!("Brother Pdfly asks before it opens one. Turn off to open none.")),
+            RowSpec::new("view.allowed_sites", tl!("Sites that open without asking"), RowKind::Text(d.allowed_sites.as_str()))
+                .help(tl!("Site names, such as example.com, with commas between them. A link you click to one opens at once; a script's request is always asked about.")),
             RowSpec::new("view.text_links", tl!("Open web and email addresses written in the page text"), RowKind::Bool(d.text_links))
                 .help(tl!("Only web (http, https) and email addresses open, and Brother Pdfly asks first, as for other links.")),
             RowSpec::new(

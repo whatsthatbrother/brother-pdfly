@@ -856,6 +856,10 @@ fn apply_notice(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, notice
         Some(Notice::Reload) => app.reload_request = app.views.get(index).map(|view| view.id),
         #[cfg(target_arch = "wasm32")]
         Some(Notice::Reload) => {}
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(Notice::EnableEditing) => app.enable_editing(ctx, index),
+        #[cfg(target_arch = "wasm32")]
+        Some(Notice::EnableEditing) => {}
         Some(Notice::Repairs) => app.open_properties(ctx, crate::PropsTab::Advanced),
         Some(Notice::Security) => app.open_properties(ctx, crate::PropsTab::Security),
         Some(Notice::Unlock) => {
@@ -903,7 +907,12 @@ fn close_requested_tab(ctx: &egui::Context, app: &mut PdfCraftApp, index: usize)
 /// ([`open_link`]).
 pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, target: Option<LinkTarget>) -> Option<LinkOpen> {
     let view_id = app.views[index].id;
-    match target? {
+    let target = target?;
+    let leaves = matches!(target, LinkTarget::Uri(_) | LinkTarget::RemoteGoTo { .. } | LinkTarget::EmbeddedGoTo { .. });
+    if leaves && app.safe_view_refuses(view_id) {
+        return None;
+    }
+    match target {
         LinkTarget::Page(p, dest) => {
             let view = &mut app.views[index];
             if let Some(doc) = app.session.get(view.id) {
