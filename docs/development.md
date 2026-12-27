@@ -313,6 +313,10 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
 
 ## Taking PdfCraft's fixes
 
+`.github/workflows/weekly-fixes.yml` takes them every Sunday, one merge at a time: those that touch none of our code and compile go into main once
+CI and the Windows build pass. `docs/upstream-left.md` lists the rest, and an issue tells of each run. To do it here instead:
+`python3 .github/scripts/take_upstream.py`, on a branch with nothing uncommitted. What follows is for the changes that are left.
+
 The commit taken last is in `THIRD_PARTY_NOTICES.md`. This repository's history starts after that project's, so `git merge` finds no common commit:
 give it one. With `OLD` the commit taken last and `upstream` the remote of that project:
 

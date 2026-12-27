@@ -1,0 +1,147 @@
+name: Weekly fixes
+
+# Takes the fixes merged in the project Brother Pdfly is made from (THIRD_PARTY_NOTICES.md), every Sunday and by hand
+# (Actions ▸ Weekly fixes ▸ Run workflow). `.github/scripts/take_upstream.py` does the merging and leaves out what
+# touches code of ours. When CI and the Windows build pass, the result goes into main; when they don't, it stays on the
+# branch `weekly-fixes`. Either way an issue says what was taken and what was left. No release is made.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 1 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-fixes
+
+jobs:
+  # Compiles code from outside, so it can't write to the repository.
+  take:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    outputs:
+      commits: ${{ steps.take.outputs.commits }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      UPSTREAM: https://github.com/storytold/pdfcraft.git
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Translations, fonts, tools
+        run: |
+          git clone --filter=blob:none https://github.com/storytold/craft-i18n.git ../craft-i18n
+          git -C ../craft-i18n checkout --quiet "$(tr -d '[:space:]' < craft-i18n.rev)"
+          git clone --filter=blob:none https://github.com/storytold/craft-fonts.git ../craft-fonts
+          git -C ../craft-fonts checkout --quiet b076417b5880bd4154bd22f00695b1d28c6bea83
+          echo "CRAFT_I18N_DIR=$PWD/../craft-i18n" >> "$GITHUB_ENV"
+          echo "CRAFT_FONTS_DIR=$PWD/../craft-fonts" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: weekly-fixes
+      - name: Take the fixes
+        id: take
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add upstream "$UPSTREAM"
+          git fetch --quiet --no-tags upstream main
+          python3 .github/scripts/take_upstream.py --report "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          commits=$(git rev-list --count origin/main..HEAD)
+          echo "commits=$commits" >> "$GITHUB_OUTPUT"
+          if [ "$commits" -gt 0 ]; then git bundle create "$RUNNER_TEMP/fixes.bundle" origin/main..HEAD; fi
+      - uses: actions/upload-artifact@v4
+        if: steps.take.outputs.commits != '0'
+        with:
+          name: weekly-fixes
+          path: |
+            ${{ runner.temp }}/report.md
+            ${{ runner.temp }}/fixes.bundle
+
+  # Writes to the repository, so it runs none of that code.
+  land:
+    needs: take
+    if: needs.take.outputs.commits != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: weekly-fixes
+          path: ${{ runner.temp }}
+      - name: Test on a branch
+        id: test
+        run: |
+          git fetch --quiet "$RUNNER_TEMP/fixes.bundle" HEAD:weekly-fixes
+          git push --quiet --force origin weekly-fixes
+          sha=$(git rev-parse weekly-fixes)
+          result=passed
+          runs=()
+          for workflow in ci.yml windows.yml; do
+            gh workflow run "$workflow" --ref weekly-fixes
+            run=
+            for _ in $(seq 30); do
+              sleep 10
+              run=$(gh run list --workflow "$workflow" --commit "$sha" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+              if [ -n "$run" ]; then break; fi
+            done
+            if [ -z "$run" ]; then echo "$workflow did not start"; exit 1; fi
+            runs+=("$run")
+          done
+          {
+            echo
+            echo '### Tests'
+            echo
+          } >> "$RUNNER_TEMP/report.md"
+          for run in "${runs[@]}"; do
+            while [ "$(gh run view "$run" --json status --jq .status)" != completed ]; do sleep 60; done
+            conclusion=$(gh run view "$run" --json conclusion --jq .conclusion)
+            if [ "$conclusion" != success ]; then result=failed; fi
+            gh run view "$run" --json workflowName,url,conclusion --jq '"- [\(.workflowName)](\(.url)): \(.conclusion)"' >> "$RUNNER_TEMP/report.md"
+          done
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+      - name: Into main
+        id: land
+        if: steps.test.outputs.result == 'passed'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --quiet origin main
+          git checkout --quiet -B main origin/main
+          if git merge --quiet --no-ff weekly-fixes -m 'Weekly fixes' && git push --quiet origin main; then
+            echo 'where=main' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Say what was done
+        if: always()
+        env:
+          RESULT: ${{ steps.test.outputs.result }}
+          WHERE: ${{ steps.land.outputs.where }}
+        run: |
+          if [ "$WHERE" = main ]; then
+            where='The tests passed, and the fixes are in main. Nothing was released.'
+          elif [ "$RESULT" = failed ]; then
+            where='A test failed, so main is as it was. The fixes are on the branch `weekly-fixes`.'
+          else
+            where='The fixes could not be put into main. They are on the branch `weekly-fixes`, if it was made.'
+          fi
+          { echo "$where"; echo; cat "$RUNNER_TEMP/report.md"; } > "$RUNNER_TEMP/body.md"
+          gh issue create --title "Weekly fixes, $(date -u +%Y-%m-%d)" --body-file "$RUNNER_TEMP/body.md"
