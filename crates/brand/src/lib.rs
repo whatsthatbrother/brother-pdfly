@@ -1,6 +1,6 @@
 //! Brother Pdfly's product identity, in one place.
 //!
-//! Brother Pdfly is a modified version of Brother Pdfly (<https://github.com/storytold/pdfcraft>, MIT OR
+//! Brother Pdfly is a modified version of PdfCraft (<https://github.com/storytold/pdfcraft>, MIT OR
 //! Apache-2.0). Internal crate names (`pdfcraft-*`) are kept on purpose so upstream fixes merge
 //! cleanly; everything a person sees — the product name, window titles, IDs, folders, links,
 //! installers — comes from here.
