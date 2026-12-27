@@ -1317,10 +1317,13 @@ pub fn tools() -> Vec<ToolDef> {
             }),
             &["doc"],
         )),
+        t("page_trim_margins", "Remove white margins", "Crop pages to what they show, looked at as an image, with margin points of white kept around it (default 0). Sets the crop box: nothing is deleted. Blank pages and pages without white margins stay. Up to 500 pages. One undo step.")
+            .cmd("page.trim_margins")
+            .with(schema(json!({"doc":doc(),"pages":pages("to crop (default: all)"),"margin":{"type":"number","minimum":0,"maximum":1000}}), &["doc"])),
         t(
             "page_scale",
             "Scale pages to a size",
-            "Scale page contents to a new page size in points: fit (default) shrinks or enlarges the visible page to fit inside the size, centred; fill covers the size, and what overflows is clipped from view but stays in the PDF: it is not deleted or redacted. orientation match (default) turns the size to the page's own orientation as displayed; exact uses it as given. Comments, links, destinations and measuring scales move with the content; geospatial measures are left as they were, and what the scaling left so is listed in the result's repairs. Limits, also listed in the result's notes: content that pops more graphics states than it pushes can escape the scaling, and thumbnails are not rescaled. Undoable.",
+            "Scale page contents to a new page size in points: fit (default) shrinks or enlarges the visible page to fit inside the size, centred; fill covers the size, and what overflows is clipped from view but stays in the PDF: it is not deleted or redacted; keep leaves the content at its size, at place, and what does not fit is hidden the same way. orientation match (default) turns the size to the page's own orientation as displayed; exact uses it as given. Comments, links, destinations and measuring scales move with the content; geospatial measures are left as they were, and what the scaling left so is listed in the result's repairs. Limits, also listed in the result's notes: content that pops more graphics states than it pushes can escape the scaling, and thumbnails are not rescaled. Undoable.",
         )
         .cmd("page.scale")
         .with(schema(
@@ -1329,7 +1332,8 @@ pub fn tools() -> Vec<ToolDef> {
                 "pages": pages("to scale (default: all)"),
                 "width": { "type": "number", "minimum": 1 },
                 "height": { "type": "number", "minimum": 1 },
-                "mode": { "type": "string", "enum": ["fit", "fill"] },
+                "mode": { "type": "string", "enum": ["fit", "fill", "keep"] },
+                "place": { "type": "string", "enum": ["center", "top_left", "top", "top_right", "left", "right", "bottom_left", "bottom", "bottom_right"], "description": "With keep: where the content stands on the new page (default center)." },
                 "orientation": { "type": "string", "enum": ["match", "exact"] },
                 "shared_measures": {
                     "description": "What scaled pages use for a measuring scale that pages left as they are also use: \"split\" (default) gives them a rescaled copy of their own; a list of { measure, use } object references, each a match page_scale_shared_measures lists, points them at that existing scale instead. A use is checked as the list checks its matches, so one that reads as the rescaled copy is taken even when the list stopped before it (matches_complete false); one that does not is refused, with nothing changed.",
@@ -1354,7 +1358,8 @@ pub fn tools() -> Vec<ToolDef> {
                 "pages": pages("to scale (default: all)"),
                 "width": { "type": "number", "minimum": 1 },
                 "height": { "type": "number", "minimum": 1 },
-                "mode": { "type": "string", "enum": ["fit", "fill"] },
+                "mode": { "type": "string", "enum": ["fit", "fill", "keep"] },
+                "place": { "type": "string", "enum": ["center", "top_left", "top", "top_right", "left", "right", "bottom_left", "bottom", "bottom_right"], "description": "With keep: where the content stands on the new page (default center)." },
                 "orientation": { "type": "string", "enum": ["match", "exact"] },
             }),
             &["doc", "width", "height"],

@@ -56,6 +56,8 @@
 
 - **Lines and shapes the page draws**, such as a table's rules or a watermark of outlined letters, are selected in Edit with a click or an
   area, and moved, copied and deleted, with the text around them or alone.
+- **Scale pages ▸ Keep** gives a page another size and leaves the content at its own, in the middle, at an edge or in a corner.
+- **Remove white margins** crops pages to what they show.
 - **Align and space out** what is selected together in Edit: text, pictures and lines, by an edge, the middle, or with the same space between.
 - **Your own shortcuts:** Help ▸ Keyboard shortcuts changes the keys of every command. **Single keys pick tools** when that is on in
   Preferences: S for a sticky note, U to highlight, L for a line and so on.

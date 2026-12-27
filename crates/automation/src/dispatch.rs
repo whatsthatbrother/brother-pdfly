@@ -349,6 +349,7 @@ impl Automation {
                 },
             )?,
             "page_set_box" => self.page_set_box(&a)?,
+            "page_trim_margins" => self.page_trim_margins(&a)?,
             "page_scale" => self.page_scale(&a)?,
             "page_scale_shared_measures" => self.page_scale_shared_measures(&a)?,
             "page_transition_set" => self.page_transition_set(&a)?,

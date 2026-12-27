@@ -28,6 +28,7 @@ pub mod commands;
 mod comments;
 pub mod compare;
 mod copy_image;
+mod margins;
 pub use copy_image::{PagePicture, picture_at};
 pub mod dates;
 mod document;
@@ -95,8 +96,8 @@ pub use stamp_preview::{CommentLayer, StampPreview};
 pub use text_preview::{TextEditPreview, UnmarkedPages};
 
 pub use pdfcraft_organize::{
-    BoxSpec, FieldConflicts, MAX_IMPORT_BOOKMARKS, OutlineNode, OutlineTree, PageBox, ScaleMatch, ScaleMode, ScaleOrientation, ScaleRequest,
-    SharedMeasures, SharedScale, SplitBy, Transition, TransitionSpec, mime_for_name, split_ranges, unmapped as outline_unmapped,
+    BoxSpec, FieldConflicts, MAX_IMPORT_BOOKMARKS, OutlineNode, OutlineTree, PageBox, ScaleMatch, ScaleMode, ScaleOrientation, ScalePlace,
+    ScaleRequest, SharedMeasures, SharedScale, SplitBy, Transition, TransitionSpec, mime_for_name, split_ranges, unmapped as outline_unmapped,
     view_arity as outline_view_arity,
 };
 

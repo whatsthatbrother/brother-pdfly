@@ -18300,3 +18300,43 @@ fn objects_line_up_through_the_tool() {
     ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert_eq!(boxes(&mut a), before);
 }
+
+/// #7116: a page gets another size with its content at its own size, where it is asked to stand; and a page is cropped
+/// to what it shows.
+#[test]
+fn a_page_changes_size_without_its_content_and_loses_its_white_margins() {
+    let dir = workdir("keep-size");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let text = |a: &mut Automation| {
+        let list = ok(a, "object_list", json!({ "doc": doc, "page": 1 }));
+        let o = list["objects"].as_array().unwrap().iter().find(|o| o["kind"] == "text").unwrap().clone();
+        let r: Vec<f64> = o["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        <[f64; 4]>::try_from(r).unwrap()
+    };
+    let size = |a: &mut Automation| {
+        let info = ok(a, "doc_info", json!({ "doc": doc }));
+        let p = &info["pages"][0];
+        (p["width"].as_f64().unwrap(), p["height"].as_f64().unwrap())
+    };
+    let ((w, h), before) = (size(&mut a), text(&mut a));
+    for (place, dx, dy) in [("center", 50.0, 100.0), ("top_left", 0.0, 0.0), ("bottom_right", 100.0, 200.0)] {
+        ok(
+            &mut a,
+            "page_scale",
+            json!({ "doc": doc, "pages": [1], "width": w + 100.0, "height": h + 200.0, "mode": "keep", "place": place, "orientation": "exact" }),
+        );
+        assert_eq!(size(&mut a), (w + 100.0, h + 200.0));
+        let now = text(&mut a);
+        let to = [before[0] + dx, before[1] + dy, before[2] + dx, before[3] + dy];
+        assert!(now.iter().zip(to).all(|(a, b)| (a - b).abs() < 0.1), "{place}: {before:?} became {now:?}");
+        ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    }
+    ok(&mut a, "page_trim_margins", json!({ "doc": doc, "pages": [1], "margin": 5 }));
+    let (tw, th) = size(&mut a);
+    let now = text(&mut a);
+    assert!(tw < w && th < h, "{tw} x {th}");
+    assert!(now[0] > 0.0 && now[0] < 8.0 && now[2] < tw && now[3] < th, "the text stands in what is left: {now:?} on {tw} x {th}");
+    let again = a.call("page_trim_margins", &json!({ "doc": doc, "pages": [1], "margin": 5 }));
+    assert!(matches!(again, Err(ToolError::Failed(_))), "nothing more to take off");
+}

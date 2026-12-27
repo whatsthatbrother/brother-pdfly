@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 43 (2026-12-27), medium reports and missing features, each with a test:** #7116 (`ScaleMode::Keep` in `crates/organize/src/scale.rs`),
+  removing white margins (`crates/engine/src/margins.rs`, `page_trim_margins`; part of #2119).
+- **Limits of day 43:** Scale pages has no preview, so content larger than the new size is only named in the dialog as hidden. White margins are
+  found on a picture of the page: a scan with a grey or dirty edge has none, and a coloured page background neither. Up to 500 pages at a
+  time, and the window waits for them.
 - **Day 42 (2026-12-27), medium reports and missing features, each with a test:** #3831 (`crates/ui-egui/src/app/user_keys.rs`, the shortcuts
   dialog edits), aligning objects (`crates/engine/src/align.rs`, `Edit::AlignObjects`, `object_align`; part of #7694).
 - **Limits of day 42:** changed shortcuts can't be exported or imported, and the keys the page view handles itself (listed under Fixed Keys) stay.

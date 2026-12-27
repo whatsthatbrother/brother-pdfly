@@ -166,7 +166,7 @@ impl Automation {
 
     /// The pages and size a `page_scale` or `page_scale_shared_measures` call names.
     fn scale_args(&self, a: &Args) -> Result<(Vec<usize>, pdfcraft_engine::ScaleRequest)> {
-        use pdfcraft_engine::{ScaleMode, ScaleOrientation, ScaleRequest};
+        use pdfcraft_engine::{ScaleMode, ScaleOrientation, ScalePlace, ScaleRequest};
         let n = self.doc(a)?.info.pages.len();
         let pages = match a.opt_ints("pages")? {
             Some(_) => self.pages(a, "pages")?,
@@ -181,6 +181,18 @@ impl Automation {
         let mode = match a.opt_str("mode")? {
             None | Some("fit") => ScaleMode::Fit,
             Some("fill") => ScaleMode::Fill,
+            Some("keep") => ScaleMode::Keep(match a.opt_str("place")?.unwrap_or("center") {
+                "center" => ScalePlace::Center,
+                "top_left" => ScalePlace::TopLeft,
+                "top" => ScalePlace::Top,
+                "top_right" => ScalePlace::TopRight,
+                "left" => ScalePlace::Left,
+                "right" => ScalePlace::Right,
+                "bottom_left" => ScalePlace::BottomLeft,
+                "bottom" => ScalePlace::Bottom,
+                "bottom_right" => ScalePlace::BottomRight,
+                other => return Err(ToolError::InvalidArgs(format!("unknown place {other:?}"))),
+            }),
             Some(m) => return Err(ToolError::InvalidArgs(format!("unknown mode {m:?}"))),
         };
         let orientation = match a.opt_str("orientation")? {
@@ -189,6 +201,19 @@ impl Automation {
             Some(o) => return Err(ToolError::InvalidArgs(format!("unknown orientation {o:?}"))),
         };
         Ok((pages, ScaleRequest { width, height, mode, orientation, shared: shared_choice(a)? }))
+    }
+
+    /// Pages ▸ Remove white margins.
+    pub(crate) fn page_trim_margins(&mut self, a: &Args) -> Result<Value> {
+        let doc = self.doc(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let edit = doc.trim_margins(&pages, a.opt_num("margin")?.unwrap_or(0.0)).map_err(crate::failed)?;
+        let mut out = self.apply(a, edit)?;
+        out["page_sizes"] = json!(self.doc(a)?.info.pages.iter().map(|p| [p.width, p.height]).collect::<Vec<_>>());
+        Ok(out)
     }
 
     pub(crate) fn page_scale(&mut self, a: &Args) -> Result<Value> {

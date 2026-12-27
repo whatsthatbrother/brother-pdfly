@@ -10,7 +10,7 @@ use craft::ui::display::Text;
 use craft::ui::patterns::form_dialogs::{DialogFields, HostedParamDialog, NumberUnit, Param, ParamDialog, ParamKind};
 use craft::ui::pickers::Select;
 use pdfcraft_engine::print::PAPERS;
-use pdfcraft_engine::{Edit, ScaleMode, ScaleOrientation, ScaleRequest};
+use pdfcraft_engine::{Edit, ScaleMode, ScaleOrientation, ScalePlace, ScaleRequest};
 
 use crate::PdfCraftApp;
 use crate::pageboxes::{unit_id, unit_kind};
@@ -60,16 +60,32 @@ fn params(count: usize, current: usize) -> Vec<Param> {
     let modes = vec![
         ("fit".to_string(), tl!("Fit: show the whole page inside the size").into()),
         ("fill".to_string(), tl!("Fill: cover the size, hiding what overflows").into()),
+        ("keep".to_string(), tl!("Keep: leave the content at its size").into()),
     ];
+    let places = PLACES.iter().map(|(id, label, _)| ((*id).to_string(), tl!(label).into())).collect();
     let mut rows = vec![paper_row(), Param::new("unit", tl!("Units"), ParamKind::choice(unit_choices, Some(unit_id(Unit::Inches).to_string())))];
     for (key, label) in [("width", tl!("Width")), ("height", tl!("Height"))] {
         rows.push(Param::number_in_units(key, label, 0.0, 1.0, 3, "unit", units.clone()).bounds(Some(0.0), None));
     }
     rows.push(Param::new("mode", tl!("Scaling"), ParamKind::choice(modes, Some("fit".to_string()))));
+    rows.push(Param::new("place", tl!("Where Keep puts it"), ParamKind::choice(places, Some("center".to_string()))));
     rows.push(Param::new("match", tl!("Match each page's orientation"), ParamKind::bool(true)));
     rows.push(PageRangeOptions::param("range", tl!("Pages"), count, current, PageRangeChoices::SelectedFromTo));
     rows
 }
+
+/// The places of the page Keep can put the content at.
+const PLACES: [(&str, &str, ScalePlace); 9] = [
+    ("center", "Centre", ScalePlace::Center),
+    ("top_left", "Top left", ScalePlace::TopLeft),
+    ("top", "Top", ScalePlace::Top),
+    ("top_right", "Top right", ScalePlace::TopRight),
+    ("left", "Left", ScalePlace::Left),
+    ("right", "Right", ScalePlace::Right),
+    ("bottom_left", "Bottom left", ScalePlace::BottomLeft),
+    ("bottom", "Bottom", ScalePlace::Bottom),
+    ("bottom_right", "Bottom right", ScalePlace::BottomRight),
+];
 
 /// The request the rows make, or why there is none: the engine's own refusal of the size, in its words.
 fn request_of(fields: &DialogFields) -> Result<ScaleRequest, String> {
@@ -79,7 +95,14 @@ fn request_of(fields: &DialogFields) -> Result<ScaleRequest, String> {
     let request = ScaleRequest {
         width,
         height,
-        mode: if fields.text("mode") == Some("fill") { ScaleMode::Fill } else { ScaleMode::Fit },
+        mode: match fields.text("mode") {
+            Some("fill") => ScaleMode::Fill,
+            Some("keep") => {
+                let place = PLACES.iter().find(|(id, ..)| fields.text("place") == Some(*id));
+                ScaleMode::Keep(place.map(|(_, _, place)| *place).unwrap_or_default())
+            }
+            _ => ScaleMode::Fit,
+        },
         orientation: if fields.bool("match").unwrap_or(true) { ScaleOrientation::Match } else { ScaleOrientation::Exact },
         shared: Default::default(),
     };
@@ -96,6 +119,19 @@ fn refusal(fields: &DialogFields, count: usize, current: usize, selection: &[usi
 }
 
 impl PdfCraftApp {
+    /// Pages ▸ Remove white margins: the selected pages, else the current one.
+    pub(crate) fn trim_margins(&mut self, ctx: &egui::Context) {
+        let Some((i, id)) = self.active_ids() else { return };
+        let pages = self.views[i].target_pages();
+        match self.session.get(id).map(|d| d.trim_margins(&pages, 0.0)) {
+            Some(Ok(edit)) => {
+                self.apply_edit(ctx, edit);
+            }
+            Some(Err(why)) => self.notify_error(why),
+            None => {}
+        }
+    }
+
     /// Opens Scale pages over the active document, on the selected pages when there are any, else on all.
     pub(crate) fn open_page_scale(&mut self, ctx: &egui::Context) {
         let Some((i, id)) = self.active_ids() else { return };
@@ -120,7 +156,7 @@ impl PdfCraftApp {
                 .below(move |ui, _| {
                     match &shown {
                         Some(line) => Text::new(line.clone()).tone(Tone::Bad).show(ui),
-                        None => Text::new(tl!("Comments, links and measurements move with the content; geospatial measurements do not. What Fill hides stays in the file.")).show(ui),
+                        None => Text::new(tl!("Comments, links and measurements move with the content; geospatial measurements do not. What Fill and Keep hide stays in the file.")).show(ui),
                     };
                 });
             if let Some(reason) = reason {

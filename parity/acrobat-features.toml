@@ -3297,11 +3297,11 @@ title = "Remove white margins"
 area = "D"
 tier = "P2"
 milestone = "M4"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.trim_margins"]
+tools = ["page_trim_margins"]
+evidence = ["crates/automation/tests/it/automation.rs::a_page_changes_size_without_its_content_and_loses_its_white_margins", "crates/engine/src/margins.rs::what_is_drawn_is_found_between_the_white_and_the_clear"]
+notes = "Sets the crop box to what the page shows, with an optional margin; nothing is deleted."
 
 [[feature]]
 id = "organize.change-page-size"
@@ -3309,11 +3309,11 @@ title = "Change page size"
 area = "D"
 tier = "P2"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.scale"]
+tools = ["page_scale"]
+evidence = ["crates/automation/tests/it/automation.rs::a_page_changes_size_without_its_content_and_loses_its_white_margins", "crates/organize/src/scale_tests.rs::content_that_keeps_its_size_stands_in_the_displayed_corner_of_a_turned_page"]
+notes = "Scale pages ▸ Keep: another page size with the content at its own, at one of nine places."
 
 [[feature]]
 id = "organize.scale-pages"
