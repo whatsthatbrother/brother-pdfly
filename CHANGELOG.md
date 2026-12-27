@@ -19,6 +19,11 @@
 - **Forms** whose scripts look for a plug-in go on, told there is none. The script used to stop there.
 - **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
 
+### Security
+
+- **Linux:** a message that the D-Bus library didn't understand, from any program on the desktop's bus, could cut the app off from it: a screen
+  reader lost the window until a restart, and the app no longer followed the desktop's light or dark setting (RUSTSEC-2026-0724).
+
 ## Brother Pdfly 0.25.0 (2026-12-27)
 
 ### Added
