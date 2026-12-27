@@ -2002,8 +2002,23 @@ pub fn glyph_text(name: &str) -> Option<String> {
     Some(out).filter(|s| !s.is_empty())
 }
 
+/// The three f-ligatures Annex D leaves out, by the names the glyph list specification gives them
+/// and TeX's fonts draw them by through `/Differences` (`ff`, `ffi`, `ffl`: U+FB00, U+FB03, U+FB04),
+/// beside the `fi` and `fl` the craft-libs table has.
+fn f_ligature(name: &str) -> Option<char> {
+    match name {
+        "ff" => Some('\u{fb00}'),
+        "ffi" => Some('\u{fb03}'),
+        "ffl" => Some('\u{fb04}'),
+        _ => None,
+    }
+}
+
 /// One `_`-separated component of a glyph name.
 fn glyph_component(part: &str) -> Option<String> {
+    if let Some(ligature) = f_ligature(part) {
+        return Some(ligature.to_string());
+    }
     if let Ok(i) = crate::encodings::NAMES.binary_search_by(|(n, _)| (*n).cmp(part)) {
         return char::from_u32(crate::encodings::NAMES[i].1).map(String::from);
     }
@@ -2148,7 +2163,9 @@ fn uppercase_hex_forms(name: &str) -> bool {
     stem.split('_').all(|part| {
         // Outside the list, a component `glyph_text` reads is `u` or `uni` and hex digits, so a
         // lowercase `a` to `f` in it is a lowercase digit.
-        crate::encodings::NAMES.binary_search_by(|(n, _)| (*n).cmp(part)).is_ok() || !part.bytes().any(|b| matches!(b, b'a'..=b'f'))
+        f_ligature(part).is_some()
+            || crate::encodings::NAMES.binary_search_by(|(n, _)| (*n).cmp(part)).is_ok()
+            || !part.bytes().any(|b| matches!(b, b'a'..=b'f'))
     })
 }
 
@@ -2526,6 +2543,24 @@ mod encoding_tests {
         let (p, h) = (ink("FontFile2", inter, win(), 112).unwrap(), ink("FontFile2", inter, win(), 72).unwrap());
         assert!(p[1] < -0.1 && h[1].abs() < 0.01 && h[3] > p[3], "p {p:?} hangs below H {h:?}");
         assert_eq!(ink("FontFile2", inter, win(), 32), None);
+    }
+
+    /// Names are found by binary search, so an entry out of order would be missed.
+    #[test]
+    fn the_glyph_name_table_is_sorted_and_has_no_duplicates() {
+        assert!(crate::encodings::NAMES.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    /// The f-ligatures by their own names, as TeX's fonts give them: Annex D has `fi` and `fl`
+    /// only, and `ff`, `ffi` and `ffl` used to read as nothing.
+    #[test]
+    fn every_f_ligature_reads_by_its_own_name() {
+        assert_eq!(glyph_text("fi").as_deref(), Some("\u{fb01}"));
+        assert_eq!(glyph_text("fl").as_deref(), Some("\u{fb02}"));
+        assert_eq!(glyph_text("ff").as_deref(), Some("\u{fb00}"));
+        assert_eq!(glyph_text("ffi").as_deref(), Some("\u{fb03}"));
+        assert_eq!(glyph_text("ffl").as_deref(), Some("\u{fb04}"));
+        assert_eq!(glyph_text("ff.sc").as_deref(), Some("\u{fb00}"));
     }
 
     /// The glyph list specification's hex forms: `uni` and groups of exactly four uppercase
