@@ -31,6 +31,11 @@ fn options(items: &[(&str, &str)]) -> Vec<(String, Label)> {
     items.iter().map(|(id, label)| (id.to_string(), Label::from(label.to_string()))).collect()
 }
 
+/// Whether Split takes other files along: not when it cuts at pages selected in this one.
+fn with_others(fields: &DialogFields) -> bool {
+    fields.text("mode") != Some("selection") && fields.bool("others") == Some(true)
+}
+
 /// What Split reads of the active document.
 #[derive(Clone)]
 struct SplitFacts {
@@ -106,11 +111,14 @@ impl SplitFacts {
             Param::new("size", tl!("At most (MB)"), ParamKind::number(Some(0.05), Some(2000.0), 2.0, 0.1, 2))
                 .enabled_when("mode", "size")
                 .under_option("size"),
+            Param::new("others", tl!("Split other files the same way too (choose them next)"), ParamKind::bool(false))
+                .shown(fields.text("mode") != Some("selection")),
         ];
+        let others = with_others(fields);
         ParamDialog::new(SPLIT, tl!("Split document"), params)
             .shaped(|dialog| dialog.roomy(true))
             .ok_label(tl!("Split").into())
-            .ok_enabled(files.is_none_or(|f| f > 1))
+            .ok_enabled(others || files.is_none_or(|f| f > 1))
             .footer_note(note)
             .remember(SaveKey::new("pdfcraft.page_split"))
             .values(Bind::bound(fields))
@@ -443,7 +451,11 @@ impl PdfCraftApp {
             && let Some(facts) = self.split_facts()
         {
             let plan = facts.plan(&result.fields);
-            self.split_active(ctx, &plan);
+            if with_others(&result.fields) {
+                self.split_with_others(ctx, plan);
+            } else {
+                self.split_active(ctx, &plan);
+            }
         }
         if let Some(result) = self.answered(ctx, EXTRACT) {
             let f = &result.fields;

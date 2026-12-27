@@ -741,49 +741,63 @@ impl PdfCraftApp {
             return;
         }
         let Some((_, id)) = self.active_ids() else { return };
-        let stem = self.session.get(id).map(|d| strip_pdf(&d.name).to_string()).unwrap_or_else(|| "document".into());
-        let (parts, titles) = match plan {
-            SplitPlan::By(by) => (self.session.split(id, by), Vec::new()),
-            SplitPlan::Size(max) => (self.session.split_by_size(id, *max), Vec::new()),
-            SplitPlan::Bookmarks => {
-                let marks = self.session.bookmark_splits(id);
-                let cuts: Vec<usize> = marks.iter().map(|m| m.0).collect();
-                (self.session.split(id, &SplitBy::Before(cuts)), marks)
-            }
-        };
-        let parts = match parts {
-            Ok(p) => p,
+        let named = match split_parts(&self.session, id, plan, &mut std::collections::HashSet::new()) {
+            Ok(named) => named,
             Err(e) => {
                 self.notify_fmt("Couldn't split: {e}", &[("e", &e.to_string())]);
                 return;
             }
         };
-        let safe = |t: &str| t.chars().map(|c| if c.is_alphanumeric() || " -_.,()".contains(c) { c } else { '_' }).collect::<String>();
-        let mut used = std::collections::HashSet::new();
-        let named: Vec<(String, Arc<Vec<u8>>)> = parts
-            .into_iter()
-            .map(|(a, b, bytes)| {
-                // Bookmark splits are named after the bookmark that starts the part.
-                let title = titles.iter().find(|(p, _)| *p + 1 == a).map(|(_, t)| safe(t));
-                let name = match title {
-                    Some(t) => format!("{stem} - {t}.pdf"),
-                    None if a == b => format!("{stem} (page {a}).pdf"),
-                    None => format!("{stem} (pages {a}-{b}).pdf"),
-                };
-                // Equal titles (or titles that sanitize alike) get (2), (3), ... so no part overwrites another; compared case-insensitively.
-                let mut unique = name.clone();
-                let mut n = 1;
-                while !used.insert(unique.to_lowercase()) {
-                    n += 1;
-                    unique = format!("{} ({n}).pdf", name.trim_end_matches(".pdf"));
-                }
-                (unique, bytes)
-            })
-            .collect();
         #[cfg(not(target_arch = "wasm32"))]
         self.write_files_then(named, "Choose a folder for the split files", Some(id), false, |_, _| {});
         #[cfg(target_arch = "wasm32")]
         self.write_files_from(Some(id), &named, "Choose a folder for the split files");
+    }
+
+    /// Split the active document and other files, picked next, the same way, into one folder. A file that can't be split is
+    /// named and the others still are.
+    pub(crate) fn split_with_others(&mut self, ctx: &egui::Context, plan: SplitPlan) {
+        if !self.commit_form_typing(ctx) {
+            return;
+        }
+        let Some((_, id)) = self.active_ids() else { return };
+        let target = self.pick_target(Some(id));
+        let request = craft::host::PickRequest::open_many("page.split").title(tl!("Choose more files to split")).filter("PDF", &["pdf"]);
+        self.pick_file(request, target, move |app: &mut PdfCraftApp, _: &egui::Context, picked| {
+            let files = match app.read_picked(picked) {
+                Ok(files) => files,
+                Err((name, e)) => return app.notify_fmt("Couldn't read {name}: {e}", &[("name", &name), ("e", &e)]),
+            };
+            if files.is_empty() {
+                return;
+            }
+            let mut used = std::collections::HashSet::new();
+            let mut named = match split_parts(&app.session, id, &plan, &mut used) {
+                Ok(named) => named,
+                Err(e) => return app.notify_fmt("Couldn't split: {e}", &[("e", &e.to_string())]),
+            };
+            let mut left_out = Vec::new();
+            for (name, bytes) in files {
+                // Apart from the open documents, and without running the file's scripts.
+                let mut session = pdfcraft_engine::Session::new();
+                session.set_javascript(false);
+                let parts = session
+                    .open(name.clone(), None, Arc::new(bytes), None)
+                    .map_err(|e| e.to_string())
+                    .and_then(|other| split_parts(&session, other, &plan, &mut used).map_err(|e| e.to_string()));
+                match parts {
+                    Ok(parts) => named.extend(parts),
+                    Err(e) => left_out.push(format!("{name} ({e})")),
+                }
+            }
+            if !left_out.is_empty() {
+                app.notify_fmt("Not split: {files}", &[("files", &left_out.join("; "))]);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            app.write_files_then(named, "Choose a folder for the split files", Some(id), false, |_, _| {});
+            #[cfg(target_arch = "wasm32")]
+            app.write_files_from(Some(id), &named, "Choose a folder for the split files");
+        });
     }
 
     /// Summarize Comments: make the summary and open it as a new document.
@@ -831,6 +845,44 @@ impl PdfCraftApp {
         use craft::host::queue::Priority;
         self.font_scan.submit((), Priority::BACKGROUND, move |_| pdfcraft_engine::guard(scan).unwrap_or_default());
     }
+}
+
+/// The files `plan` splits document `id` of `session` into, named after it. `used` holds the names taken, small letters:
+/// equal ones get (2), (3), ... so no part overwrites another.
+fn split_parts(
+    session: &pdfcraft_engine::Session,
+    id: DocId,
+    plan: &SplitPlan,
+    used: &mut std::collections::HashSet<String>,
+) -> Result<Vec<(String, Arc<Vec<u8>>)>, pdfcraft_engine::EditError> {
+    let stem = session.get(id).map(|d| strip_pdf(&d.name).to_string()).unwrap_or_else(|| "document".into());
+    let (parts, titles) = match plan {
+        SplitPlan::By(by) => (session.split(id, by)?, Vec::new()),
+        SplitPlan::Size(max) => (session.split_by_size(id, *max)?, Vec::new()),
+        SplitPlan::Bookmarks => {
+            let marks = session.bookmark_splits(id);
+            let cuts: Vec<usize> = marks.iter().map(|m| m.0).collect();
+            (session.split(id, &SplitBy::Before(cuts))?, marks)
+        }
+    };
+    let safe = |t: &str| t.chars().map(|c| if c.is_alphanumeric() || " -_.,()".contains(c) { c } else { '_' }).collect::<String>();
+    let named = parts.into_iter().map(|(a, b, bytes)| {
+        // Bookmark splits are named after the bookmark that starts the part.
+        let title = titles.iter().find(|(p, _)| *p + 1 == a).map(|(_, t)| safe(t));
+        let name = match title {
+            Some(t) => format!("{stem} - {t}.pdf"),
+            None if a == b => format!("{stem} (page {a}).pdf"),
+            None => format!("{stem} (pages {a}-{b}).pdf"),
+        };
+        let mut unique = name.clone();
+        let mut n = 1;
+        while !used.insert(unique.to_lowercase()) {
+            n += 1;
+            unique = format!("{} ({n}).pdf", name.trim_end_matches(".pdf"));
+        }
+        (unique, bytes)
+    });
+    Ok(named.collect())
 }
 
 pub(crate) fn strip_pdf(name: &str) -> &str {

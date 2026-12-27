@@ -214,6 +214,14 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 50 (2026-12-27), missing features, each with a test:** splitting several files at once (`split_with_others`), the pointer's place on the page
+  (`view.coordinates`).
+- **Limits of day 50:** the other files are read into memory together, and ones that need a password are named and left out. The place is measured on
+  the page as shown, turned with it, and isn't snapped to anything; there is no grid, no guides and no magnifier yet.
+- **Looked at and left, with the reason:** #4856 (text to outlines) needs the outlines of a file's own fonts in the editor, which only the page renderer
+  reads today: a piece of work of its own. #4001 (a memory limit for scripts): `eval` and `Function` are checked already; a limit needs a change
+  inside the script engine or a separate process (with #7191). #5628 (aligning some rows of a paragraph): a page can't record it, so the next edit
+  would undo it. #4957 (watermarks made by Acrobat): editing one needs its settings, which Acrobat keeps in its own form in the file.
 - **Day 49 (2026-12-27), a report and missing features, each with a test:** #3504 (what is read stays limited at 256 MiB a page, and Find, Search &
   Redact and the CLI now say when a page was cut), national ID numbers and network addresses (`crates/redact/src/national_ids.rs`), part of a
   match left readable (`leave_last`).

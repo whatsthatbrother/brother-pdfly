@@ -116,6 +116,7 @@ pub struct Behavior {
     pub show_page_edge_shadows: Option<bool>,
     pub show_rulers: Option<bool>,
     pub caret_browsing: Option<bool>,
+    pub show_coordinates: Option<bool>,
     pub fill_text_border: Option<f64>,
     pub fill_text_border_shape: Option<String>,
     /// Absent is "the text's colour": TOML has no null.
@@ -717,6 +718,7 @@ pub fn import_json(text: &str) -> (PdfCraftSettings, Vec<SectionError>) {
             show_page_edge_shadows: r.bool("show_page_edge_shadows"),
             show_rulers: r.bool("show_rulers"),
             caret_browsing: r.bool("caret_browsing"),
+            show_coordinates: r.bool("show_coordinates"),
             fill_text_border: r.f64("fill_text_border"),
             fill_text_border_shape: r.string("fill_text_border_shape"),
             fill_text_border_color: r.typed("fill_text_border_color"),

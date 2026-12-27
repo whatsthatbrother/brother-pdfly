@@ -164,10 +164,19 @@ const VIEW_CONTROLS: f32 = 460.0;
 fn status_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let ocr = format!("{}: {}", tl!("Text recognition"), app.ocr_draft.language.to_uppercase());
     let document = app.active_ids().is_some();
+    // The numbers take the place of the names, so they stay in one spot while the pointer moves.
+    let pointer = app.active_ids().filter(|_| app.show_coordinates).map(|(i, _)| match app.views.get(i).and_then(|v| v.pointer_at) {
+        Some(at) => coordinates(at, app.units),
+        None => tl!("Point at a page").to_owned(),
+    });
     // What the view controls leave. The names give way before they wrap to two lines or run under the controls.
     let room = ui.available_width() - if document { VIEW_CONTROLS } else { 0.0 };
     let start = |ui: &mut egui::Ui| {
         let caption = |ui: &mut egui::Ui, text: &str| drop(Text::new(text.to_owned()).role(TypeRole::Caption).show(ui));
+        if let Some(pointer) = &pointer {
+            caption(ui, pointer);
+            return;
+        }
         if room >= 220.0 {
             caption(ui, &format!("{} · {}", pdfcraft_brand::NAME, pdfcraft_brand::SUITE));
         } else if room >= 100.0 {
@@ -185,6 +194,13 @@ fn status_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             }
         })
         .show(ui, |ui, _| start(ui));
+}
+
+/// The pointer's place on the page, from its left and top edges as shown, in the unit of the rulers.
+fn coordinates([x, y]: [f64; 2], unit: crate::units::Unit) -> String {
+    let (k, d) = (unit.per_point(), unit.decimals());
+    let place = crate::i18n::fmt(tl!("From the left {x}, from the top {y}"), &[("x", &format!("{:.d$}", x * k)), ("y", &format!("{:.d$}", y * k))]);
+    format!("{place} {}", unit.label())
 }
 
 /// What shows after the page box: the page count, or, when the current page's label is

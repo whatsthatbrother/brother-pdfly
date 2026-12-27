@@ -192,6 +192,8 @@ pub struct DocView {
     viewport: Rect,
     /// The canvas view of the last pass (written by [`document_area_at`]), for the zoom field between frames.
     canvas: Option<CanvasView>,
+    /// The pointer's place on a page in the last pass: from the left and the top edge of the page as shown, in points.
+    pub(crate) pointer_at: Option<[f64; 2]>,
     /// The page view's widget in the last pass: with the keyboard on it, or on nothing, the arrow keys are the page's.
     canvas_id: Option<egui::Id>,
     /// A latched or held middle-button scroll ran in the last pass (written by [`document_area_at`]).
@@ -684,6 +686,7 @@ impl DocView {
             viewport: Rect::NOTHING,
             canvas: None,
             canvas_id: None,
+            pointer_at: None,
             middle_scrolling: false,
             organize: false,
             page_input: "1".into(),
@@ -2155,6 +2158,11 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         focus::request(ui.ctx(), FocusTarget::Id(out.canvas.response.id));
     }
     view.canvas_id = Some(out.canvas.response.id);
+    view.pointer_at = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|pos| app.show_coordinates && unobstructed && rect.contains(*pos))
+        .and_then(|pos| view.session.placed.iter().find(|placed| placed.rect.contains(pos)).map(|placed| placed.to_page(pos)))
+        .map(|at| [at.x, at.y]);
     if browsing {
         // A drag or a double-click selects instead, and the caret follows that.
         let plain =

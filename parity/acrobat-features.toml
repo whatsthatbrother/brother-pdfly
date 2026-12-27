@@ -1685,11 +1685,11 @@ title = "Cursor coordinates"
 area = "B"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["view.coordinates"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/view.rs::the_status_bar_says_where_the_pointer_is_on_the_page"]
+notes = "View ▸ Show/Hide ▸ Cursor coordinates: in the status bar, from the page's left and top edges as shown, in the unit of Preferences."
 
 [[feature]]
 id = "view.theme-light-dark"
@@ -3057,11 +3057,11 @@ title = "Name split parts after bookmarks; never overwrite"
 area = "D"
 tier = "P2"
 milestone = "M4"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.split"]
+tools = ["doc_split"]
+evidence = ["crates/ui-egui/tests/it/editing.rs::split_at_bookmarks_with_equal_titles_keeps_every_part"]
+notes = "Parts are named after the bookmark that starts them; equal names and files already there get a number."
 
 [[feature]]
 id = "organize.split-multiple-files"
@@ -3069,11 +3069,11 @@ title = "Split multiple files in one run"
 area = "D"
 tier = "P2"
 milestone = "M13"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.split"]
+tools = ["doc_split"]
+evidence = ["crates/ui-egui/tests/it/pickers.rs::split_cuts_other_files_the_same_way"]
+notes = "Split document ▸ Split other files the same way too. Files that need a password are named and left out. The tool splits one open document at a time."
 
 [[feature]]
 id = "organize.combine-files"

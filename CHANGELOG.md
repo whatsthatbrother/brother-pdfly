@@ -8,6 +8,8 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Split document** can split other files the same way in one go.
+- **Cursor coordinates**, in View, says in the status bar where the pointer is on the page, in your unit.
 - **Find text and redact:** two new patterns, European national ID numbers (known by their check digits) and IP and MAC addresses, and the last
   2 to 4 characters of a match can stay readable. A page too large to be read whole is named, as text may be left there; Find and the command line
   say so too.

@@ -1284,3 +1284,24 @@ fn files_written_from_an_attachment_tab_stay_inside_the_chosen_folder() {
         std::fs::remove_dir_all(dir.0.join("a")).unwrap();
     }
 }
+
+/// Split takes other files along: each is cut the same way into the folder chosen, under its own name, and one that can't
+/// be opened is named while the rest are written.
+#[test]
+fn split_cuts_other_files_the_same_way() {
+    let mut h = harness(&[3]);
+    assert!(h.execute("page.split"));
+    h.steps(3);
+    h.get_by_label("Split other files the same way too (choose them next)").click();
+    h.steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Split document").get_by_label("Split").click();
+    h.steps(3);
+    h.answer(Picked::Contents(vec![("other.pdf".into(), fixture(2)), ("broken.pdf".into(), b"not a pdf".to_vec())]));
+    h.steps(2);
+    let dir = std::path::PathBuf::from("/out");
+    h.answer(Picked::Paths(vec![dir.clone()]));
+    h.steps(2);
+    let names: Vec<String> = h.files.written().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 5, "{names:?}");
+    assert!(names.contains(&"other (page 1).pdf".to_string()) && names.contains(&"other (page 2).pdf".to_string()), "{names:?}");
+}

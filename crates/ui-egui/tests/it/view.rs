@@ -3435,3 +3435,25 @@ fn a_redaction_search_names_the_pages_it_could_not_read_whole() {
     assert_eq!((h.state().redact_search.found, h.state().redact_search.unread.as_slice()), (Some(0), [0].as_slice()));
     h.get_by_label_contains("couldn't be read whole");
 }
+
+/// View ▸ Cursor coordinates: the pointer's distance from the page's left and top edges, in the unit chosen.
+#[test]
+fn the_status_bar_says_where_the_pointer_is_on_the_page() {
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "text.pdf", None, crate::support::fixtures::pdf_pages(1)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    h.state_mut().units = pdfcraft_ui_egui::units::Unit::Points;
+    assert!(h.execute("view.coordinates"));
+    h.run_steps(2);
+    h.get_by_label("Point at a page");
+    // The page is 300 by 200 points: a quarter across and halfway down it.
+    let page = h.state().views[0].page_screen_rect(0).unwrap();
+    h.hover_at(egui::pos2(page.min.x + page.width() * 0.25, page.min.y + page.height() * 0.5));
+    h.run_steps(3);
+    h.get_by_label("From the left 75.0, from the top 100.0 pt");
+}

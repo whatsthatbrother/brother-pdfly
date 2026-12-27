@@ -339,6 +339,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         Document,
         "text-cursor-input",
     ),
+    c("view.coordinates", "Cursor coordinates", VIEW, None, Document, "square-dashed-mouse-pointer"),
     c("view.rulers", "Rulers", VIEW, Some(Shortcut::cmd("R")), Document, "ruler"),
     c("ui.dock.reset", "Reset side panels", VIEW, None, Nothing, "settings"),
     c("view.theme", "Switch light / dark theme", None, None, Nothing, "moon"),

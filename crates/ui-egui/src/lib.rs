@@ -400,6 +400,8 @@ pub struct PdfCraftApp {
     pub show_page_edge_shadows: bool,
     /// View ▸ Show/Hide ▸ Rulers: horizontal and vertical rulers around the page area.
     pub show_rulers: bool,
+    /// View ▸ Cursor coordinates: the pointer's place on the page, in the status bar.
+    pub show_coordinates: bool,
     /// View ▸ Caret browsing: a text cursor in the page's text, moved with the arrow keys (#7850).
     pub caret_browsing: bool,
     /// How far a mouse-wheel notch scrolls.
