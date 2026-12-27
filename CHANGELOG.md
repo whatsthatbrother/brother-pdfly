@@ -54,6 +54,10 @@
 - **Measure ▸ Count:** click things on a page, such as the lights of a plan, to count them by name. The panel keeps the totals. Each mark
   is a comment.
 
+- **Lines and shapes the page draws**, such as a table's rules or a watermark of outlined letters, are selected in Edit with a click or an
+  area, and moved, copied and deleted, with the text around them or alone.
+- **Replace pages** takes another number of pages than it replaces: further ones are added, the ones left over go.
+
 ### Changed
 
 - **About** says what the app is, who made it and where its pages and licences are. The Contributors and Models lists are gone.

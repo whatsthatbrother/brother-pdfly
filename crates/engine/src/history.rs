@@ -93,6 +93,7 @@ pub(crate) fn scope_of(edit: &Edit) -> Scope {
         // fields, links and document metadata are untouched (see `refresh_content`).
         Edit::MoveObjects { .. }
         | Edit::DeleteObjects { .. }
+        | Edit::DeleteDrawings { .. }
         | Edit::EditTextLine { .. }
         | Edit::EditTextBlock { .. }
         | Edit::PrepareText { .. }

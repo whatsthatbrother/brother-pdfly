@@ -296,40 +296,46 @@ impl ReplaceSource {
 
     fn dialog<'b>(&self, fields: &'b mut DialogFields) -> ParamDialog<'b> {
         let n = self.pages(fields).len().max(1);
-        let max_start = (self.src_pages.saturating_sub(n) + 1).max(1);
-        let src_from = fields.int("src_from").map_or(1, |s| s.max(1) as usize).min(max_start);
+        let file = self.src_pages.max(1);
+        let src_from = fields.int("src_from").map_or(1, |s| s.max(1) as usize).min(file);
+        // As many pages as are replaced, when the file has them, until another number is typed.
+        let same = (src_from + n - 1).min(file);
+        // (`src_same` is that number as last shown: a different one in the row was typed.)
+        let typed = fields.int("src_to").filter(|to| fields.int("src_same") != Some(*to));
+        let src_to = typed.map_or(same, |s| s.max(1) as usize).clamp(src_from, file);
+        fields.set("src_same", if typed.is_some() { 0 } else { same as i64 });
         fields.set("src_from", src_from as i64);
+        fields.set("src_to", src_to as i64);
         let (from, to) = span(fields);
-        let fits = n <= self.src_pages && from <= to;
         let count = self.count.max(1) as i64;
         let params = vec![
             Param::new("from", tl!("Original: replace pages"), ParamKind::int(Some(1), Some(count), 1)),
             Param::new("to", tl!("to"), ParamKind::int(Some(1), Some(count), count)),
-            Param::new(
-                "src_from",
-                fmt(tl!("Replacement: pages of {name}"), &[("name", &self.name)]),
-                ParamKind::int(Some(1), Some(max_start as i64), 1),
-            ),
+            Param::new("src_from", fmt(tl!("Replacement: pages of {name}"), &[("name", &self.name)]), ParamKind::int(Some(1), Some(file as i64), 1)),
+            Param::new("src_to", tl!("to page"), ParamKind::int(Some(1), Some(file as i64), file as i64)),
             Param::read_only_text(
                 "totals",
                 "",
                 fmt(
-                    tl!("Original: {n} pages. Replacement: pages {a} to {b} of {m}."),
+                    tl!("{n} pages are replaced with {k}. The document has {a}, the file {m}."),
                     &[
-                        ("n", &count.to_string()),
-                        ("a", &src_from.to_string()),
-                        ("b", &(src_from + n.saturating_sub(1)).to_string()),
+                        ("n", &n.to_string()),
+                        ("k", &(src_to - src_from + 1).to_string()),
+                        ("a", &count.to_string()),
                         ("m", &self.src_pages.to_string()),
                     ],
                 ),
             )
             .full_width(),
         ];
-        let note = if fits {
-            tl!("Only the page content changes: links, comments, form fields and bookmarks on the original pages stay.")
-        } else {
-            tl!("The replacement file doesn't have that many pages.")
+        let note = match (src_to - src_from + 1).cmp(&n) {
+            std::cmp::Ordering::Equal => {
+                tl!("Only the page content changes: links, comments, form fields and bookmarks on the original pages stay.")
+            }
+            std::cmp::Ordering::Less => tl!("The original pages left over are deleted, with their links, comments and form fields."),
+            std::cmp::Ordering::Greater => tl!("The file's further pages are added after the replaced ones."),
         };
+        let fits = from <= to;
         ParamDialog::new(REPLACE, tl!("Replace Pages"), params).ok_enabled(fits).footer_note(note).values(Bind::bound(fields))
     }
 }
@@ -414,8 +420,8 @@ impl PdfCraftApp {
         let opening = (pages.first().map_or(1, |p| p + 1), pages.last().map_or(1, |p| p + 1));
         let target = self.pick_target(Some(id));
         let source = Arc::new(ReplaceSource { name, bytes, src_pages, count, pages, opening, target });
-        let seeds =
-            vec![("from", FieldValue::from(opening.0 as i64)), ("to", FieldValue::from(opening.1 as i64)), ("src_from", FieldValue::from(1i64))];
+        let seeds = vec![("from", opening.0 as i64), ("to", opening.1 as i64), ("src_from", 1), ("src_to", 1), ("src_same", 1)];
+        let seeds = seeds.into_iter().map(|(field, value)| (field, FieldValue::from(value))).collect();
         self.replace_source = Some(source.clone());
         self.open_page_dialog(ctx, REPLACE, seeds, move |fields| source.dialog(fields));
     }
@@ -481,15 +487,10 @@ impl PdfCraftApp {
             {
                 let pages = source.pages(&result.fields);
                 let src_from = result.fields.int("src_from").map_or(1, |s| s.max(1) as usize);
-                let n = pages.len();
+                let src_to = result.fields.int("src_to").map_or(src_from, |s| s.max(1) as usize).max(src_from);
                 self.apply_edit(
                     ctx,
-                    Edit::ReplacePages {
-                        pages,
-                        name: source.name.clone(),
-                        bytes: source.bytes.clone(),
-                        src_pages: (src_from - 1..src_from - 1 + n).collect(),
-                    },
+                    Edit::ReplacePages { pages, name: source.name.clone(), bytes: source.bytes.clone(), src_pages: (src_from - 1..src_to).collect() },
                 );
             }
         }

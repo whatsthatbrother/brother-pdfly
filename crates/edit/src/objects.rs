@@ -10,7 +10,9 @@ use crate::text::ContentStream;
 use crate::{Content, EditError};
 
 mod clip;
+mod drawings;
 pub use clip::{CopiedObjects, copy_objects, paste_objects};
+pub use drawings::{DrawingShape, delete_drawings};
 
 pub const MAX_MOVE_OBJECTS: usize = 1_000;
 const MAX_PAGE_OBJECTS: usize = 10_000;
@@ -23,6 +25,7 @@ pub enum ObjectKind {
     Added,
     Text,
     Image,
+    Drawing,
 }
 
 impl ObjectKind {
@@ -31,6 +34,7 @@ impl ObjectKind {
             Self::Added => "added",
             Self::Text => "text",
             Self::Image => "image",
+            Self::Drawing => "drawing",
         }
     }
 }
@@ -49,6 +53,13 @@ pub struct EditableObject {
     pub rect: [f64; 4],
     pub content_type: &'static str,
     pub text: Option<String>,
+    /// A drawing's outline: its box alone would take a point inside a frame for the frame.
+    pub shape: Option<std::sync::Arc<DrawingShape>>,
+}
+
+/// The streams of page `page` that added content owns.
+fn added_streams(doc: &Document, page: usize) -> BTreeSet<pdfcraft_cos::ObjRef> {
+    crate::list_added(doc).into_iter().filter(|a| a.page == page).map(|a| a.obj).collect()
 }
 
 fn valid_rect(rect: [f64; 4]) -> bool {
@@ -74,6 +85,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             rect: geometry.get(index).ok_or_else(|| EditError::Invalid("an added item has no placement".into()))?.rect,
             content_type,
             text,
+            shape: None,
         });
     }
     for (index, b) in crate::text::selectable_blocks(doc, page, &excluded)? {
@@ -82,6 +94,7 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             rect: b.rect,
             content_type: "text",
             text: Some(b.text),
+            shape: None,
         });
     }
     for (index, image) in crate::images::selectable_images(doc, page, &excluded)? {
@@ -91,7 +104,19 @@ pub fn editable_objects(doc: &Document, page: usize) -> Result<Vec<EditableObjec
             rect,
             content_type: if image.is_form { "form" } else { "image" },
             text: None,
+            shape: None,
         });
+    }
+    // Last, and left out of a page they make too full: the text and pictures stay selectable.
+    let drawn = drawings::drawings(doc, page, &excluded)?;
+    if objects.len() + drawn.len() <= MAX_PAGE_OBJECTS {
+        objects.extend(drawn.into_iter().enumerate().map(|(index, d)| EditableObject {
+            target: ObjectTarget { kind: ObjectKind::Drawing, index },
+            rect: d.rect,
+            content_type: "drawing",
+            text: None,
+            shape: Some(d.shape),
+        }));
     }
     if objects.len() > MAX_PAGE_OBJECTS {
         return Err(EditError::Invalid("this page has too many objects to select together".into()));
@@ -128,6 +153,8 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     let mut work = doc.clone();
     crate::text::translate_blocks(&mut work, page, &indexes(ObjectKind::Text), offset)?;
     crate::images::translate_images(&mut work, page, &indexes(ObjectKind::Image), offset)?;
+    let excluded = added_streams(&work, page);
+    drawings::translate_drawings(&mut work, page, &excluded, &indexes(ObjectKind::Drawing), offset)?;
     translate_added(&mut work, page, &indexes(ObjectKind::Added), offset)?;
     // Placement operators add to size/depth/work budgets, and moving paragraphs can change
     // their grouping. Keep the resulting inventory usable; refuse before swapping otherwise.

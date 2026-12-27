@@ -579,6 +579,11 @@ pub enum Edit {
         objects: Vec<ObjectTarget>,
         offset: [f64; 2],
     },
+    /// Take lines, boxes or filled shapes the page draws (`ObjectKind::Drawing`) off it.
+    DeleteDrawings {
+        page: usize,
+        indexes: Vec<usize>,
+    },
     /// Delete mixed existing and added objects together (references from one inventory of
     /// `page`), as one step: what Delete and Cut do to objects selected together.
     DeleteObjects {

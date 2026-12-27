@@ -146,6 +146,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::UpdateContent { .. }
         | Edit::MoveObjects { .. }
         | Edit::DeleteObjects { .. }
+        | Edit::DeleteDrawings { .. }
         | Edit::DeleteContent { .. }
         | Edit::ReplaceImage { .. }
         | Edit::PasteContent { .. }
@@ -772,7 +773,19 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::SetTemplateHidden { name, hidden } => pdfcraft_organize::set_template_hidden(doc, name, *hidden)?,
         Edit::ReplacePages { pages, name, bytes, src_pages } => {
             let src = crate::sources::open_source_into(name, bytes, doc)?;
-            pdfcraft_organize::replace_pages(doc, pages, &src, src_pages)?;
+            // As many as both have take each other's place; what one side has more goes after them, or goes away (#6288).
+            let both = pages.len().min(src_pages.len());
+            let (kept, extra) = pages.split_at(both);
+            let (first, rest) = src_pages.split_at(both);
+            pdfcraft_organize::replace_pages(doc, kept, &src, first)?;
+            if let Some(at) = kept.last().filter(|_| !rest.is_empty()) {
+                let title = std::path::Path::new(name).file_stem().map_or_else(|| name.clone(), |s| s.to_string_lossy().into_owned());
+                let outcome = pdfcraft_organize::insert_file_pages(doc, &src, &title, rest, at + 1, crate::FieldConflicts::Rename)?;
+                cx.renamed_fields = outcome.renamed_fields;
+            }
+            if !extra.is_empty() {
+                pdfcraft_organize::delete_pages(doc, extra)?;
+            }
         }
         Edit::SetPageBox { pages, which, spec } => pdfcraft_organize::set_page_box(doc, pages, *which, *spec)?,
         Edit::ScalePages { pages, request } => {
@@ -1191,6 +1204,7 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::EnhanceScan { images } => crate::scan_clean::write_back(doc, images)?,
         Edit::EditPageImage { page, index, change } => run_edit_page_image(doc, *page, *index, change)?,
         Edit::MoveObjects { page, objects, offset } => pdfcraft_edit::move_objects(doc, *page, objects, *offset)?,
+        Edit::DeleteDrawings { page, indexes } => pdfcraft_edit::objects::delete_drawings(doc, *page, indexes)?,
         Edit::DeleteObjects { page, objects } => crate::object_clip::delete(doc, *page, objects, |doc, edit| run_edit(doc, edit, cx))?,
         Edit::PasteObjects { page, clip, offset } => crate::object_clip::paste(doc, *page, clip, *offset)?,
         Edit::EditTextBlock { page, block, text, style } => {

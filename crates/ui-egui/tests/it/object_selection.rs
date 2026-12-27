@@ -711,3 +711,54 @@ fn objects_dropped_on_another_page_move_to_it() {
         assert_eq!(objects(&h), here, "one step back");
     }
 }
+
+/// #7119, #5167: the lines a page draws are selected with a click on them, dragged with the text they stand round, and
+/// deleted. A click inside a frame is not on it.
+#[test]
+fn the_pages_own_lines_are_clicked_moved_with_the_text_and_deleted() {
+    let mut h = harness();
+    let bytes = String::from_utf8(fixture(false)).unwrap().replacen("q BT 0 Tr", "q 0 0 0 RG 2 w 30 415 200 40 re S Q q BT 0 Tr", 1);
+    assert!(h.state_mut().open_bytes(&egui::Context::default(), "framed.pdf", None, bytes.into_bytes()).is_ok());
+    h.run_steps(5);
+    let i = h.state().views.len() - 1;
+    assert_eq!(h.state().active, Some(i));
+    if h.state().quick_tool != pdfcraft_ui_egui::QuickTool::EditText {
+        assert!(h.execute("edit.edit_text"));
+    }
+    h.run_steps(4);
+    let on = |h: &Harness<'static, PdfCraftApp>, x: f32, y: f32| {
+        let r = h.state().views[i].page_screen_rect(0).unwrap();
+        egui::pos2(r.left() + x / 400.0 * r.width(), r.top() + (500.0 - y) / 500.0 * r.height())
+    };
+    let boxes = |h: &Harness<'static, PdfCraftApp>| {
+        let id = h.state().views[i].id;
+        let all = h.state().session.get(id).unwrap().editable_objects(0).unwrap();
+        let of = |kind| all.iter().find(|o| o.target.kind == kind).map(|o| o.rect);
+        (of(ObjectKind::Drawing), of(ObjectKind::Text).unwrap())
+    };
+    let selected = |h: &Harness<'static, PdfCraftApp>| h.query_all_by_label("1 object selected").count();
+    let p = on(&h, 215.0, 425.0);
+    click(&mut h, p, Modifiers::NONE);
+    assert_eq!(selected(&h), 0, "inside the frame, beside the text");
+    let p = on(&h, 150.0, 415.0);
+    click(&mut h, p, Modifiers::NONE);
+    assert_eq!(selected(&h), 1, "on its lower edge");
+    // The whole of it with its text, by an area.
+    let (a, b) = (on(&h, 20.0, 470.0), on(&h, 240.0, 405.0));
+    drag(&mut h, a, b);
+    let before = boxes(&h);
+    let (a, b) = (on(&h, 150.0, 415.0), on(&h, 170.0, 385.0));
+    drag(&mut h, a, b);
+    let after = boxes(&h);
+    let moved = |a: [f64; 4], b: [f64; 4]| [b[0] - a[0], b[1] - a[1]];
+    let (frame, text) = (moved(before.0.unwrap(), after.0.unwrap()), moved(before.1, after.1));
+    assert!((frame[0] - 20.0).abs() < 2.0 && (frame[1] + 30.0).abs() < 2.0, "{frame:?}");
+    assert!((frame[0] - text[0]).abs() < 0.1 && (frame[1] - text[1]).abs() < 0.1, "together: {frame:?} {text:?}");
+    let p = on(&h, 390.0, 20.0);
+    click(&mut h, p, Modifiers::NONE);
+    let p = on(&h, 170.0, 385.0);
+    click(&mut h, p, Modifiers::NONE);
+    h.key_press(Key::Delete);
+    h.run_steps(5);
+    assert_eq!(boxes(&h).0, None, "the frame is gone and its text stays");
+}
