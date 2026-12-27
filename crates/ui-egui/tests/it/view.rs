@@ -3499,3 +3499,41 @@ fn the_magnifier_draws_the_page_under_the_pointer_larger() {
     h.run_steps(2);
     assert_eq!(pictures(&h), 0);
 }
+
+/// #2665: with one very wide page in the document, going to an ordinary page brings it into view across too.
+#[test]
+fn going_to_a_narrow_page_beside_a_very_wide_one_shows_it() {
+    let sizes = [(595, 842), (595, 842), (595, 842), (14400, 14400)];
+    let mut pdf = String::from("%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n");
+    let kids: Vec<String> = (0..sizes.len()).map(|i| format!("{} 0 R", i + 3)).collect();
+    pdf += &format!("2 0 obj << /Type /Pages /Count {} /Kids [{}] >> endobj\n", sizes.len(), kids.join(" "));
+    for (i, (w, h)) in sizes.iter().enumerate() {
+        pdf += &format!("{} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] >> endobj\n", i + 3);
+    }
+    pdf += "trailer << /Root 1 0 R >>";
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "wide.pdf", None, pdf.into_bytes()).unwrap();
+        app
+    });
+    h.run_steps(4);
+    let seen = |h: &Harness<'static, PdfCraftApp>, page: usize| {
+        let view = &h.state().views[0];
+        let (at, area) = (view.page_screen_rect(page), view.viewport_rect());
+        eprintln!("page {page}: {at:?} in {area:?} zoom {}", view.zoom());
+        at.is_some_and(|at| at.intersect(area).width() > at.width().min(area.width()) * 0.9)
+    };
+    let first = seen(&h, 0);
+    h.state_mut().views[0].go_to_page(2);
+    h.run_steps(4);
+    let third = seen(&h, 2);
+    h.set_option("zoom", "100").unwrap();
+    h.run_steps(4);
+    seen(&h, 2);
+    h.state_mut().views[0].go_to_page(0);
+    h.run_steps(4);
+    let large = seen(&h, 0);
+    assert!(first && third && large, "{first} {third} {large}");
+}

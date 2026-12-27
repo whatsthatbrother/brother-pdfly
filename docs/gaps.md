@@ -214,6 +214,14 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 54 (2026-12-27), medium reports and a missing dialog, each with a test:** the Page Transitions dialog (`dialogs/transitions_ui.rs`), #3390 (text
+  fields and lists of one name, `join_field` in `crates/forms/src/author/join.rs`), #4918 (Reverse pages in the Organize panel). Right already, now with
+  a test: #2665 (a page beside a very wide one), #4341 (Repeat on other pages takes a signature).
+- **Limits of day 54:** the dialog doesn't offer Fly's scale or the slanted direction of Glitter; the `page_transition_set` tool does. Adding a new
+  field with a name in use is still refused: name it so afterwards. Signature fields and push buttons can't share a name.
+- **Read and left:** #3529 (a font not in the file, coded by its own glyph numbers: the text can't be known, only guessed), #6964 (bold of one-face
+  Windows fonts, needs Windows fonts to see), #7167 (vertical punctuation in old Japanese files, needs those fonts too), #6059 (dragging pages out to
+  a folder: the window library has no drag out).
 - **Day 53 (2026-12-27), a missing feature, with a test:** PDF from an HTML file (`crates/create/src/html.rs`, on the shared tokenizer).
 - **Limits of day 53:** an HTML file gives its text and structure only. Style sheets, pictures (their description stands in), forms, frames and
   scripts are left out, so a page scripts fill in has nothing to give and is refused. No address on the web is opened, and `.mhtml` isn't read.

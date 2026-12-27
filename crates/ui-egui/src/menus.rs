@@ -209,6 +209,7 @@ const PAGES: &[&str] = &[
     "page.boxes",
     "page.trim_margins",
     "page.scale",
+    "page.transitions",
     "page.number",
     "page.properties",
     SEP,

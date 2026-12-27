@@ -5941,6 +5941,33 @@ fn a_redaction_mark_is_repeated_on_the_other_pages() {
     assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Repeat on other pages"));
 }
 
+/// #4341: a signature placed once is put in the same place on every other page, and stays a signature there.
+#[test]
+fn a_signature_is_repeated_on_the_other_pages() {
+    use pdfcraft_engine::{Edit, NewAnnotation, Shape, Style};
+    let mut h = selected_square();
+    let ctx = h.ctx.clone();
+    let shape = Shape::Signature { strokes: vec![vec![[40.0, 140.0], [90.0, 150.0], [140.0, 140.0]]] };
+    let style = Style { width: 8.0, ..Style::default_for(&shape) };
+    h.state_mut().apply_edit(&ctx, Edit::AddAnnotation(NewAnnotation { page: 0, shape, style, contents: String::new(), author: "R".into() }));
+    let signed = |h: &Harness<'static, PdfCraftApp>| -> Vec<(usize, usize, [f32; 4])> {
+        comments(h).iter().filter(|a| a.fill_sign && a.subtype == "Ink").map(|a| (a.page, a.index, a.rect)).collect()
+    };
+    let &[(0, index, place)] = signed(&h).as_slice() else { panic!("{:?}", signed(&h)) };
+    h.state_mut().views[0].session.comments.select_only((0, index));
+    h.run_steps(4);
+    right_click_pt(&mut h, (90.0, 146.0));
+    h.get_by_label("Repeat on other pages…").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let id = h.state().views[0].id;
+    let count = h.state().session.get(id).unwrap().info.pages.len();
+    let everywhere: Vec<(usize, [f32; 4])> = signed(&h).iter().map(|s| (s.0, s.2)).collect();
+    assert!(count > 1 && everywhere.len() == count, "{everywhere:?} of {count}");
+    assert!(everywhere.iter().all(|(_, at)| at.iter().zip(place).all(|(a, b)| (a - b).abs() < 0.5)), "{everywhere:?} and {place:?}");
+}
+
 /// A drawn signature's menu turns it by the angle asked for, in one step; a rectangle's has no Rotate (#6030).
 #[test]
 fn a_signature_is_rotated_from_its_menu() {

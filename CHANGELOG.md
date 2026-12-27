@@ -9,6 +9,11 @@
 - **Magnifier**, in View ▸ Show/Hide: a window beside the pointer shows the page under it 2 to 8 times larger, drawn sharp at that size.
 - **Web pages** saved as `.html` open as PDF, and go into Combine and Insert pages: their headings, lists, tables and links. Their own look and
   pictures aren't kept, and nothing is fetched from the web.
+- **Page transitions** (Organize pages, and Pages in the menu): the effect full screen goes to a page with, and whether it turns pages by itself.
+  Until now only the command line and AI apps could set them.
+- **Organize pages** also lists Reverse pages and Remove white margins.
+- **Form fields of one name:** a text field or list given another's name becomes one field with it, and both show one value. If each holds
+  a different value, the app asks you to clear one first.
 - **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
 
 ## Brother Pdfly 0.25.0 (2026-12-27)

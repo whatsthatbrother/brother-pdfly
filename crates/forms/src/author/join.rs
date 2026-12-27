@@ -1,4 +1,4 @@
-//! Checkboxes and radio buttons named alike share one field and its value (ISO 32000-2
+//! Text fields, lists, checkboxes and radio buttons named alike share one field and its value (ISO 32000-2
 //! §12.7.5.2). Each widget's on-state controls its appearance. A checkbox may additionally
 //! have an export string in the field's /Opt array.
 
@@ -18,10 +18,24 @@ fn has_opt(doc: &Document, field: ObjRef) -> bool {
         || ancestor_sets(doc, field, b"Opt")
 }
 
-/// Refuse what [`join_button_group`] can't do, before anything is written.
+/// Whether a field of this kind named like another becomes part of it, sharing its value: a signature can't, as it
+/// signs once, and a push button has none.
+pub(super) fn joins(kind: FieldKind) -> bool {
+    matches!(kind, FieldKind::CheckBox | FieldKind::Radio | FieldKind::Text | FieldKind::Combo | FieldKind::List)
+}
+
+fn holds_value(f: &Field) -> bool {
+    f.value.iter().any(|v| !v.is_empty())
+}
+
+fn is_button(kind: FieldKind) -> bool {
+    matches!(kind, FieldKind::CheckBox | FieldKind::Radio)
+}
+
+/// Refuse what [`join_field`] can't do, before anything is written.
 pub(super) fn check_join(doc: &Document, f: &Field, target: &Field) -> Result<(), FormError> {
     for x in [f, target] {
-        if has_opt(doc, x.obj) {
+        if is_button(x.kind) && has_opt(doc, x.obj) {
             if x.kind == FieldKind::Radio {
                 return invalid(format!("{} lists its export values in /Opt, so its buttons can't move between groups", x.name));
             }
@@ -30,7 +44,19 @@ pub(super) fn check_join(doc: &Document, f: &Field, target: &Field) -> Result<()
             }
         }
         if x.widgets.is_empty() {
-            return invalid(format!("{} has no button", x.name));
+            return invalid(format!("{} has no widget on a page", x.name));
+        }
+    }
+    if !is_button(f.kind) {
+        if f.locked() {
+            return invalid(format!("{} is locked: unlock it first", f.name));
+        }
+        // One of two values would be lost.
+        if holds_value(f) && holds_value(target) && f.value != target.value {
+            return invalid(format!(
+                "a field named {:?} already exists and holds another value; clear one of them and they become one field",
+                target.name
+            ));
         }
     }
     if target.locked() {
@@ -99,8 +125,10 @@ fn joined_choices(f: &Field, target: &Field) -> Result<JoinedChoices, FormError>
 
 /// Move the widgets of `f` to `target`. The destination keeps its value, defaults and
 /// field properties. Prepare the new appearances before detaching anything from the tree.
-pub(super) fn join_button_group(doc: &mut Document, f: &Field, target: &Field) -> Result<(), FormError> {
-    let choices = joined_choices(f, target)?;
+pub(super) fn join_field(doc: &mut Document, f: &Field, target: &Field) -> Result<(), FormError> {
+    // Text and lists have no states: their widgets show the destination's value once redrawn.
+    let button = is_button(f.kind);
+    let choices = if button { joined_choices(f, target)? } else { JoinedChoices { states: vec![None; f.widgets.len()], options: None } };
     let selected = target.value.first().filter(|v| target.widgets.iter().any(|w| w.on_state.as_ref() == Some(*v)));
     let mut moved = Vec::with_capacity(f.widgets.len());
     for (w, mut state) in f.widgets.iter().zip(choices.states) {
@@ -127,15 +155,19 @@ pub(super) fn join_button_group(doc: &mut Document, f: &Field, target: &Field) -
             }
             state = Some(old.clone());
         }
-        let on = state.is_some() && state.as_ref() == selected;
-        let shown = match (&state, on) {
-            (Some(s), true) => Object::Name(crate::name_bytes(s)),
-            _ => Object::name("Off"),
-        };
-        d.set(b"AS".to_vec(), shown);
+        if button {
+            let on = state.is_some() && state.as_ref() == selected;
+            let shown = match (&state, on) {
+                (Some(s), true) => Object::Name(crate::name_bytes(s)),
+                _ => Object::name("Off"),
+            };
+            d.set(b"AS".to_vec(), shown);
+        }
         d.set(b"Parent".to_vec(), Object::Ref(target.obj));
         moved.push((w.obj, d));
     }
+    // An empty destination takes the value the field brings.
+    let brought = (!button && holds_value(f) && !holds_value(target)).then(|| doc.get(f.obj).as_dict().and_then(|d| d.get(b"V").cloned())).flatten();
     if let [only] = target.widgets.as_slice()
         && only.obj == target.obj
     {
@@ -151,6 +183,12 @@ pub(super) fn join_button_group(doc: &mut Document, f: &Field, target: &Field) -
     }
     doc.update_dict(target.obj, |d| {
         d.set(b"Kids".to_vec(), Object::Array(list));
+        if let Some(value) = brought {
+            d.set(b"V".to_vec(), value);
+            // Written for the old, empty value.
+            d.remove(b"RV");
+            d.remove(b"I");
+        }
         if let Some(options) = choices.options {
             d.set(b"Opt".to_vec(), Object::Array(options));
         }

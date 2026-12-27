@@ -830,6 +830,7 @@ impl PdfCraftApp {
             }
             "page.trim_margins" => self.trim_margins(ctx),
             "page.boxes" => self.open_page_boxes(ctx, false),
+            "page.transitions" => crate::dialogs::transitions_ui::open(self, ctx),
             "page.scale" => self.open_page_scale(ctx),
             "page.extract" => self.open_extract(ctx),
             "page.rotate_dialog" => self.open_rotate(ctx),
