@@ -383,7 +383,11 @@ impl Automation {
             if a.get("objects").is_some() {
                 return Err(bad("give objects or all, not both"));
             }
-            let all: Vec<_> = doc.editable_objects(page).map_err(failed)?.into_iter().map(|o| o.target).collect();
+            let mut all: Vec<_> = doc.editable_objects(page).map_err(failed)?.into_iter().map(|o| o.target).collect();
+            // As Select All in the window: a plan's lines give way to its text and pictures.
+            if all.len() > MAX_MOVE_OBJECTS {
+                all.retain(|t| t.kind != ObjectKind::Drawing);
+            }
             if all.is_empty() || all.len() > MAX_MOVE_OBJECTS {
                 return Err(failed(format!("page {} has {} objects; select 1–1000", page + 1, all.len())));
             }
@@ -404,7 +408,8 @@ impl Automation {
                 Some("added") => ObjectKind::Added,
                 Some("text") => ObjectKind::Text,
                 Some("image") => ObjectKind::Image,
-                _ => return Err(bad("object kind must be added, text or image (see object_list)")),
+                Some("drawing") => ObjectKind::Drawing,
+                _ => return Err(bad("object kind must be added, text, image or drawing (see object_list)")),
             };
             let index = row
                 .get("index")

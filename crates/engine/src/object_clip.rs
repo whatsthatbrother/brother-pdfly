@@ -173,6 +173,7 @@ fn delete_one(page: usize, t: ObjectTarget) -> Edit {
     match t.kind {
         ObjectKind::Text => Edit::EditTextBlock { page, block: t.index, text: String::new(), style: crate::BlockStyle::default() },
         ObjectKind::Image => Edit::EditPageImage { page, index: t.index, change: crate::ImageEdit::Delete },
+        ObjectKind::Drawing => Edit::DeleteDrawings { page, indexes: vec![t.index] },
         ObjectKind::Added => Edit::DeleteContent { page, index: t.index },
     }
 }
@@ -192,6 +193,12 @@ pub(crate) fn delete(
     let mut targets = objects.to_vec();
     targets.sort_by_key(|t| (t.kind == ObjectKind::Added, std::cmp::Reverse(t.index)));
     targets.dedup();
+    // The drawings at once: on a plan there can be hundreds.
+    let drawings: Vec<usize> = targets.iter().filter(|t| t.kind == ObjectKind::Drawing).map(|t| t.index).collect();
+    targets.retain(|t| t.kind != ObjectKind::Drawing);
+    if !drawings.is_empty() {
+        run(doc, &Edit::DeleteDrawings { page, indexes: drawings })?;
+    }
     let blocks = pdfcraft_edit::text_blocks(doc, page)?;
     for t in targets {
         let edit = match t.kind {

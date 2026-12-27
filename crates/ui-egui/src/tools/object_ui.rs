@@ -184,6 +184,23 @@ impl ObjectSelection {
     }
 }
 
+/// How far from a drawing's line, in pixels, a click still takes it.
+const DRAWING_REACH: f32 = 4.0;
+
+/// Where a press takes hold of the selected object: a drawing by its line, anything else by its box.
+fn hold(xf: &PageXform, info: &DocInfo, page: usize, object: &EditableObject) -> HitShape {
+    let rect = screen(xf, info, page, object);
+    let line = object.shape.as_ref().filter(|s| !s.is_filled() && rect.width().min(rect.height()) > 2.0 * DRAWING_REACH).and_then(|s| s.line());
+    match line {
+        Some(points) => {
+            let points = points.iter().map(|p| xf.user_rect_f64(info, page, [p[0], p[1], p[0], p[1]]).center()).collect();
+            HitShape::polyline_within(points, false, DRAWING_REACH)
+        }
+        None if object.target.kind == ObjectKind::Drawing => HitShape::Rect(rect.expand(DRAWING_REACH)),
+        None => HitShape::Rect(rect),
+    }
+}
+
 fn screen(xf: &PageXform, info: &DocInfo, page: usize, object: &EditableObject) -> Rect {
     xf.user_rect(info, page, object.rect.map(|v| v as f32))
 }
@@ -211,6 +228,16 @@ pub(crate) fn select_all(view: &mut DocView, doc: &Document) {
     let page = view.current();
     let session = &mut view.session;
     match session.objects.inventory(doc, page) {
+        Ok(mut objects) if objects.len() > MAX_MOVE_OBJECTS && objects.iter().any(|o| o.target.kind == ObjectKind::Drawing) => {
+            objects.retain(|o| o.target.kind != ObjectKind::Drawing);
+            session.objects.clear();
+            leave_single(session);
+            if (1..=MAX_MOVE_OBJECTS).contains(&objects.len()) {
+                session.objects.page = Some(page);
+                session.objects.selected = objects;
+            }
+            session.objects.notice = Some(tl!("Too many lines and shapes to select: only the text and pictures are selected.").into());
+        }
         Ok(objects) if objects.len() > MAX_MOVE_OBJECTS => session.objects.notice = Some(tl!("Select at most 1000 objects at a time.").into()),
         Ok(objects) => {
             session.objects.clear();
@@ -224,13 +251,22 @@ pub(crate) fn select_all(view: &mut DocView, doc: &Document) {
     }
 }
 
+/// Whether the drawing `o` is under `p`, within a few pixels of its line.
+fn on_drawing(xf: &PageXform, info: &DocInfo, page: usize, o: &EditableObject, p: Pos2) -> bool {
+    let at = |p: Pos2| crate::tools::edit_text_ui::user_box(xf, info, page, Rect::from_min_max(p, p));
+    let ([x, y, ..], [x1, y1, ..]) = (at(p), at(p + egui::vec2(DRAWING_REACH, 0.0)));
+    o.shape.as_ref().is_some_and(|shape| shape.hit([x, y], (x1 - x).hypot(y1 - y)))
+}
+
 /// The object under `p` among the page's `objects`: added content over text over pictures, so a
 /// page-sized background picture does not hide editable labels or added notes, and within each
-/// kind the last, as the single-item tools take it.
+/// kind the last, as the single-item tools take it. The page's own lines and shapes come after them all, and only
+/// where they are painted.
 fn object_at(xf: &PageXform, info: &DocInfo, page: usize, objects: &[EditableObject], p: Pos2) -> Option<ObjectTarget> {
     [ObjectKind::Added, ObjectKind::Text, ObjectKind::Image]
         .into_iter()
         .find_map(|kind| objects.iter().rev().find(|o| o.target.kind == kind && screen(xf, info, page, o).expand(2.0).contains(p)))
+        .or_else(|| objects.iter().rev().find(|o| o.target.kind == ObjectKind::Drawing && on_drawing(xf, info, page, o, p)))
         .map(|o| o.target)
 }
 
@@ -359,6 +395,16 @@ pub(crate) fn end_marquee(
         session.objects.clear();
         return;
     };
+    // A click on a line or shape of the page selects it.
+    if rect.min.distance(rect.max) <= 3.0
+        && let Some(target) = object_at(&xf, info, page, &objects, start.origin).filter(|t| t.kind == ObjectKind::Drawing)
+        && let Some(object) = objects.iter().find(|o| o.target == target)
+    {
+        session.objects.clear();
+        session.objects.page = Some(page);
+        session.objects.selected.push(object.clone());
+        return;
+    }
     let area = rect.intersect(xf.rect);
     let sweeps = area.width() > 3.0 && area.height() > 3.0;
     let items = objects.iter().filter(|_| sweeps).map(|o| (o.target, screen(&xf, info, page, o)));
@@ -481,9 +527,11 @@ pub(crate) fn page_parts(
         if s.page != Some(page) || s.selected.is_empty() {
             continue;
         }
-        out.extend(s.selected.iter().enumerate().map(|(index, o)| {
-            PagePart::new(Owner::Objects { index }, page, HitShape::Rect(screen(&xf, info, page, o)), PageLayer::Placed).cursor(CursorIcon::Move)
-        }));
+        out.extend(
+            s.selected.iter().enumerate().map(|(index, o)| {
+                PagePart::new(Owner::Objects { index }, page, hold(&xf, info, page, o), PageLayer::Placed).cursor(CursorIcon::Move)
+            }),
+        );
     }
 }
 

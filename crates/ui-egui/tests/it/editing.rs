@@ -12896,3 +12896,24 @@ fn text_tool_adds_text_beside_a_short_line_of_a_paragraph() {
     click(&mut h, at(30.0));
     assert!(h.state().views[0].session.line_editor.is_some(), "the word opens its paragraph");
 }
+
+/// #6288: Replace Pages takes as many pages as are replaced until another end is typed; then the rest is added.
+#[test]
+fn replace_pages_dialog_takes_more_pages_than_it_replaces() {
+    let mut app = crate::control::new_app();
+    app.set_option(&egui::Context::default(), "language", "en").unwrap();
+    app.open_bytes(&egui::Context::default(), "doc.pdf", None, fixture(3)).unwrap();
+    app.views[0].select_pages(&[1]);
+    app.start_replace(&egui::Context::default(), "other.pdf".into(), fixture(5));
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        app
+    });
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("1 pages are replaced with 1").is_some());
+    type_spin(&mut h, "to page", "4");
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let s = h.state();
+    assert_eq!(s.session.get(s.views[0].id).unwrap().info.pages.len(), 6);
+}

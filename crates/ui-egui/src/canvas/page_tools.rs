@@ -594,7 +594,7 @@ pub(crate) fn edit_text_press(
             if let craft::behavior::PressPhase::Release { start, pos, click: true, .. } = press.phase
                 && start.clicks >= 2
                 && start.origin.distance(pos) <= 3.0
-                && let Some(target) = session.objects.target_at(index)
+                && let Some(target) = session.objects.target_at(index).filter(|t| t.kind != pdfcraft_engine::ObjectKind::Drawing)
             {
                 session.objects.clear();
                 let mut forwarded = *press;
@@ -607,6 +607,7 @@ pub(crate) fn edit_text_press(
                         forwarded.owner = Owner::Picture { index: target.index };
                         crate::tools::edit_text_ui::picture_press(session, doc, &forwarded, geo)
                     }
+                    pdfcraft_engine::ObjectKind::Drawing => None,
                     pdfcraft_engine::ObjectKind::Added => {
                         forwarded.owner = Owner::Added { index: target.index };
                         let edit_on_click = matches!(tool, QuickTool::AddText | QuickTool::EditText);

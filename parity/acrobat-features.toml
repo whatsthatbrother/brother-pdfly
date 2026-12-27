@@ -2277,11 +2277,11 @@ title = "Select, move, scale, recolour and delete vector paths"
 area = "C"
 tier = "P1"
 milestone = "M7"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["edit.edit_text"]
+tools = ["object_list", "object_move", "object_copy"]
+evidence = ["crates/edit/src/objects/drawings_tests.rs::a_moved_drawing_leaves_everything_else_and_moves_again_without_growing_the_page", "crates/edit/src/objects/drawings_tests.rs::deleted_drawings_go_alone_and_copied_ones_paste", "crates/ui-egui/tests/it/object_selection.rs::the_pages_own_lines_are_clicked_moved_with_the_text_and_deleted"]
+notes = "Paths the page draws are selected by a click on their line or fill or by an area, moved, copied, cut and deleted, alone or with text and pictures. Not yet: scaling, recolouring, select similar. A page with over 5,000 paths lists none."
 
 [[feature]]
 id = "edit.edit-object-tool"

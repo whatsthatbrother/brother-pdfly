@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 41 (2026-12-27), medium reports, eighth group, each with a test:** #5167 and #7119 (`crates/edit/src/objects/drawings.rs`,
+  `ObjectKind::Drawing`, `Edit::DeleteDrawings`), #6288 (`Edit::ReplacePages` with different counts, `src_to` in the dialog). Right already:
+  #7866 (signatures of 13 letters and more, from the code), #6941 (Compare ▸ Overlay).
+- **Limits of day 41:** a drawing can't be resized or recoloured, and there is no "select similar" or "delete on all pages". A path that also clips,
+  one that covers the whole page and what a form XObject draws are not taken apart. A page with over 5,000 paths, a map or a big plan, lists
+  none of them. A drawing stays where it is when a clipping path would cut it off at the new place. A pattern inside a moved shape stays
+  put.
 - **Day 40 (2026-12-27), medium reports, seventh group, each with a test:** #2631 (`crates/annot/src/count.rs`, `Edit::AddCountMark`,
   `measure_count`, `tools/count_ui.rs`), #2903 (`keep_rows` and `outline` in `edit_text_ui.rs`), #7297 (`MultiSelectModel` in `pdfcraft.wxs`),
   #4028 and #4082 (`tests/it/narrow_window.rs`: the old toolbar is gone, but the new bars cut their labels off too).

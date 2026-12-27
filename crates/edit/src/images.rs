@@ -99,7 +99,7 @@ impl PageImage {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct ClipPath {
+pub(crate) struct ClipPath {
     path: Arc<BezPath>,
     even_odd: bool,
     app_crop: bool,
@@ -947,7 +947,7 @@ struct Placement {
 }
 
 /// Path coordinates are transformed when constructed; q/Q save clips, not the current path.
-struct ImageState {
+pub(crate) struct ImageState {
     placement: Placement,
     stack: Vec<Placement>,
     path: BezPath,
@@ -957,7 +957,30 @@ struct ImageState {
 }
 
 impl ImageState {
-    fn new(matrix: Matrix, clip: [f64; 4], clips: Vec<ClipPath>) -> Self {
+    /// The path being built, in user space.
+    pub(crate) fn path(&self) -> &BezPath {
+        &self.path
+    }
+
+    pub(crate) fn matrix(&self) -> Matrix {
+        self.placement.matrix
+    }
+
+    pub(crate) fn clip(&self) -> [f64; 4] {
+        self.placement.clip
+    }
+
+    /// Whether a path on the page clips what is drawn now.
+    pub(crate) fn clipped(&self) -> bool {
+        !self.placement.clips.is_empty()
+    }
+
+    /// Whether the path being built becomes a clip once it is painted.
+    pub(crate) fn clips_next(&self) -> bool {
+        self.pending_clip.is_some()
+    }
+
+    pub(crate) fn new(matrix: Matrix, clip: [f64; 4], clips: Vec<ClipPath>) -> Self {
         Self {
             placement: Placement { matrix, clip, clips },
             stack: Vec::new(),
@@ -986,7 +1009,7 @@ impl ImageState {
         if x.is_finite() && y.is_finite() { Some(Point::new(x, y)) } else { None }
     }
 
-    fn apply(&mut self, op: &Op) -> Result<(), EditError> {
+    pub(crate) fn apply(&mut self, op: &Op) -> Result<(), EditError> {
         if matches!(op.op.as_slice(), b"cm" | b"m" | b"l" | b"c" | b"v" | b"y" | b"re")
             && op.operands.iter().any(|v| v.as_f64().is_some_and(|v| !v.is_finite() || v.abs() > 1e12))
         {

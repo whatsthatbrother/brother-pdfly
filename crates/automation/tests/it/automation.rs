@@ -6732,6 +6732,20 @@ fn replacing_pages_through_tools() {
     );
 }
 
+/// #6288: a page replaced with two makes the document longer, and two with one shorter, each one undo step.
+#[test]
+fn replacing_pages_with_another_number_of_pages_through_tools() {
+    let dir = workdir("replace-counts");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "page_replace", json!({ "doc": doc, "pages": [1], "path": "b.pdf", "from_pages": [2, 1] }));
+    assert_eq!(page_text(&mut a, doc), ["Page 2", "Page 1", "Page 2", "Page 3"]);
+    ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    assert_eq!(page_text(&mut a, doc), ["Page 1", "Page 2", "Page 3"]);
+    ok(&mut a, "page_replace", json!({ "doc": doc, "pages": [1, 3], "path": "b.pdf", "from_pages": [2] }));
+    assert_eq!(page_text(&mut a, doc), ["Page 2", "Page 2"], "the third page went");
+}
+
 /// Replacing a page of a form with a page from another file whose hidden fields reuse the form's
 /// names (one with a widget on no page, one with no widget at all) leaves the form as it was,
 /// in the document, after saving and in exported data (#7920).
