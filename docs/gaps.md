@@ -214,6 +214,10 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 42 (2026-12-27), medium reports and missing features, each with a test:** #3831 (`crates/ui-egui/src/app/user_keys.rs`, the shortcuts
+  dialog edits), aligning objects (`crates/engine/src/align.rs`, `Edit::AlignObjects`, `object_align`; part of #7694).
+- **Limits of day 42:** changed shortcuts can't be exported or imported, and the keys the page view handles itself (listed under Fixed Keys) stay.
+  Objects align to each other, not to the page, and there is no "same size". Form fields and comments don't align.
 - **Day 41 (2026-12-27), medium reports, eighth group, each with a test:** #5167 and #7119 (`crates/edit/src/objects/drawings.rs`,
   `ObjectKind::Drawing`, `Edit::DeleteDrawings`), #6288 (`Edit::ReplacePages` with different counts, `src_to` in the dialog). Right already:
   #7866 (signatures of 13 letters and more, from the code), #6941 (Compare ▸ Overlay).

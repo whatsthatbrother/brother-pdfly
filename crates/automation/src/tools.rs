@@ -276,6 +276,12 @@ pub fn tools() -> Vec<ToolDef> {
                 "offset":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
                 "to_page":{"type":"integer","minimum":1,"description":"Move them to this other page, offset from where they are on their own."},
                 "generation":{"type":"integer","minimum":0,"description":"Use generation returned by object_list to reject a stale selection."}}), &["doc","page","offset"])),
+        t("object_align", "Align objects", "Line up 2–1000 references from object_list as the page is displayed: left, center or right edges, top, middle or bottom, or with space_across and space_down the same space between three or more, the outer two staying. Each keeps its size and other coordinate. One undo step.")
+            .cmd("edit.align.left").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},
+                "objects":{"type":"array","minItems":2,"maxItems":1000,"uniqueItems":true,"items":{
+                    "type":"object","properties":{"kind":{"type":"string","enum":["added","text","image","drawing"]},"index":{"type":"integer","minimum":1}},"required":["kind","index"],"additionalProperties":false}},
+                "align":{"type":"string","enum":["left","center","right","top","middle","bottom","space_across","space_down"]},
+                "generation":{"type":"integer","minimum":0,"description":"Use generation returned by object_list to reject a stale selection."}}), &["doc","page","objects","align"])),
         t("object_copy", "Copy or cut objects together", "Edit ▸ Copy (cut: Cut) of 1–1000 mixed references from object_list, or with all: true every object on the page, as ⌘A then ⌘C select and copy them in Edit a PDF. The copy keeps their content operators and every resource they use (fonts, images, ExtGStates, colour spaces, patterns, shadings) and is kept for object_paste into any open document, also after this one changes or closes. cut then deletes them as one undo step. Refused when the document doesn't allow copying (cut: or changes), or when text used as a clipping path is drawn before them. Returns the count copied and their text.")
             .with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},
                 "objects":{"type":"array","minItems":1,"maxItems":1000,"uniqueItems":true,"items":{

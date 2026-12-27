@@ -94,6 +94,7 @@ pub(crate) fn scope_of(edit: &Edit) -> Scope {
         Edit::MoveObjects { .. }
         | Edit::DeleteObjects { .. }
         | Edit::DeleteDrawings { .. }
+        | Edit::AlignObjects { .. }
         | Edit::EditTextLine { .. }
         | Edit::EditTextBlock { .. }
         | Edit::PrepareText { .. }

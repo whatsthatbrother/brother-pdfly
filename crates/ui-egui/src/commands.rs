@@ -67,6 +67,13 @@ pub(crate) fn shortcut_text(shortcut: Shortcut, mac: bool) -> String {
 /// clipboard chords for Copy and Paste, which the framework's clipboard commands own.
 pub(crate) fn chord_label(ctx: &egui::Context, id: &str) -> Option<String> {
     let mac = mac_shortcuts(ctx);
+    // The person's own key, when it is not the one the app comes with.
+    let own = commands::command(id).and_then(|c| c.shortcut_for(mac)).and_then(crate::menus::chord);
+    if let Some(now) =
+        craft::ui::runtime::commands::chord(ctx, &craft::ui::runtime::commands::CommandRef::new(id.to_owned())).filter(|now| Some(*now) != own)
+    {
+        return Some(now.display(craft::keymap::Platform::of_egui(ctx.os())).to_string());
+    }
     let shortcut = commands::command(id)
         .and_then(|c| c.shortcut_for(mac))
         .or((id == "edit.copy").then_some(COPY))
@@ -716,6 +723,7 @@ impl PdfCraftApp {
             "view.next_tab" => self.step_tab(true),
             "view.previous_tab" => self.step_tab(false),
             "view.theme" => self.toggle_theme(ctx),
+            command if command.starts_with("edit.align.") => crate::object_ui::align(self, command),
             command if command.starts_with("measure.") => crate::measure_ui::command(self, command),
             "view.theme.system" => self.set_theme_preference(ModeChoice::System),
             "view.theme.light" => self.set_theme_preference(ModeChoice::Light),

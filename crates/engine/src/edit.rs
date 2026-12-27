@@ -579,6 +579,11 @@ pub enum Edit {
         objects: Vec<ObjectTarget>,
         offset: [f64; 2],
     },
+    /// Move objects of `page` each by its own offset (user space), to line them up ([`crate::Document::align_objects`]).
+    AlignObjects {
+        page: usize,
+        moves: Vec<(crate::ObjectTarget, [f64; 2])>,
+    },
     /// Take lines, boxes or filled shapes the page draws (`ObjectKind::Drawing`) off it.
     DeleteDrawings {
         page: usize,

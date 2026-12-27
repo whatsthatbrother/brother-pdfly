@@ -1,8 +1,8 @@
-//! Help ▸ Keyboard shortcuts: the framework's shortcuts dialog, read-only, over the catalog the keys run on and the
-//! keys the document view handles itself.
+//! Help ▸ Keyboard shortcuts: the framework's shortcuts dialog over the catalog the keys run on, where they can be
+//! changed, and the keys the document view handles itself, which can't.
 
-use craft::keymap::{CommandDef, Keymap, Platform, Scopes};
-use craft::menu::shortcuts::{DialogState, FixedRow, Options, ShortcutsDialog};
+use craft::keymap::{CommandDef, Keymap, Overrides, Platform, Scopes};
+use craft::menu::shortcuts::{DialogState, FixedRow, Options, Outcome, ShortcutsDialog};
 
 use crate::PdfCraftApp;
 use crate::commands::{
@@ -22,11 +22,11 @@ pub(crate) struct ShortcutsSession {
 /// The keymap the window lists: the catalog the keys run on, its labels in the current interface
 /// language and each command filed under the menu that lists it. The catalog itself keeps the
 /// English labels, and an English label stays an alias, so search finds a command by either.
-fn keymap(ctx: &egui::Context) -> Keymap {
-    let defs = crate::commands::catalog::shared_catalog(crate::commands::mac_shortcuts(ctx), crate::commands::windows_shortcuts(ctx))
+fn keymap(ctx: &egui::Context, single: bool, changed: Overrides) -> Keymap {
+    let defs = crate::commands::catalog::shared_catalog(crate::commands::mac_shortcuts(ctx), crate::commands::windows_shortcuts(ctx), single)
         .map(|c| c.defs().iter().map(localized).collect())
         .unwrap_or_default();
-    Keymap::new(defs, Scopes::new(), Platform::of_egui(ctx.os()))
+    Keymap::new(defs, Scopes::new(), Platform::of_egui(ctx.os())).with_overrides(changed)
 }
 
 /// `def` as the window shows it: labelled as the menus label it, under its menu bar path.
@@ -69,7 +69,6 @@ fn fixed_rows(ctx: &egui::Context) -> Vec<FixedRow> {
         (pair(ROTATE_CW, ROTATE_CCW), tl!("Rotate view").to_string()),
         (first_last, tl!("First / last page").to_string()),
         (format!("← / →, {}", pair(PAGE_PREV, PAGE_NEXT)), tl!("Previous / next page").to_string()),
-        (named("V"), tl!("Select (V)").to_string()),
         (named("H / Space (hold)"), tl!("Hand (H)").to_string()),
         (crate::i18n::key_name("Delete").to_string(), tl!("Delete selected pages (Organize)").to_string()),
         (key(SELECT_ALL), tl!("Select all pages (Organize)").to_string()),
@@ -84,15 +83,15 @@ impl PdfCraftApp {
     // PLAN: the sheet gives `open_shortcuts()`; the fixed rows' key names need the context, so callers pass it (pdf-hub-w3, pdf-chrome-w10)
     pub(crate) fn open_shortcuts(&mut self, ctx: &egui::Context) {
         let mut options = Options::default();
-        options.editable = false;
         options.fixed = fixed_rows(ctx);
         // The catalog the keys run on, in the app scope; the page view's own keys are the fixed rows.
-        let keymap = keymap(ctx);
+        let keymap = keymap(ctx, self.user_keys.single, (*self.user_keys.overrides()).clone());
         self.shortcuts = Some(ShortcutsSession { state: DialogState::new(), keymap, options, language: crate::i18n::current().code() });
     }
 
     /// Shows the shortcuts window for one pass; closing it drops the session.
     pub(crate) fn show_shortcuts(&mut self, ui: &mut egui::Ui) {
+        let single = self.user_keys.single;
         let Some(session) = self.shortcuts.as_mut() else {
             return;
         };
@@ -100,12 +99,18 @@ impl PdfCraftApp {
         options.fixed = fixed_rows(ui.ctx());
         // The interface language changed while the window is open: list the labels in the new one.
         if *language != crate::i18n::current().code() {
-            *listed = keymap(ui.ctx());
+            *listed = keymap(ui.ctx(), single, listed.overrides().clone());
             *language = crate::i18n::current().code();
         }
-        ShortcutsDialog::new(listed).options(options).show(ui, state);
-        if !state.is_open() {
+        let outcome = ShortcutsDialog::new(listed).options(options).show(ui, state).outcome;
+        let (open, changed) = (state.is_open(), listed.overrides().clone());
+        // A change works at once; Cancel puts the keymap back as it was and says so as another change.
+        if matches!(outcome, Some(Outcome::Changed | Outcome::Ok | Outcome::Cancel)) || !open {
+            self.user_keys.set_overrides(changed);
+        }
+        if !open {
             self.shortcuts = None;
+            self.save_settings();
         }
     }
 }

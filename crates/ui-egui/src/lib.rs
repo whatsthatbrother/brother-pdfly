@@ -409,6 +409,8 @@ pub struct PdfCraftApp {
     /// Preferences ▸ Esc leaves full screen (on by default). Off, only ⌘L / Ctrl+L leaves it, as
     /// for a kiosk display; Esc still closes the find bar and the like.
     pub full_screen_escape_exits: bool,
+    /// The shortcuts the person changed, and whether single keys pick tools.
+    pub(crate) user_keys: app::user_keys::UserKeys,
     /// Preferences ▸ Full screen fills the screen with one page at a time (on by default). Off,
     /// full screen keeps the normal page display and the reading position.
     pub full_screen_fill: bool,
