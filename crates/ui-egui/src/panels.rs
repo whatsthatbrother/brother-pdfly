@@ -12,6 +12,7 @@ pub(super) mod comments_panel;
 mod dock_room;
 mod edit;
 mod fields;
+pub(crate) mod folder_search_ui;
 pub(super) mod format_text_ui;
 mod layers;
 pub(super) mod organize_panel;

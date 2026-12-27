@@ -757,6 +757,8 @@ pub struct PdfCraftApp {
     reduce_quality: pdfcraft_engine::optimize::ReduceQuality,
     /// The document the quality chooser was opened for.
     reduce_target: Option<pdfcraft_engine::DocId>,
+    /// Edit ▸ Search in a folder.
+    pub(crate) folder_search: panels::folder_search_ui::FolderSearch,
     pub(crate) optimize_jobs: optimize_ui::OptimizeJobs,
     /// Scan & OCR ▸ Enhance scanned file: the dialog's choices and the running clean-up.
     pub scan_clean_draft: scan_clean_ui::ScanCleanDraft,

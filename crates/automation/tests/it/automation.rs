@@ -18340,3 +18340,24 @@ fn a_page_changes_size_without_its_content_and_loses_its_white_margins() {
     let again = a.call("page_trim_margins", &json!({ "doc": doc, "pages": [1], "margin": 5 }));
     assert!(matches!(again, Err(ToolError::Failed(_))), "nothing more to take off");
 }
+
+/// A phrase is found in every PDF of a folder and the folders in it, with its page; a file that needs a password is named.
+#[test]
+fn a_folder_of_files_is_searched() {
+    let dir = workdir("folder-find");
+    let mut a = auto(&dir);
+    std::fs::create_dir_all(dir.join("inner")).unwrap();
+    std::fs::copy(dir.join("a.pdf"), dir.join("inner/c.pdf")).unwrap();
+    let doc = ok(&mut a, "doc_open", json!({ "path": "b.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "doc_protect", json!({ "doc": doc, "open_password": "open", "permissions_password": "boss" }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "locked.pdf" }));
+    let r = ok(&mut a, "folder_find", json!({ "folder": ".", "query": "page 3" }));
+    let files: Vec<&str> = r["files"].as_array().unwrap().iter().map(|f| f["file"].as_str().unwrap()).collect();
+    assert_eq!(files.len(), 2, "{r}");
+    assert!(files.contains(&"a.pdf") && files.iter().any(|f| f.ends_with("c.pdf")), "{r}");
+    assert_eq!((r["count"].as_u64(), r["files"][0]["matches"][0]["page"].as_u64()), (Some(2), Some(3)));
+    let failed = r["files_failed"].as_array().unwrap();
+    assert!(failed.len() == 1 && failed[0]["file"] == "locked.pdf" && failed[0]["error"].as_str().unwrap().contains("password"), "{r}");
+    let r = ok(&mut a, "folder_find", json!({ "folder": ".", "query": "PAGE 3", "recursive": false, "case_sensitive": true }));
+    assert_eq!(r["count"], 0);
+}

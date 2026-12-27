@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 44 (2026-12-27), missing features, each with a test:** searching the PDFs of a folder (`crates/engine/src/folder_search.rs`,
+  `folder_find`, `panels/folder_search_ui.rs`), the reader's place among the bookmarks (`here` in `panels/bookmarks.rs`).
+- **Limits of day 44:** a folder search starts from the Search panel, so a document has to be open; it reads every file anew each time, there is no
+  index; scans without recognized text have nothing to find, and files that need a password are left out and named. Comments, bookmarks and
+  properties are not searched. Up to 5,000 files, 200 matches listed of each.
 - **Day 43 (2026-12-27), medium reports and missing features, each with a test:** #7116 (`ScaleMode::Keep` in `crates/organize/src/scale.rs`),
   removing white margins (`crates/engine/src/margins.rs`, `page_trim_margins`; part of #2119).
 - **Limits of day 43:** Scale pages has no preview, so content larger than the new size is only named in the dialog as hidden. White margins are

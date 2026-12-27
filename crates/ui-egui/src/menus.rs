@@ -154,6 +154,7 @@ const EDIT: &[&str] = &[
     "edit.find",
     "edit.replace",
     "edit.advanced_search",
+    "edit.search_folder",
     SEP,
     "app.preferences",
 ];
@@ -769,7 +770,7 @@ mod tests {
                 vec!["comment.copy", "comment.paste"],
                 vec!["edit.column_select", "edit.snapshot"],
                 vec!["edit.attach", "form.clear"],
-                vec!["edit.find", "edit.replace", "edit.advanced_search"],
+                vec!["edit.find", "edit.replace", "edit.advanced_search", "edit.search_folder"],
                 vec!["app.preferences"],
             ]
         );

@@ -210,6 +210,12 @@ impl DisplayOrder<Vec<usize>> for Rows<'_> {
 
 impl ItemSource<Vec<usize>> for Rows<'_> {}
 
+/// The row of the bookmark whose part of the document holds page `current` (0-based): among `rows`, the last one of
+/// the latest page that isn't past it.
+fn here(rows: &Rows<'_>, current: usize) -> Option<Vec<usize>> {
+    rows.0.iter().filter(|r| r.item.page.is_some_and(|p| p <= current)).max_by_key(|r| r.item.page).map(|r| r.path.clone())
+}
+
 /// The Bookmarks panel body: the search field, then the outline as a tree. Navigation goes in `nav`, the actions in
 /// `bookmark`.
 pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
@@ -254,6 +260,9 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     Rows::collect(outline, &mut Vec::new(), &open, &mut rows);
     let rows = Rows(rows);
 
+    // Where the reader is: the last bookmark, of those shown, that starts at or before the current page.
+    let here = here(&rows, current);
+    let accent = crate::object_ui::accent_ink(ui, 1.0);
     let list_id = list_id(id);
     let mut held = Selection::<Vec<usize>>::default();
     let row_key = |key: &Vec<usize>| item_at(outline, key).map(|i| vec![i.title.clone().into()]).unwrap_or_default();
@@ -275,7 +284,9 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
         if !item.children.is_empty() {
             r = r.group(open(path));
         }
-        if let Some(color) = color {
+        if here.as_ref() == Some(path) {
+            r = r.strong(true).hue(accent, HueTarget::Label).tooltip(tl!("You are here"));
+        } else if let Some(color) = color {
             r = r.hue(color, HueTarget::Label);
         }
         if let Some(page) = item.page.and_then(|p| info.pages.get(p)) {
@@ -392,4 +403,37 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
         .show(ui);
     }
     result
+}
+
+#[cfg(test)]
+mod here_tests {
+    use super::*;
+    use pdfcraft_render::DestView;
+
+    /// The bookmark shown as the reader's place is the one whose pages the current one is among, a closed group standing
+    /// for what is in it.
+    #[test]
+    fn the_readers_place_is_the_last_bookmark_before_the_page() {
+        let item = |title: &str, page: usize, children: Vec<OutlineItem>| OutlineItem {
+            title: title.into(),
+            page: Some(page),
+            view: DestView::Top,
+            action: None,
+            children,
+            open: true,
+            color: None,
+            italic: false,
+            bold: false,
+        };
+        let outline = [item("One", 0, vec![item("One a", 2, Vec::new()), item("One b", 4, Vec::new())]), item("Two", 6, Vec::new())];
+        let place = |page: usize, open: bool| {
+            let mut rows = Vec::new();
+            Rows::collect(&outline, &mut Vec::new(), &|_| open, &mut rows);
+            here(&Rows(rows), page)
+        };
+        assert_eq!(place(0, true), Some(vec![0]));
+        assert_eq!(place(5, true), Some(vec![0, 1]));
+        assert_eq!(place(5, false), Some(vec![0]), "in the closed group");
+        assert_eq!(place(9, true), Some(vec![1]));
+    }
 }

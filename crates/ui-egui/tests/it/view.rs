@@ -3341,3 +3341,30 @@ fn a_page_whose_content_was_cut_is_named_in_a_notice() {
     let state = crate::control::ok(&mut h, &client, "ui.state", serde_json::json!({}));
     assert_eq!(state["active"]["cut_pages"], serde_json::json!([1]), "{state}");
 }
+
+/// Edit ▸ Search in a folder: the Search panel lists the matches of every file, and a click opens the file at one.
+#[test]
+fn a_folder_search_opens_a_file_at_the_match() {
+    let dir = std::env::temp_dir().join(format!("brother-folder-search-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.pdf"), crate::support::fixtures::pdf_pages(4)).unwrap();
+    let files = craft::host::ScriptedFiles::answering([craft::host::Picked::Paths(vec![dir.clone()])]);
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::support::test_app(crate::support::host_with_files(files));
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "open.pdf", None, crate::support::fixtures::pdf_pages(1)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    assert!(h.execute("edit.advanced_search"));
+    h.run_steps(3);
+    h.state_mut().views[0].find.as_mut().unwrap().query = "brown".into();
+    assert!(h.execute("edit.search_folder"));
+    assert!(crate::support::step_until(&mut h, |h| h.query_by_label_contains("4 matches in 1 of 1 files").is_some()), "every page has one");
+    let row = h.query_all_by_label_contains("Page 3: ").next().expect("the third page's match");
+    row.click();
+    assert!(crate::support::step_until(&mut h, |h| h.state().views.len() == 2 && h.state().views[1].current() == 2), "opened at page 3");
+    assert_eq!(h.state().views[1].find.as_ref().unwrap().query, "brown");
+    let _ = std::fs::remove_dir_all(dir);
+}

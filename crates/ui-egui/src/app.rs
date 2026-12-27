@@ -302,6 +302,7 @@ impl PdfCraftApp {
             verify_jobs: queue(&host, &wake, "pdfcraft-ocr-verify"),
             action_jobs: queue(&host, &wake, "pdfcraft-actions"),
             space_audit_jobs: queue(&host, &wake, "pdfcraft-space-audit"),
+            folder_search: crate::panels::folder_search_ui::FolderSearch::new(queue(&host, &wake, "pdfcraft-folder-search")),
             optimize_jobs: queue(&host, &wake, "pdfcraft-optimize"),
             scan_cleans: queue(&host, &wake, "pdfcraft-scan-clean"),
             compares: queue(&host, &wake, "pdfcraft-compare"),
@@ -1001,6 +1002,7 @@ impl PdfCraftApp {
         self.auto_ocr_scanned_page(ctx);
         self.poll_ocr(ctx);
         self.poll_optimize();
+        self.poll_folder_search();
         self.poll_scan_clean();
         self.poll_compare(ctx);
         self.poll_redact_search(ctx);

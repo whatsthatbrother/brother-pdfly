@@ -1330,11 +1330,11 @@ title = "Highlight the current bookmark"
 area = "B"
 tier = "P2"
 milestone = "M4"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/src/panels/bookmarks.rs::the_readers_place_is_the_last_bookmark_before_the_page"]
+notes = "The last bookmark shown that starts at or before the current page is bold and in the accent colour."
 
 [[feature]]
 id = "view.attachments-panel"
@@ -1498,11 +1498,11 @@ title = "Search all PDFs in a folder"
 area = "B"
 tier = "P1"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["edit.search_folder"]
+tools = ["folder_find"]
+evidence = ["crates/automation/tests/it/automation.rs::a_folder_of_files_is_searched", "crates/ui-egui/tests/it/view.rs::a_folder_search_opens_a_file_at_the_match"]
+notes = "Edit ▸ Search in a folder and the Search panel: the page text of up to 5,000 PDFs, with the folders in the folder, in the background. No index."
 
 [[feature]]
 id = "view.search-boolean"

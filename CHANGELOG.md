@@ -56,6 +56,8 @@
 
 - **Lines and shapes the page draws**, such as a table's rules or a watermark of outlined letters, are selected in Edit with a click or an
   area, and moved, copied and deleted, with the text around them or alone.
+- **Search in a folder** (Edit menu, and the Search panel) finds a phrase in every PDF of a folder; a click on a match opens the file there.
+- **Bookmarks:** the one you are reading in is highlighted.
 - **Scale pages ▸ Keep** gives a page another size and leaves the content at its own, in the middle, at an edge or in a corner.
 - **Remove white margins** crops pages to what they show.
 - **Align and space out** what is selected together in Edit: text, pictures and lines, by an edge, the middle, or with the same space between.

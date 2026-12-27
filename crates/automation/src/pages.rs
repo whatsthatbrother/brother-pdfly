@@ -328,6 +328,46 @@ impl Automation {
     /// as bounded warnings; `complete` requires both no continuation and no failed pages.
     /// `stop_at_limit` drops that lookahead: the search ends at the `limit`th match, so a lone match
     /// never sends it to the end of the document, and `next` is only where to resume (#5328).
+    /// Edit ▸ Search in a folder.
+    pub(crate) fn folder_find(&mut self, a: &Args) -> Result<Value> {
+        let folder = self.resolve(a.str("folder")?, false)?;
+        if !folder.is_dir() {
+            return Err(ToolError::InvalidArgs("folder must be a folder".into()));
+        }
+        let query = pdfcraft_engine::FolderQuery {
+            text: a.str("query")?.to_owned(),
+            case_sensitive: a.opt_bool("case_sensitive")?.unwrap_or(false),
+            whole_words: a.opt_bool("whole_words")?.unwrap_or(false),
+        };
+        let mut left = usize::try_from(a.opt_int("limit")?.unwrap_or(500)).unwrap_or(500).clamp(1, 5000);
+        let (files, more) = pdfcraft_engine::pdfs_in(&folder, a.opt_bool("recursive")?.unwrap_or(true));
+        let (mut found, mut failed, mut count) = (Vec::new(), Vec::new(), 0_usize);
+        for path in &files {
+            let shown = path.strip_prefix(&folder).unwrap_or(path).to_string_lossy().into_owned();
+            // Every file is held to the read folder on its own, wherever the listing found it.
+            let read = self.resolve(&path.to_string_lossy(), false).map_err(|e| e.to_string());
+            match read.and_then(|path| pdfcraft_engine::search_file(&path, &query, &|| false)) {
+                Ok(hits) if hits.count > 0 => {
+                    count += hits.count;
+                    let list: Vec<Value> = hits
+                        .hits
+                        .iter()
+                        .take(left)
+                        .map(|h| json!({ "page": h.page + 1, "before": h.before, "text": h.found, "after": h.after }))
+                        .collect();
+                    left -= list.len();
+                    found.push(json!({ "file": shown, "count": hits.count, "matches": list, "pages_failed": hits.failed_pages }));
+                }
+                Ok(_) => {}
+                Err(why) if failed.len() < 100 => failed.push(json!({ "file": shown, "error": why })),
+                Err(_) => {}
+            }
+        }
+        Ok(
+            json!({ "files_searched": files.len(), "files_with_matches": found.len(), "count": count, "files": found, "files_failed": failed, "more_files": more }),
+        )
+    }
+
     pub(crate) fn text_find(&mut self, a: &Args) -> Result<Value> {
         self.text_find_with(a, &mut extract_parallel)
     }
