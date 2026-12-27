@@ -6214,11 +6214,11 @@ title = "Block opening risky attachment types"
 area = "G"
 tier = "P1"
 milestone = "M12"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/engine/src/attachments.rs::the_last_extension_decides_and_disguises_do_not_hide_it", "crates/ui-egui/tests/it/pickers.rs::attachment_save_preserves_bytes_metadata_and_selected_destination"]
+notes = "Nothing but a PDF opens from an attachment. Saving a kind of file that runs programs is asked about first."
 
 [[feature]]
 id = "protect.url-access-control"

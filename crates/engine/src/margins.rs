@@ -15,8 +15,9 @@ fn inked(rgba: &[u8], width: usize) -> Option<[usize; 4]> {
     let mut out: Option<[usize; 4]> = None;
     for (y, row) in rgba.chunks_exact(width.checked_mul(4)?.max(4)).enumerate() {
         // Premultiplied: what is clear shows the white paper.
-        let dark = |p: &[u8]| matches!(p, [r, g, b, a] if [r, g, b].iter().any(|c| (**c).saturating_add(255 - *a) < 255 - INK));
-        let (Some(x0), Some(x1)) = (row.chunks_exact(4).position(dark), row.chunks_exact(4).rposition(dark)) else { continue };
+        let dark = |[r, g, b, a]: &[u8; 4]| [r, g, b].iter().any(|c| (**c).saturating_add(255 - *a) < 255 - INK);
+        let pixels = row.as_chunks::<4>().0;
+        let (Some(x0), Some(x1)) = (pixels.iter().position(dark), pixels.iter().rposition(dark)) else { continue };
         let b = out.get_or_insert([x0, y, x1 + 1, y + 1]);
         *b = [b[0].min(x0), b[1], b[2].max(x1 + 1), y + 1];
     }

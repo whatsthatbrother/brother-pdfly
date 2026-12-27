@@ -35,6 +35,7 @@ mod links;
 #[cfg(any(target_os = "macos", test))]
 mod metal_fullscreen;
 pub(crate) mod picks;
+pub mod policy;
 mod prefs;
 // Reloading a document whose file changed on disk; the web watches no files.
 #[cfg(not(target_arch = "wasm32"))]
@@ -384,6 +385,7 @@ impl PdfCraftApp {
             custom_reading_colors: None,
             show_page_edge_shadows: true,
             show_rulers: false,
+            caret_browsing: false,
             scroll_speed: scroll_speed::ScrollSpeed::default(),
             invert_middle_drag: false,
             animation_effects: craft::theme::MotionChoice::System,
@@ -438,6 +440,8 @@ impl PdfCraftApp {
             reload_changed_files: true,
             safe_view: Default::default(),
             web_links: true,
+            policy: Default::default(),
+            risky_attachment: None,
             allowed_sites: Vec::new(),
             update_check_at_start: true,
             last_update_prompt_day: None,

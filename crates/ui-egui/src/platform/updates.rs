@@ -32,6 +32,10 @@ impl PdfCraftApp {
             self.updater.check_now();
             return;
         }
+        if self.policy.updates == Some(false) {
+            self.notify_tr("Your administrator installs the updates of Brother Pdfly.");
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.from_store {
             self.notify_tr("Brother Pdfly came from the Microsoft Store, which installs its updates.");

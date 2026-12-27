@@ -71,7 +71,7 @@ impl<'a> AppText<'a> {
         }
     }
 
-    fn shown_rect(&self, r: [f32; 4]) -> kurbo::Rect {
+    pub(super) fn shown_rect(&self, r: [f32; 4]) -> kurbo::Rect {
         kurbo::Rect::from_points(self.to_shown(r[0], r[1]), self.to_shown(r[2], r[3]))
     }
 

@@ -17,6 +17,8 @@ pub(crate) struct OpenPrompts {
     pub(crate) link: Option<DialogId>,
     /// The question about opening `pending_remote_link`.
     pub(crate) remote_link: Option<DialogId>,
+    /// The question about saving an attachment that can run programs, and which one it is.
+    pub(crate) risky_attachment: Option<(DialogId, DocId, usize)>,
     /// The Apply redactions question.
     pub(crate) apply_redactions: Option<DialogId>,
     /// The Sanitize question.
@@ -137,6 +139,19 @@ impl PdfCraftApp {
         self.prompts.remote_link = Some(self.dialogs.open(prompt));
     }
 
+    /// Ask before saving attachment `index` of `doc`, whose kind of file runs when it is opened.
+    pub(crate) fn ask_risky_attachment(&mut self, doc: DocId, index: usize, name: &str) {
+        let prompt = StandardPrompt::custom(tl!("This attachment is a kind of file that can run programs on your computer:"))
+            .title(tl!("Save this attachment?"))
+            .tone(Tone::Warn, tl!("Files like this in a PDF are a common way to spread viruses. Save it only if you know who sent it and why."))
+            .lines([craft_i18n::ltr(&shorten_middle(name, 80)).into()])
+            .button(PromptChoice::Proceed, tl!("Save anyway"))
+            .button(PromptChoice::Cancel, tl!("Cancel"))
+            .default_choice(PromptChoice::Cancel)
+            .instance("risky-attachment");
+        self.prompts.risky_attachment = Some((self.dialogs.open(prompt), doc, index));
+    }
+
     /// Ask before deleting pages.
     pub(crate) fn ask_delete_pages(&mut self, pages: &[usize]) {
         let n = pages.len();
@@ -152,6 +167,19 @@ impl PdfCraftApp {
             .default_choice(PromptChoice::Proceed)
             .instance("delete-pages");
         self.prompts.delete_pages = Some(self.dialogs.open(prompt));
+    }
+
+    /// Saves the attachment the reader said yes to.
+    fn risky_attachment_answer(&mut self, ctx: &egui::Context) {
+        if let Some((dialog, doc, index)) = self.prompts.risky_attachment
+            && let Some(save) = proceeded(self.dialogs.take_by_id::<StandardPrompt>(dialog))
+        {
+            self.prompts.risky_attachment = None;
+            if save {
+                self.risky_attachment = Some((doc, index));
+                self.attachment_action(ctx, doc, index, false);
+            }
+        }
     }
 
     /// One pass over the document prompts: takes each open prompt's answer, cancels a prompt whose question is
@@ -204,6 +232,7 @@ impl PdfCraftApp {
                 self.prompts.remote_link = None;
             }
         }
+        self.risky_attachment_answer(ctx);
         if let Some(dialog) = self.prompts.apply_redactions
             && let Some(go) = proceeded(self.dialogs.take_by_id::<StandardPrompt>(dialog))
         {

@@ -586,6 +586,11 @@ impl PdfCraftApp {
         }
         let Some(d) = self.session.get(doc) else { return };
         let Some(att) = d.info.attachments.get(index).cloned() else { return };
+        // A file of a kind the system runs is saved only after asking (Acrobat blocks these outright).
+        if self.risky_attachment.take() != Some((doc, index)) && pdfcraft_engine::attachments::runs_when_opened(&safe_file_name(&att.name, "")) {
+            self.ask_risky_attachment(doc, index, &att.name);
+            return;
+        }
         let data = pdfcraft_render::attachment_data(&d.bytes, d.password.as_deref(), &att);
         #[cfg(not(target_arch = "wasm32"))]
         let source = d.path.clone();

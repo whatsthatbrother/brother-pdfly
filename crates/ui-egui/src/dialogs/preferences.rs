@@ -566,6 +566,11 @@ fn choice_row<'a, T: Copy + PartialEq>(key: &'a str, label: &'a str, current: T,
     RowSpec::new(key, label, RowKind::choice(value, table.iter().map(|(_, id, l)| Entry::new(*id, l.to_string())).collect()))
 }
 
+/// `row`, which can't be changed and says why when the administrator fixed it.
+fn unless_fixed(row: RowSpec<'_>, fixed: bool) -> RowSpec<'_> {
+    if fixed { row.enabled(false).help(tl!("Set by your administrator.")) } else { row }
+}
+
 /// The value a choice row's `id` stands for.
 fn lookup<T: Copy>(table: &Table<'_, T>, id: &str) -> Option<T> {
     table.iter().find(|(_, i, _)| *i == id).map(|(v, ..)| *v)
@@ -1025,6 +1030,7 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.ask_to_lock_signatures = d.ask_to_lock_signatures;
 
         self.app.session.set_javascript(d.javascript);
+        self.app.enforce_policy();
         self.app.apply_selection(std::mem::take(&mut *self.selection));
 
         let defaults = self.app.view_defaults;
@@ -1094,11 +1100,8 @@ impl Prefs<'_> {
             rows.push(RowSpec::new("general.reload", tl!("Reload documents when their files change on disk"), RowKind::Bool(d.reload_changed_files)));
             // The Microsoft Store updates its own copies, so there is nothing to choose.
             if !t.from_store {
-                rows.push(RowSpec::new(
-                    "general.updates",
-                    tl!("Check for updates when Brother Pdfly starts"),
-                    RowKind::Bool(d.update_check_at_start),
-                ));
+                let row = RowSpec::new("general.updates", tl!("Check for updates when Brother Pdfly starts"), RowKind::Bool(d.update_check_at_start));
+                rows.push(unless_fixed(row, self.app.policy.updates.is_some()));
             }
         }
         rows.push(RowSpec::new("general.secured_notice", tl!("Show a notice when a document is secured"), RowKind::Bool(d.show_secured_notice)));
@@ -1161,9 +1164,9 @@ impl Prefs<'_> {
         let rows = vec![
             choice_row("view.mode", tl!("Default workspace mode"), d.default_mode, &mode_table())
                 .help(tl!("Used when opening PDFs. An explicit launch or control mode takes precedence for the session.")),
-            choice_row("view.safe_view", tl!("Open in safe view"), d.safe_view, &safe_view_table())
+            unless_fixed(choice_row("view.safe_view", tl!("Open in safe view"), d.safe_view, &safe_view_table())
                 .keywords("security untrusted downloaded read only")
-                .help(tl!("A file in safe view can be read. Its scripts, links and attachments stay off, and it can't be changed, until you choose Enable editing.")),
+                .help(tl!("A file in safe view can be read. Its scripts, links and attachments stay off, and it can't be changed, until you choose Enable editing.")), self.app.policy.safe_view.is_some()),
             RowSpec::new("view.form_reminder", tl!("Show form field reminder"), RowKind::Bool(d.show_form_field_reminder)),
             choice_row("view.layout", tl!("Default page display"), v.display, &layout_table()),
             RowSpec::new("view.continuous", tl!("Continuous scrolling"), RowKind::Bool(v.continuous)),
@@ -1179,8 +1182,8 @@ impl Prefs<'_> {
                 .help(tl!("Used when a PDF doesn't ask for a layout or zoom. Continuous scrolling never snaps between pages.")),
             RowSpec::new("view.zoom", tl!("Custom zoom (%)"), RowKind::int((v.zoom * 100.0).round() as i64, 8..=6400)),
             RowSpec::new("view.always", tl!("Always use my default zoom and page layout"), RowKind::Bool(d.always_default_view)),
-            RowSpec::new("view.web_links", tl!("Open web and email links in documents"), RowKind::Bool(d.web_links))
-                .help(tl!("Brother Pdfly asks before it opens one. Turn off to open none.")),
+            unless_fixed(RowSpec::new("view.web_links", tl!("Open web and email links in documents"), RowKind::Bool(d.web_links))
+                .help(tl!("Brother Pdfly asks before it opens one. Turn off to open none.")), self.app.policy.web_links.is_some()),
             RowSpec::new("view.allowed_sites", tl!("Sites that open without asking"), RowKind::Text(d.allowed_sites.as_str()))
                 .help(tl!("Site names, such as example.com, with commas between them. A link you click to one opens at once; a script's request is always asked about.")),
             RowSpec::new("view.text_links", tl!("Open web and email addresses written in the page text"), RowKind::Bool(d.text_links))
@@ -1242,9 +1245,9 @@ impl Prefs<'_> {
 
     fn javascript_page(&self) -> PageSpec<'_> {
         let rows = vec![
-            RowSpec::new("javascript.enable", tl!("Enable Acrobat JavaScript"), RowKind::Bool(self.draft.javascript)).help(tl!(
+            unless_fixed(RowSpec::new("javascript.enable", tl!("Enable Acrobat JavaScript"), RowKind::Bool(self.draft.javascript)).help(tl!(
                 "Scripts run in a sandbox without file or network access. A script that asks to open a web page needs your permission first. With JavaScript off, Acrobat's standard format, validate and calculate functions still work."
-            )),
+            )), self.app.policy.javascript.is_some()),
         ];
         PageSpec::new("javascript", "JavaScript", rows)
     }

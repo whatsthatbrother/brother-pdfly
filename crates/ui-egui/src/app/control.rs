@@ -70,6 +70,12 @@ impl PdfCraftApp {
     ///
     /// This is the seed of the UI control channel (M3.9): the same verbs become `ui.set` calls.
     pub fn set_option(&mut self, ctx: &egui::Context, key: &str, value: &str) -> Result<(), String> {
+        let done = self.set_chosen_option(ctx, key, value);
+        self.enforce_policy();
+        done
+    }
+
+    fn set_chosen_option(&mut self, ctx: &egui::Context, key: &str, value: &str) -> Result<(), String> {
         let view = self.active.and_then(|i| self.views.get_mut(i));
         match (key, view) {
             ("hotbar-tools", _) => self.hotbar.set_tools(value)?,

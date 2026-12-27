@@ -121,6 +121,7 @@ pub mod store;
 mod tools;
 mod workflows;
 
+pub use app::policy::Policy;
 pub(crate) use app::same_file;
 pub use app::settings;
 pub(crate) use app::{MAX_AUTHOR_CHARS, copy_refused, date_text_for_pdf, print_refused};
@@ -399,6 +400,8 @@ pub struct PdfCraftApp {
     pub show_page_edge_shadows: bool,
     /// View ▸ Show/Hide ▸ Rulers: horizontal and vertical rulers around the page area.
     pub show_rulers: bool,
+    /// View ▸ Caret browsing: a text cursor in the page's text, moved with the arrow keys (#7850).
+    pub caret_browsing: bool,
     /// How far a mouse-wheel notch scrolls.
     pub scroll_speed: scroll_speed::ScrollSpeed,
     /// Preferences ▸ Invert middle-button drag: the middle button's pan or auto-scroll moves the
@@ -512,6 +515,10 @@ pub struct PdfCraftApp {
     pub last_session: craft::platform::session::Session,
     /// What a quit that closes unsaved tabs one by one began with.
     session_keeper: craft::platform::session::SessionKeeper,
+    /// The attachment of a document that may be saved although its kind can run programs, once.
+    pub(crate) risky_attachment: Option<(DocId, usize)>,
+    /// What the administrator fixed; it wins over the choices below.
+    pub(crate) policy: app::policy::Policy,
     /// Preferences: web and email links in documents can be opened. Off, none is.
     pub web_links: bool,
     /// Preferences: the sites whose links open without the question, by the host's ASCII name.

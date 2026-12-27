@@ -982,6 +982,15 @@ impl Drop for AttachmentDir {
     }
 }
 
+/// Saves attachment `index`, whose kind of file runs when opened, up to the picker.
+fn save_anyway(h: &mut Rig, id: pdfcraft_engine::DocId, index: usize) {
+    let ctx = h.ctx.clone();
+    h.state_mut().attachment_action(&ctx, id, index, false);
+    h.steps(2);
+    h.get_by_label("Save anyway").click();
+    h.steps(2);
+}
+
 #[test]
 fn attachment_save_preserves_bytes_metadata_and_selected_destination() {
     if crate::support::skip_without_glyphs("attachment_save_preserves_bytes_metadata_and_selected_destination", "en", "user chosen 資料.bin") {
@@ -999,14 +1008,19 @@ fn attachment_save_preserves_bytes_metadata_and_selected_destination() {
     let index = h.state().session.get(id).unwrap().info.attachments.iter().position(|a| a.name == raw_name).unwrap();
     let ctx_h = h.ctx.clone();
     h.state_mut().attachment_action(&ctx_h, id, index, false);
+    // Its kind runs when opened: asked about first, and the picker opens only on a yes.
+    h.steps(2);
+    h.get_by_label("Cancel").click();
+    h.steps(2);
+    assert!(h.files.requests().is_empty(), "no picker");
+    save_anyway(&mut h, id, index);
     h.answer(Picked::Paths(vec![chosen.clone()]));
     assert_eq!(h.files.file(&chosen).as_deref(), Some(b"hello notes".as_slice()));
     let doc = h.state().session.get(id).unwrap();
     assert_eq!(doc.info.attachments[index].name, raw_name);
     assert_eq!(doc.bytes.as_ref(), &original);
     assert_eq!(h.files.written(), vec![chosen.clone()], "only the chosen destination was written");
-    let ctx_h = h.ctx.clone();
-    h.state_mut().attachment_action(&ctx_h, id, index, false);
+    save_anyway(&mut h, id, index);
     h.answer(Picked::Cancelled);
     assert_eq!(h.files.written(), vec![chosen], "cancel did not write anything");
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0, "the scripted file service must not fall back to native writes");
@@ -1090,7 +1104,7 @@ fn a_saved_attachment_carries_the_documents_zone() {
         h.steps(2);
         let id = h.state().views.last().unwrap().id;
         let chosen = dir.0.join(format!("saved{i}.exe"));
-        h.state_mut().attachment_action(&ctx, id, 0, false);
+        save_anyway(&mut h, id, 0);
         h.answer(Picked::Paths(vec![chosen.clone()]));
         assert_eq!(std::fs::read(&chosen).unwrap(), b"hello notes");
         assert_eq!(zone_of(&chosen).as_deref(), Some(expected.as_bytes()), "document {i}");

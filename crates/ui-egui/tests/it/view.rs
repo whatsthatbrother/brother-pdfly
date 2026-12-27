@@ -3368,3 +3368,48 @@ fn a_folder_search_opens_a_file_at_the_match() {
     assert_eq!(h.state().views[1].find.as_ref().unwrap().query, "brown");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Caret browsing (#7850): F7 puts a cursor in the text that the arrows move, Shift selects with and that goes on to the
+/// next page; F7 again gives the arrows back to the page.
+#[test]
+fn a_caret_moves_and_selects_through_the_pages_text() {
+    use egui::{Key, Modifiers};
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "text.pdf", None, crate::support::fixtures::pdf_pages(2)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    let selected = |h: &egui_kittest::Harness<'static, PdfCraftApp>| h.state().views[0].selected_text();
+    let word = if cfg!(target_os = "macos") { Modifiers::ALT } else { Modifiers::COMMAND };
+    let read = |h: &mut egui_kittest::Harness<'static, PdfCraftApp>, page: usize| {
+        crate::support::wait_until(h, "the page's text", |app| app.views[0].glyph_screen_pos(page, 0).is_some());
+        h.run_steps(3);
+    };
+    h.key_press(Key::F7);
+    read(&mut h, 0);
+    for _ in 0..3 {
+        h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+        h.run_steps(1);
+    }
+    assert_eq!(selected(&h).as_deref(), Some("The"));
+    h.key_press_modifiers(Modifiers::SHIFT | word, Key::ArrowRight);
+    h.key_press_modifiers(Modifiers::SHIFT | word, Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(selected(&h).as_deref(), Some("The quick "), "from the word's end to the next one's start, then to the third's");
+    h.key_press(Key::End);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(2);
+    read(&mut h, 1);
+    assert_eq!((selected(&h), h.state().views[0].current()), (None, 1), "on to the second page, nothing selected");
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run_steps(2);
+    assert_eq!(selected(&h).as_deref(), Some("The quick brown fox"));
+    h.key_press(Key::F7);
+    h.run_steps(2);
+    h.key_press(Key::ArrowLeft);
+    h.run_steps(4);
+    assert_eq!(h.state().views[0].current(), 0, "the page's key again");
+}

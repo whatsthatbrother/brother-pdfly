@@ -19,6 +19,7 @@ pub use align::Align;
 pub use bates_files::{BATES_AFFIX_CHARS, BATES_MAX_BYTES, BATES_MAX_DIGITS, BATES_MAX_FILES, BatesError, BatesFormat, BatesSpan};
 pub use folder_search::{FileHits, FolderHit, FolderQuery, MAX_SEARCHED_FILES, pdfs_in, search_file, search_pdf};
 pub mod align;
+pub mod attachments;
 mod bookmarks;
 pub mod build_info;
 mod camera;

@@ -1,7 +1,7 @@
 //! Preferences rows apply as they change and persist when the window closes.
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 // PLAN: assumed public `pdfcraft_ui_egui::{Mode, units::Unit}` and `craft::theme::selection::MotionChoice` for tests
 use craft::theme::selection::MotionChoice;
 use pdfcraft_ui_egui::units::Unit;
@@ -201,4 +201,33 @@ fn preference_rows_apply_live_and_survive_closing() {
         assert!(!preferences_shown(&h), "{}: Escape closes the window", case.name);
         assert!((case.applied)(h.state()), "{}: Escape keeps the change", case.name);
     }
+}
+
+/// What the administrator fixed (#3992) wins over saved settings, launch options and Preferences, where its row says so
+/// and can't be changed; the rest stays the person's.
+#[test]
+fn what_the_administrator_fixed_stays() {
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.attach_policy(pdfcraft_ui_egui::Policy::parse(br#"{"javascript": false, "safe_view": "internet"}"#));
+        app
+    });
+    let ctx = egui::Context::default();
+    h.state_mut().set_option(&ctx, "safe-view", "off").unwrap();
+    h.state_mut().set_option(&ctx, "web-links", "false").unwrap();
+    assert_eq!(h.state().safe_view, pdfcraft_ui_egui::SafeViewFor::Internet);
+    assert!(!h.state().web_links, "not fixed: changed as asked");
+    h.state_mut().open_preferences();
+    h.run_steps(2);
+    h.get_by_label("Enable Acrobat JavaScript").scroll_to_me();
+    h.run_steps(4);
+    let row = h.get_by_label("Enable Acrobat JavaScript");
+    assert!(row.accesskit_node().is_disabled());
+    row.click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(2);
+    assert!(!h.state().session.javascript());
 }

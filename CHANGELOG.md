@@ -8,6 +8,11 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Caret browsing**, F7 or View: a text cursor in the page. The arrow keys move it by letters, words, lines and on to the next page, and
+  Shift selects.
+- **Settings for administrators:** a `policy.json` beside the program fixes scripts, updates, safe view and web links for everybody on the
+  computer. See `docs/administrators.md`.
+- **Attachments that can run programs**, such as `.exe` and `.lnk`, are saved only after you say so.
 - **Safe view** opens a file to be read only, with its scripts, links and attachments off, until you choose Enable editing. Preferences ▸
   Documents and view ▸ Open in safe view: never, files from the internet, or all files.
 - **Links to a site you trust** can open without the question: "Always open this site". Preferences lists the sites, and can turn off all web
