@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 47 (2026-12-27), missing features, each with a test:** step and repeat, actual size cells, gutters and crop marks (`Cells`,
+  `PageOrder::Repeat` in `crates/print`; #6649, whose booklet, creep and cut-and-stack were there), saved header, footer, watermark and
+  background settings (`dialogs/marks_saved.rs`).
+- **Limits of day 47:** one gap for both directions, no bleed drawn past a cell's edge, no registration marks or colour bars on a grid, and no two-sided
+  repeat (front and back of a card on the same sheet). Settings are kept on this computer, a picked file isn't among them.
 - **Day 46 (2026-12-27), missing features, each with a test:** #7850 (`crates/ui-egui/src/canvas/caret.rs`), #3992 (`app/policy.rs`,
   [administrators.md](administrators.md)), risky attachments (`crates/engine/src/attachments.rs`).
 - **Limits of day 46:** caret browsing works with the Select tool, not in full screen or Edit; text that runs up or down the page is walked in reading

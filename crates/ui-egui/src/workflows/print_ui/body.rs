@@ -35,12 +35,13 @@ const HANDLING: [(Handling, &str); 5] = [
 const SUBSET: [(Subset, &str); 3] = [(Subset::All, "all"), (Subset::Odd, "odd"), (Subset::Even, "even")];
 const ORIENTATION: [(Orientation, &str); 3] =
     [(Orientation::Auto, "auto"), (Orientation::Portrait, "portrait"), (Orientation::Landscape, "landscape")];
-const ORDER: [(PageOrder, &str); 5] = [
+const ORDER: [(PageOrder, &str); 6] = [
     (PageOrder::Horizontal, "horizontal"),
     (PageOrder::HorizontalReversed, "horizontal_reversed"),
     (PageOrder::Vertical, "vertical"),
     (PageOrder::VerticalReversed, "vertical_reversed"),
     (PageOrder::CutStack, "cut_stack"),
+    (PageOrder::Repeat, "repeat"),
 ];
 const BOOKLET: [(BookletSubset, &str); 3] =
     [(BookletSubset::BothSides, "both"), (BookletSubset::FrontOnly, "front"), (BookletSubset::BackOnly, "back")];
@@ -391,11 +392,27 @@ fn sizing_section(d: &PrintDraft) -> PrintSection {
             (PageOrder::Vertical, lbl(tl!("Vertical"))),
             (PageOrder::VerticalReversed, lbl(tl!("Vertical reversed"))),
             (PageOrder::CutStack, lbl(tl!("Cut and stack"))),
+            (PageOrder::Repeat, lbl(tl!("Repeat each page on its own sheet"))),
         ],
     );
     params.push(multiple(choice("order", row_label(tl!("Page order:")), order, id_of(&ORDER, d.order))));
     params.push(multiple(check("border", lbl(tl!("Print page border")), d.border)));
     params.push(multiple(check("auto_rotate", lbl(tl!("Auto-rotate pages")), d.auto_rotate)));
+    params.push(multiple(
+        check("cell_actual", lbl(tl!("Actual size, as many as fit")), d.cells.actual_size).tooltip(lbl(tl!(
+            "For cards, labels and tickets: the pages keep their size, and Custom columns and rows are checked against the paper."
+        ))),
+    ));
+    params.push(multiple(number(
+        "gutter",
+        row_label(tl!("Space between pages:")),
+        (0.0, print::MAX_GUTTER),
+        d.cells.gutter,
+        1.0,
+        1,
+        UnitKind::Points,
+    )));
+    params.push(multiple(check("crop_marks", lbl(tl!("Crop marks")), d.cells.crop_marks)));
     params.push(
         multiple(note(
             "note.cut_stack",
@@ -473,6 +490,9 @@ pub(super) fn fields_from_draft(d: &PrintDraft) -> DialogFields {
     f.set("order", id_of(&ORDER, d.order));
     f.set("border", d.border);
     f.set("auto_rotate", d.auto_rotate);
+    f.set("cell_actual", d.cells.actual_size);
+    f.set("gutter", d.cells.gutter);
+    f.set("crop_marks", d.cells.crop_marks);
     f.set("booklet_subset", id_of(&BOOKLET, d.booklet_subset));
     f.set("binding", id_of(&BINDING, d.binding));
     f.set("creep", d.creep);
@@ -600,6 +620,21 @@ pub(super) fn draft_from_fields(d: &mut PrintDraft, f: &DialogFields, edited: &[
         && let Some(v) = f.bool("auto_rotate")
     {
         d.auto_rotate = v;
+    }
+    if on("cell_actual")
+        && let Some(v) = f.bool("cell_actual")
+    {
+        d.cells.actual_size = v;
+    }
+    if on("gutter")
+        && let Some(v) = num("gutter")
+    {
+        d.cells.gutter = v.clamp(0.0, print::MAX_GUTTER);
+    }
+    if on("crop_marks")
+        && let Some(v) = f.bool("crop_marks")
+    {
+        d.cells.crop_marks = v;
     }
     if on("booklet_subset")
         && let Some(v) = text("booklet_subset").and_then(|t| value_of(&BOOKLET, t))

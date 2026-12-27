@@ -846,6 +846,9 @@ fn file_rows(rows: &mut Vec<Param>) {
 /// The rows of the dialog for `kind`; `which` are Update's choices of header and footer.
 fn rows(kind: MarkKind, g: &Geometry, which: Option<&[(String, String)]>) -> Vec<Param> {
     let mut rows = Vec::new();
+    if kind != MarkKind::PrinterMarks {
+        rows.push(super::marks_saved::row());
+    }
     match kind {
         MarkKind::HeaderFooter => {
             if let Some(which) = which {
@@ -927,9 +930,9 @@ fn rows(kind: MarkKind, g: &Geometry, which: Option<&[(String, String)]>) -> Vec
             let places = pdfcraft_engine::WATERMARK_PLACES.iter().zip(places).map(|((id, _), label)| ((*id).to_string(), label.to_string()));
             rows.push(Param::new("wm.place", tl!("Measured from"), choice(places, "center")));
             for (k, label) in [(0, tl!("Horizontal offset")), (1, tl!("Vertical offset"))] {
-                rows.push(
-                    Param::number(format!("wm.offset.{k}"), label, 0.0, 1.0, 1).unit(UnitKind::Points).bounds(Some(-MAX_OFFSET), Some(MAX_OFFSET)),
-                );
+                let offset =
+                    Param::number(format!("wm.offset.{k}"), label, 0.0, 1.0, 1).unit(UnitKind::Points).bounds(Some(-MAX_OFFSET), Some(MAX_OFFSET));
+                rows.push(if k == 0 { offset } else { offset.beside_previous() });
             }
         }
         MarkKind::Background => {
@@ -1367,7 +1370,8 @@ impl PdfCraftApp {
         self.marks_draft.preview = None;
         let units = MarginUnits::of(self.units);
         let geometry = Geometry { count, current, units };
-        let fields = opening_fields(&self.marks_draft, kind, &units);
+        let mut fields = opening_fields(&self.marks_draft, kind, &units);
+        fields.set(super::marks_saved::NAMES, self.saved_marks.names(dialog_key(kind)));
         let base = self.marks_draft.clone();
         let which = which_choices(&base);
         let heading = title(kind, replace);
@@ -1508,6 +1512,8 @@ impl PdfCraftApp {
             }
         }
 
+        self.saved_marks_answer(kind, &fields);
+
         let today = self.session.today();
         let Some(doc) = self.session.get(doc_id) else {
             self.marks_preview = Some(preview);
@@ -1584,6 +1590,39 @@ impl PdfCraftApp {
             }
         }
         self.marks_preview = Some(preview);
+    }
+
+    /// The Saved settings row's button: keeps the dialog's settings under a name, or puts kept ones in it. Kept in
+    /// points, so they mean the same after another unit is chosen.
+    fn saved_marks_answer(&mut self, kind: MarkKind, fields: &DialogFields) {
+        use super::marks_saved::{Answer, NAMES, SavedMarks};
+        let (units, points) = (MarginUnits::of(self.units), MarginUnits::of(crate::persist::units::Unit::Points));
+        let mut draft = self.marks_draft.clone();
+        read_fields(&mut draft, fields, kind, &units);
+        let key = dialog_key(kind);
+        let Some(answer) = self.saved_marks.answer(key, fields, &opening_fields(&draft, kind, &points)) else { return };
+        let names = self.saved_marks.names(key);
+        let mut fill = DialogFields::new();
+        match answer {
+            Answer::Fill(values) => {
+                let mut kept = DialogFields::new();
+                for (key, value) in values {
+                    kept.set(key, value);
+                }
+                let source = draft.use_file;
+                read_fields(&mut draft, &kept, kind, &points);
+                draft.use_file = source;
+                fill = opening_fields(&draft, kind, &units);
+            }
+            Answer::Say(text, name) => self.notify_fmt(text, &[("name", &name)]),
+        }
+        let Some(dialog) = self.dialogs.get_mut_by_id::<HostedParamDialog>(dialog_id(key)) else { return };
+        for (key, value) in fill.iter() {
+            dialog.set_field(key, value.clone());
+        }
+        dialog.set_field(NAMES, names);
+        let (asked, none) = SavedMarks::answered();
+        dialog.set_field(asked, none);
     }
 
     /// OK answered: the values go into the draft and the edit is applied.

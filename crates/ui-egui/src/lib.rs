@@ -869,6 +869,8 @@ pub struct PdfCraftApp {
     pub boxes_draft: pageboxes::BoxesDraft,
     /// Header & footer / watermark / background dialog state.
     pub marks_draft: marks_ui::MarksDraft,
+    /// The header, watermark and background settings kept by name.
+    pub saved_marks: dialogs::marks_saved::SavedMarks,
     /// The Update dialogs' preview page without the marks they replace.
     pub(crate) marks_preview: Option<marks_ui::MarksPreview>,
     /// An attachment's Edit description dialog, and what it was opened for.

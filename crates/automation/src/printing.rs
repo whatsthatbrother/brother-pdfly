@@ -379,6 +379,7 @@ impl Automation {
                     "vertical" => PageOrder::Vertical,
                     "vertical-reversed" => PageOrder::VerticalReversed,
                     "cut-stack" => PageOrder::CutStack,
+                    "repeat" => PageOrder::Repeat,
                     o => return Err(bad(format!("unknown order {o:?}"))),
                 };
                 match grid.unwrap_or_else(|| Layout::multiple(per)) {
@@ -423,6 +424,17 @@ impl Automation {
         })?;
         if (a.opt_int("cols")?.is_some() || a.opt_int("rows")?.is_some()) && !matches!(layout, Layout::Multiple { .. }) {
             return Err(bad("cols and rows need layout multiple"));
+        }
+        let cells = print::Cells {
+            gutter: a.opt_num("gutter")?.unwrap_or(print::Cells::default().gutter),
+            actual_size: a.opt_bool("actual_size")?.unwrap_or(false),
+            crop_marks: a.opt_bool("crop_marks")?.unwrap_or(false),
+        };
+        if cells != print::Cells::default() && !matches!(layout, Layout::Multiple { .. }) {
+            return Err(bad("gutter, actual_size and crop_marks need layout multiple"));
+        }
+        if a.opt_str("order")? == Some("repeat") && !matches!(layout, Layout::Multiple { .. }) {
+            return Err(bad("repeat order needs layout multiple"));
         }
         if a.opt_str("order")? == Some("cut-stack") && !matches!(layout, Layout::Multiple { .. }) {
             return Err(bad("cut-stack order needs layout multiple"));
@@ -497,7 +509,7 @@ impl Automation {
         if marks.is_some() && area.is_some() {
             return Err(bad("area prints part of a page, without printer marks: leave out one or the other"));
         }
-        let settings = print::Settings { pages, paper, orientation, layout, content, raster, crops: Vec::new(), area };
+        let settings = print::Settings { pages, paper, orientation, layout, cells, content, raster, crops: Vec::new(), area };
         let allows = self.doc(a)?.allows_printing();
         let laid_out = self.printed_sheets(id, &sizes, &settings, marks.as_ref().filter(|_| allows))?;
         let sheets = laid_out.len();

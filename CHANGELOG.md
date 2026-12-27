@@ -8,6 +8,9 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Print ▸ Multiple** can repeat each page over its sheet, keep pages at actual size and fit as many as the paper holds, set the space between
+  them and draw crop marks: business cards, labels and tickets. Save as PDF makes the sheets a file.
+- **Header & Footer, Watermark and Background** keep their settings under a name, to use again in other documents.
 - **Caret browsing**, F7 or View: a text cursor in the page. The arrow keys move it by letters, words, lines and on to the next page, and
   Shift selects.
 - **Settings for administrators:** a `policy.json` beside the program fixes scripts, updates, safe view and web links for everybody on the

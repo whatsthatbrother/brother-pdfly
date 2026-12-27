@@ -2628,11 +2628,11 @@ title = "Saved header/footer and watermark settings"
 area = "C"
 tier = "P2"
 milestone = "M7"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["edit.header_footer", "edit.watermark", "edit.background"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/marks.rs::a_saved_watermark_fills_the_dialog_again", "crates/ui-egui/src/dialogs/marks_saved.rs::settings_are_kept_by_name_through_the_settings_file_without_the_pages"]
+notes = "Header & Footer, Watermark and Background keep settings under a name, without the pages and the picked file. The tools take every setting themselves."
 
 [[feature]]
 id = "edit.bates-numbering"

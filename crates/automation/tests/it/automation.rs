@@ -18375,3 +18375,18 @@ fn safe_view_through_tools() {
     assert_eq!((&r["safe_view"], &r["editable"]), (&json!(false), &json!(true)), "{r}");
     ok(&mut a, "page_rotate", turn);
 }
+
+/// Step and repeat (#6649): a sheet for each page, and more pages at their own size than the paper holds is refused.
+#[test]
+fn repeating_pages_through_tools() {
+    let dir = workdir("repeat");
+    let mut a = auto(&dir);
+    let r = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }));
+    let (doc, n) = (r["doc"].as_u64().unwrap(), r["pages"].as_u64().unwrap());
+    let mut cards =
+        json!({ "doc": doc, "layout": "multiple", "order": "repeat", "actual_size": true, "gutter": 0, "path": "cards.pdf", "paper": "Tabloid" });
+    assert_eq!(ok(&mut a, "doc_print", cards.clone())["sheets"].as_u64(), Some(n));
+    cards["cols"] = json!(50);
+    cards["rows"] = json!(50);
+    assert!(matches!(a.call("doc_print", &cards), Err(ToolError::Failed(m) | ToolError::InvalidArgs(m)) if m.contains("the paper holds")));
+}

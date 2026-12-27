@@ -241,6 +241,84 @@ fn layout_size(sizes: &[(f64, f64)], pages: &[usize], settings: &Settings, mode:
     Ok(sheets)
 }
 
+/// The grid of a [`Layout::Multiple`] on its sheet: how many cells, how big, and the grid's top left corner.
+struct Grid {
+    size: (f64, f64),
+    across: usize,
+    down: usize,
+    cell: (f64, f64),
+    /// Pages laid on a sheet: the grid can have more cells, which stay blank.
+    per_sheet: usize,
+    left: f64,
+    top: f64,
+}
+
+fn grid(settings: &Settings, (cols, rows, per_sheet, custom): (usize, usize, usize, bool), first: (f64, f64)) -> Result<Grid, PrintError> {
+    let (paper, gap) = (settings.paper, settings.cells.gutter);
+    if !(0.0..=crate::MAX_GUTTER).contains(&gap) {
+        return Err(PrintError::Invalid("invalid gap between pages".into()));
+    }
+    // A predefined count has at most 16 × 16 cells; a custom grid up to 99 each way.
+    let fits = if custom { cols <= crate::MAX_GRID && rows <= crate::MAX_GRID } else { cols.checked_mul(rows).is_some_and(|n| n <= 256) };
+    let cells = cols.checked_mul(rows).filter(|&n| n > 0 && fits).ok_or_else(|| PrintError::Invalid("invalid number of pages per sheet".into()))?;
+    if settings.cells.actual_size {
+        return actual_grid(settings, (cols, rows, custom), first);
+    }
+    let per_sheet = per_sheet.min(cells);
+    if per_sheet == 0 {
+        return Err(PrintError::Invalid("invalid number of pages per sheet".into()));
+    }
+    // A grid with more columns than rows wants a landscape sheet, and the reverse.
+    let (across, down, landscape) = if custom {
+        // A custom grid is laid out as given, on the sheet as chosen (Auto: portrait).
+        (cols, rows, false)
+    } else if cols == rows {
+        (cols, rows, first.0 > first.1)
+    } else if settings.orientation == Orientation::Landscape || (settings.orientation == Orientation::Auto && cols < rows) {
+        // 2 per sheet (1 × 2 on portrait) prints side by side on landscape paper.
+        (rows, cols, true)
+    } else {
+        (cols, rows, false)
+    };
+    let size = oriented(paper, settings.orientation, landscape);
+    let share = |room: f64, n: usize| (room - 2.0 * MARGIN - gap * (n - 1) as f64) / n as f64;
+    let cell = (share(size.0, across), share(size.1, down));
+    if cell.0 <= 0.0 || cell.1 <= 0.0 {
+        return Err(PrintError::Invalid("the page grid does not fit on the paper".into()));
+    }
+    Ok(Grid { size, across, down, cell, per_sheet, left: MARGIN, top: size.1 - MARGIN })
+}
+
+/// The grid of cells as large as the `first` page, in the middle of the sheet: `cols` by `rows` of them, or as many as fit.
+fn actual_grid(settings: &Settings, (cols, rows, custom): (usize, usize, bool), first: (f64, f64)) -> Result<Grid, PrintError> {
+    let gap = settings.cells.gutter;
+    // Tolerates the rounding of sizes converted from millimetres.
+    let most = |room: f64, side: f64| ((room - 2.0 * MARGIN + gap + 0.01) / (side + gap)).floor().clamp(0.0, crate::MAX_GRID as f64) as usize;
+    let on = |size: (f64, f64)| (size, most(size.0, first.0), most(size.1, first.1));
+    let upright = on(oriented(settings.paper, settings.orientation, false));
+    let turned = on(oriented(settings.paper, settings.orientation, true));
+    let wanted = |(_, across, down): ((f64, f64), usize, usize)| if custom { usize::from(cols <= across && rows <= down) } else { across * down };
+    let (size, most_across, most_down) = if wanted(turned) > wanted(upright) { turned } else { upright };
+    let (across, down) = if custom { (cols, rows) } else { (most_across, most_down) };
+    if across == 0 || down == 0 || across > most_across || down > most_down {
+        return Err(PrintError::TooManyCells { across: most_across, down: most_down });
+    }
+    let span = |side: f64, n: usize| side * n as f64 + gap * (n - 1) as f64;
+    let (left, top) = ((size.0 - span(first.0, across)) / 2.0, (size.1 + span(first.1, down)) / 2.0);
+    Ok(Grid { size, across, down, cell: first, per_sheet: across * down, left, top })
+}
+
+/// Lines outside a grid at the edges of its columns and rows, clear of the cells by 3 points and 9 long, so a cut along
+/// two of them leaves none of either on what is cut out.
+fn crop_marks((left, top): (f64, f64), (across, down): (usize, usize), (cw, ch): (f64, f64), gap: f64) -> Vec<[f64; 4]> {
+    let edges = |n: usize, side: f64| (0..n).flat_map(move |i| [i as f64 * (side + gap), i as f64 * (side + gap) + side]);
+    let (width, height) = (cw * across as f64 + gap * (across - 1) as f64, ch * down as f64 + gap * (down - 1) as f64);
+    let (right, bottom) = (left + width, top - height);
+    let columns = edges(across, cw).flat_map(|x| [[left + x, top + 3.0, left + x, top + 12.0], [left + x, bottom - 12.0, left + x, bottom - 3.0]]);
+    let rows = edges(down, ch).flat_map(|y| [[left - 12.0, top - y, left - 3.0, top - y], [right + 3.0, top - y, right + 12.0, top - y]]);
+    columns.chain(rows).collect()
+}
+
 /// Lay out the sheets for `settings` given each source page's display size.
 pub fn layout(sizes: &[(f64, f64)], settings: &Settings) -> Result<Vec<Sheet>, PrintError> {
     let pages: Vec<usize> = settings.pages.iter().copied().filter(|p| *p < sizes.len()).collect();
@@ -259,78 +337,55 @@ pub fn layout(sizes: &[(f64, f64)], settings: &Settings) -> Result<Vec<Sheet>, P
             sheets.extend(layout_labels(sizes, &pages, paper, settings.orientation, settings, flip));
         }
         Layout::Multiple { cols, rows, per_sheet, order, border, auto_rotate, custom } => {
-            // A predefined count has at most 16 × 16 cells; a custom grid up to 99 each way.
-            let fits = if custom { cols <= crate::MAX_GRID && rows <= crate::MAX_GRID } else { cols.checked_mul(rows).is_some_and(|n| n <= 256) };
-            let cells = cols.checked_mul(rows).filter(|&n| n > 0 && fits);
-            let Some(cells) = cells else {
-                return Err(PrintError::Invalid("invalid number of pages per sheet".into()));
-            };
-            // The grid can have more cells than the pages asked for on each sheet; the rest stay blank.
-            let per_sheet = per_sheet.min(cells);
-            if per_sheet == 0 {
-                return Err(PrintError::Invalid("invalid number of pages per sheet".into()));
+            // Every page has a size that can be laid out.
+            if pages.iter().any(|p| !sizes.get(*p).is_some_and(|d| d.0.is_finite() && d.1.is_finite() && d.0 > 0.0 && d.1 > 0.0)) {
+                return Err(PrintError::Invalid("invalid page size".into()));
             }
-            // A grid with more columns than rows wants a landscape sheet, and the reverse.
             let first = pages.first().and_then(|&p| sizes.get(p)).copied().ok_or(PrintError::NoPages)?;
-            let page_landscape = first.0 > first.1;
-            let (gc, gr, sheet_landscape) = if custom {
-                // A custom grid is laid out as given, on the sheet as chosen (Auto: portrait).
-                (cols, rows, false)
-            } else if cols == rows {
-                (cols, rows, page_landscape)
-            } else if settings.orientation == Orientation::Landscape || (settings.orientation == Orientation::Auto && cols < rows) {
-                // 2 per sheet (1 × 2 on portrait) prints side by side on landscape paper.
-                (rows, cols, true)
-            } else {
-                (cols, rows, false)
-            };
-            let size = oriented(paper, settings.orientation, sheet_landscape);
-            let gap = 6.0;
-            let (aw, ah) = (size.0 - 2.0 * MARGIN, size.1 - 2.0 * MARGIN);
-            let (cw, ch) = ((aw - gap * (gc - 1) as f64) / gc as f64, (ah - gap * (gr - 1) as f64) / gr as f64);
-            if cw <= 0.0 || ch <= 0.0 {
-                return Err(PrintError::Invalid("the page grid does not fit on the paper".into()));
-            }
-            let sheet_count = pages.len().div_ceil(per_sheet);
+            let Grid { size, across: gc, down: gr, cell: (cw, ch), per_sheet, left, top } = grid(settings, (cols, rows, per_sheet, custom), first)?;
+            let gap = settings.cells.gutter;
+            let sheet_count = if order == PageOrder::Repeat { pages.len() } else { pages.len().div_ceil(per_sheet) };
             for sheet_index in 0..sheet_count {
                 let mut sheet = Sheet { size, ..Sheet::default() };
                 if order == PageOrder::CutStack {
                     // Marks align across every sheet, including unoccupied cells. Cut in the
                     // middle of each gutter; marks stay in the printable area, clear of cells.
                     for col in 1..gc {
-                        let x = MARGIN + col as f64 * (cw + gap) - gap / 2.0;
+                        let x = left + col as f64 * (cw + gap) - gap / 2.0;
                         sheet.lines.extend([[x, MARGIN, x, MARGIN + 8.0], [x, size.1 - MARGIN - 8.0, x, size.1 - MARGIN]]);
                     }
                     for row in 1..gr {
-                        let y = size.1 - MARGIN - row as f64 * (ch + gap) + gap / 2.0;
+                        let y = top - row as f64 * (ch + gap) + gap / 2.0;
                         sheet.lines.extend([[MARGIN, y, MARGIN + 8.0, y], [size.0 - MARGIN - 8.0, y, size.0 - MARGIN, y]]);
                     }
+                }
+                if settings.cells.crop_marks {
+                    sheet.lines.extend(crop_marks((left, top), (gc, gr), (cw, ch), gap));
                 }
                 for k in 0..per_sheet {
                     // A cell's pile gets consecutive pages. Missing pages leave blank cells,
                     // rather than shifting later piles left on the final sheets.
-                    let index = if order == PageOrder::CutStack {
-                        k.checked_mul(sheet_count).and_then(|n| n.checked_add(sheet_index))
-                    } else {
-                        sheet_index.checked_mul(per_sheet).and_then(|n| n.checked_add(k))
+                    let index = match order {
+                        PageOrder::CutStack => k.checked_mul(sheet_count).and_then(|n| n.checked_add(sheet_index)),
+                        PageOrder::Repeat => Some(sheet_index),
+                        _ => sheet_index.checked_mul(per_sheet).and_then(|n| n.checked_add(k)),
                     };
                     let Some(p) = index.and_then(|i| pages.get(i)).copied() else { continue };
 
                     let (col, row) = match order {
-                        PageOrder::Horizontal | PageOrder::CutStack => (k % gc, k / gc),
+                        PageOrder::Horizontal | PageOrder::CutStack | PageOrder::Repeat => (k % gc, k / gc),
                         PageOrder::HorizontalReversed => (gc - 1 - k % gc, k / gc),
                         PageOrder::Vertical => (k / gr, k % gr),
                         PageOrder::VerticalReversed => (gc - 1 - k / gr, k % gr),
                     };
-                    let x0 = MARGIN + col as f64 * (cw + gap);
-                    let y1 = size.1 - MARGIN - row as f64 * (ch + gap);
+                    let x0 = left + col as f64 * (cw + gap);
+                    let y1 = top - row as f64 * (ch + gap);
                     let cell = [x0, y1 - ch, x0 + cw, y1];
                     let d = sizes.get(p).copied().ok_or_else(|| PrintError::Invalid("page size is missing".into()))?;
-                    if !(d.0.is_finite() && d.1.is_finite() && d.0 > 0.0 && d.1 > 0.0) {
-                        return Err(PrintError::Invalid("invalid page size".into()));
-                    }
                     let rotate = auto_rotate && (d.0 > d.1) != (cw > ch) && (d.0 - d.1).abs() > 1.0;
-                    let s = fit_scale(if rotate { (d.1, d.0) } else { d }, (cw, ch));
+                    let fit = fit_scale(if rotate { (d.1, d.0) } else { d }, (cw, ch));
+                    // A hair's difference between two pages' sizes scales neither.
+                    let s = if settings.cells.actual_size && fit > 0.999 { 1.0 } else { fit };
                     if !s.is_finite() || s <= 0.0 {
                         return Err(PrintError::Invalid("page size cannot be scaled to the grid".into()));
                     }
