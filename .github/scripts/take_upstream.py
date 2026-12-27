@@ -3,7 +3,7 @@
 
     take_upstream.py [--upstream REF] [--report FILE] [--no-check] [--hours N]
 
-Each upstream merge becomes one commit here, with the product's name changed to ours. One that touches code we changed
+Each upstream merge becomes one commit here, with the product's name changed to ours. One that changes code we changed
 too is left out whole and listed in the report, for a person to settle. So is one after which the workspace no longer
 compiles. The commit taken last is in THIRD_PARTY_NOTICES.md. Nothing is pushed.
 
@@ -132,7 +132,7 @@ class Merge:
             if now == old:
                 out[here] = new
             elif status == "M" and not binary:
-                merged = self.merged(now, old, new, "test" in path)
+                merged = self.merged(now, old, new)
                 if merged is None:
                     clash.append(path)
                 else:
@@ -151,9 +151,9 @@ class Merge:
         return bool(revs[0]) and revs[0] != revs[1]
 
     @staticmethod
-    def merged(now, old, new, tests):
-        """The three-way merge, or None on a clash. In a file of tests, tests that both sides add in one place are
-        no clash: both stay."""
+    def merged(now, old, new):
+        """The three-way merge, or None on a clash. Where both sides only add lines in one place, both stay, ours
+        first: compiling and the tests tell when that is wrong."""
         with tempfile.TemporaryDirectory() as folder:
             files = [Path(folder, n) for n in ("now", "old", "new")]
             for file, content in zip(files, (now, old, new)):
@@ -161,15 +161,13 @@ class Merge:
             done = git("merge-file", "-p", "--diff3", *map(str, files), ok=None)
         if done.returncode == 0:
             return done.stdout
-        if not tests:
-            return None
         clash = rb"^<{7} [^\n]*\n(.*?)^\|{7} [^\n]*\n(.*?)^={7}\n(.*?)^>{7} [^\n]*\n"
         both = True
 
         def join(m):
             nonlocal both
             both &= not m[2].strip()
-            # The brace that closes the last test of either side comes after the clash.
+            # The brace that closes the last function of either side comes after the clash.
             open_end = done.stdout[m.end() : m.end() + 2] == b"}\n" and not m[1].endswith(b"\n}\n")
             return m[1] + (b"}\n\n" if open_end else b"") + m[3]
 
