@@ -1909,7 +1909,7 @@ fn a_folder_adds_its_pdfs_images_and_text_in_order_and_optionally_its_subfolders
     }
     // #569: images and text files join too; other files are left out.
     std::fs::write(dir.join("notes.txt"), b"Some notes").unwrap();
-    std::fs::write(dir.join("readme.md"), b"# not combinable").unwrap();
+    std::fs::write(dir.join("readme.log"), b"not combinable").unwrap();
     let mut h = harness(1, |_| {});
     h.execute("page.combine");
     h.run_steps(2);
