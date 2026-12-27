@@ -64,6 +64,12 @@ impl Session {
         self.write_new(&pdfcraft_create::from_text(title, text, pdfcraft_create::LETTER, 11.0)?)
     }
 
+    /// A new document from Markdown (US Letter): headings with bookmarks, lists, tables, code and links.
+    pub fn create_from_markdown(&self, title: &str, text: &str) -> Result<Arc<Vec<u8>>, EditError> {
+        let (doc, _written_out) = pdfcraft_create::from_markdown(title, text, pdfcraft_create::LETTER)?;
+        self.write_new(&doc)
+    }
+
     /// [`Self::create_from_text`] for a report Brother Pdfly writes from documents (comment summaries,
     /// compare reports), which can quote any language: characters no font here can draw are written as `[U+XXXX]`, and the report's first line
     /// says so, rather than the report being refused.
@@ -110,6 +116,7 @@ impl Session {
             SourceKind::Pdf => open_source(name, bytes).map(|_| bytes.clone()),
             SourceKind::Image => self.create_from_images_with(&[(name.to_string(), bytes.to_vec())], ImageResolution::Embedded, page),
             SourceKind::Text => self.create_from_text(title, &decode_text(bytes)),
+            SourceKind::Markdown => self.create_from_markdown(title, &decode_text(bytes)),
             SourceKind::Office => office_to_pdf(name, bytes),
         })
         .map_err(|_| EditError::Source(format!("{name}: the file could not be read")))?;
@@ -164,7 +171,7 @@ impl Session {
     fn as_pdf_with(&self, name: &str, bytes: &Arc<Vec<u8>>, office: Office) -> Result<Arc<Vec<u8>>, EditError> {
         let pdf = match source_kind(name, bytes) {
             Some(SourceKind::Pdf) => true,
-            Some(SourceKind::Image | SourceKind::Text | SourceKind::Office) => false,
+            Some(SourceKind::Image | SourceKind::Text | SourceKind::Markdown | SourceKind::Office) => false,
             None => name.to_ascii_lowercase().ends_with(".pdf"),
         };
         if pdf { Ok(bytes.clone()) } else { self.convert(name, bytes, office, ImagePage::Image).map(|(_, pdf)| pdf) }

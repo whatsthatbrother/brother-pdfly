@@ -214,6 +214,12 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 48 (2026-12-27), missing features, each with a test:** PDF from Markdown (`crates/create/src/markdown.rs`, read with `pulldown-cmark`, MIT),
+  pages from the clipboard (`insert_from_clipboard`). Right already, measured on rendered pages: #5532 (a stroke is at least a pixel wide; a line
+  drawn as a filled box is not a stroke and stays as thin as it is).
+- **Limits of day 48:** Markdown pages are US Letter; pictures are written as their description, never read from the disk or the web; HTML inside
+  is left out; Chinese, Japanese, Arabic and other scripts are refused (as `.txt` they work); emoji are written as their code; footnotes and
+  formulas aren't understood. The pages aren't tagged: Automatic tags does that. No PDF from an HTML file yet.
 - **Day 47 (2026-12-27), missing features, each with a test:** step and repeat, actual size cells, gutters and crop marks (`Cells`,
   `PageOrder::Repeat` in `crates/print`; #6649, whose booklet, creep and cut-and-stack were there), saved header, footer, watermark and
   background settings (`dialogs/marks_saved.rs`).

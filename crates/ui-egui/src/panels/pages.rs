@@ -232,6 +232,30 @@ mod tests {
         Ok(())
     }
 
+    /// A picture or text on the clipboard becomes a page after the selected one; copied pages are pasted.
+    #[test]
+    fn what_is_on_the_clipboard_goes_in_after_the_selected_page() -> Result<(), Box<dyn std::error::Error>> {
+        let ctx = egui::Context::default();
+        let mut app = PdfCraftApp::for_unit_tests();
+        app.set_option(&ctx, "language", "en")?;
+        app.clipboard = Clipboard::new(MemoryClipboard::default());
+        let bytes = app.session.create_blank(300.0, 500.0, 2)?;
+        app.open_bytes(&ctx, "source.pdf", None, (*bytes).clone())?;
+        let id = app.views[0].id;
+        let widths = |app: &PdfCraftApp| -> Vec<f32> { app.session.get(id).unwrap().info.pages.iter().map(|p| p.width.round()).collect() };
+        app.views[0].select_pages(&[0]);
+        let _ = app.clipboard.write_text("A note")?;
+        assert!(app.execute(&ctx, "page.insert_clipboard"));
+        assert_eq!(widths(&app), [300.0, 612.0, 300.0], "after the first page");
+        app.views[0].select_pages(&[1]);
+        assert!(app.execute(&ctx, "page.copy"));
+        app.views[0].select_pages(&[2]);
+        let _ = app.clipboard.write(&[])?;
+        assert!(app.execute(&ctx, "page.insert_clipboard"));
+        assert_eq!(widths(&app), [300.0, 612.0, 300.0, 612.0], "the copied page");
+        Ok(())
+    }
+
     /// #10032: copied files may put nothing but a file list on the clipboard. Files copied after the pages are
     /// newer than the pages all the same, so Create ▸ Clipboard doesn't open the pages.
     #[test]

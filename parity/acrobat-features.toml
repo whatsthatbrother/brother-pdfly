@@ -2841,11 +2841,11 @@ title = "Insert pages from the clipboard"
 area = "D"
 tier = "P1"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.insert_clipboard"]
+tools = ["page_insert_file"]
+evidence = ["crates/ui-egui/src/panels/pages.rs::what_is_on_the_clipboard_goes_in_after_the_selected_page"]
+notes = "Copied pages, a picture, text or copied files, after the selected page."
 
 [[feature]]
 id = "organize.insert-from-scanner"
@@ -7210,11 +7210,11 @@ title = "Create PDF from Markdown"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["file.open", "create.file", "page.insert"]
+tools = ["doc_create", "doc_combine"]
+evidence = ["crates/create/src/markdown.rs::a_file_is_read_into_its_blocks", "crates/create/src/markdown.rs::nothing_runs_past_the_margins", "crates/automation/tests/it/automation.rs::a_markdown_file_becomes_a_pdf"]
+notes = "Headings (bookmarks), bold, italic, code, links, lists, task lists, quotes, code blocks, tables and rules. Pictures are named, not read. Latin, Greek and Cyrillic."
 
 [[feature]]
 id = "create.from-clipboard"

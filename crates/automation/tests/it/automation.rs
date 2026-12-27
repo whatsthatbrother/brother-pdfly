@@ -18390,3 +18390,22 @@ fn repeating_pages_through_tools() {
     cards["rows"] = json!(50);
     assert!(matches!(a.call("doc_print", &cards), Err(ToolError::Failed(m) | ToolError::InvalidArgs(m)) if m.contains("the paper holds")));
 }
+
+/// A Markdown file becomes pages with its headings as bookmarks, its links and its tables.
+#[test]
+fn a_markdown_file_becomes_a_pdf() {
+    let dir = workdir("markdown");
+    let mut a = auto(&dir);
+    let text = "# Handover\n\nSee [the manual](https://example.org/m) or [Backups](#backups).\n\n| Site | Address |\n|---|---|\n| Head office | 10.0.0.1 |\n\n## Backups\n\nKept for ninety days.\n";
+    std::fs::write(dir.join("notes.md"), text).unwrap();
+    let doc = ok(&mut a, "doc_create", json!({ "from": "markdown", "path": "notes.md" }))["doc"].as_u64().unwrap();
+    let info = ok(&mut a, "doc_info", json!({ "doc": doc }));
+    let bookmarks = info["outline"].to_string();
+    assert!(bookmarks.contains("Handover") && bookmarks.contains("Backups"), "{bookmarks}");
+    let links = info["links"].to_string();
+    assert!(links.contains("https://example.org/m"), "{links}");
+    let page = ok(&mut a, "text_extract", json!({ "doc": doc })).to_string();
+    assert!(page.contains("Head office") && page.contains("10.0.0.1") && !page.contains("|---"), "{page}");
+    // The same file combines with others, as text files do.
+    ok(&mut a, "doc_combine", json!({ "paths": ["a.pdf", "notes.md"] }));
+}

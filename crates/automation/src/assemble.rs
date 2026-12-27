@@ -47,7 +47,7 @@ impl Automation {
                 };
                 (name, self.session.create_from_images_with(&images, resolution, Self::image_page(a)?).map_err(failed)?)
             }
-            "text" => {
+            from @ ("text" | "markdown") => {
                 let (title, text) = match (a.opt_str("text")?, a.opt_str("path")?) {
                     (Some(t), _) => ("Text".to_string(), t.to_string()),
                     (None, Some(p)) => {
@@ -55,12 +55,14 @@ impl Automation {
                         let t = read_input(&path)?;
                         (path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), pdfcraft_engine::decode_text(&t))
                     }
-                    (None, None) => return Err(ToolError::InvalidArgs("text needs `text` or `path`".into())),
+                    (None, None) => return Err(ToolError::InvalidArgs(format!("{from} needs `text` or `path`"))),
                 };
                 // The page font is Helvetica/WinAnsi, or the bundled Inter face for Latin, Greek and
                 // Cyrillic letters WinAnsi lacks: text neither can draw is refused (with its line)
                 // by `pdfcraft_create::from_text`, as for every other caller.
-                let bytes = self.session.create_from_text(&title, &text).map_err(|e| match e {
+                let created =
+                    if from == "markdown" { self.session.create_from_markdown(&title, &text) } else { self.session.create_from_text(&title, &text) };
+                let bytes = created.map_err(|e| match e {
                     pdfcraft_engine::EditError::Create(pdfcraft_engine::CreateError::Invalid(m)) => ToolError::InvalidArgs(m),
                     e => failed(e),
                 })?;
