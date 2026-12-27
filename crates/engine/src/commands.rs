@@ -339,6 +339,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         Document,
         "text-cursor-input",
     ),
+    c("view.magnifier", "Magnifier", VIEW, None, Document, "search"),
     c("view.grid", "Grid", VIEW, None, Document, "grid"),
     c("view.snap", "Snap to grid and guides", VIEW, None, Document, "target"),
     c("view.new_guide", "New guide…", VIEW, None, Document, "columns-2"),

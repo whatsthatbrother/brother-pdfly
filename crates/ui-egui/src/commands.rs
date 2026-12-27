@@ -712,6 +712,7 @@ impl PdfCraftApp {
             }
             "view.full_screen_with_menu_bar" => self.toggle_full_screen_with_menu_bar(),
             "view.read_mode" => self.switch_mode(ctx, if self.mode == Mode::Read { Mode::AllTools } else { Mode::Read }, false),
+            "view.magnifier" => self.magnifier = !self.magnifier,
             "view.grid" => self.show_grid = !self.show_grid,
             "view.snap" => self.snap = !self.snap,
             "view.new_guide" => crate::dialogs::guide_ui::open(self, ctx),

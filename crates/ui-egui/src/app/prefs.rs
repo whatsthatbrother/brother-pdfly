@@ -217,6 +217,7 @@ impl PdfCraftApp {
             show_rulers: Some(self.show_rulers),
             caret_browsing: Some(self.caret_browsing),
             show_coordinates: Some(self.show_coordinates),
+            magnifier_times: Some(self.magnifier_times),
             show_grid: Some(self.show_grid),
             grid_step: Some(self.grid_step),
             snap: Some(self.snap),
@@ -597,6 +598,7 @@ impl PdfCraftApp {
         if let Some(show) = b.show_page_edge_shadows {
             self.show_page_edge_shadows = show;
         }
+        self.magnifier_times = b.magnifier_times.filter(|times| crate::canvas::loupe::TIMES.contains(times)).unwrap_or(self.magnifier_times);
         self.show_grid = b.show_grid.unwrap_or(self.show_grid);
         self.grid_step = b.grid_step.unwrap_or(self.grid_step);
         self.snap = b.snap.unwrap_or(self.snap);

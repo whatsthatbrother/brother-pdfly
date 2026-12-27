@@ -23,6 +23,15 @@ pub struct PrintPage {
     pub grayscale: bool,
 }
 
+/// A piece of a page enlarged by the magnifier; the request says which part of the page it is, and how large.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct Piece {
+    /// The page, 0-based.
+    pub page: usize,
+    pub column: u32,
+    pub row: u32,
+}
+
 /// Which generation of each page's picture is current: a base for the whole document and a bump per page. A picture's
 /// revision includes both, so a change makes the page's picture a new one and leaves the stale one as the stand-in.
 #[derive(Clone, Debug, Default)]
@@ -270,6 +279,16 @@ impl ThumbSource<usize> for DocPages<'_> {
 
     fn render(&self, key: &usize, request: &ThumbRequest) -> ThumbRender {
         self.render_page(*key, request, None)
+    }
+}
+
+impl ThumbSource<Piece> for DocPages<'_> {
+    fn revision(&self, key: &Piece, request: &ThumbRequest) -> Revision {
+        self.revision_of(key.page, request, None)
+    }
+
+    fn render(&self, key: &Piece, request: &ThumbRequest) -> ThumbRender {
+        self.render_page(key.page, request, None)
     }
 }
 

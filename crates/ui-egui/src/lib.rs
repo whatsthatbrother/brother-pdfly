@@ -400,6 +400,9 @@ pub struct PdfCraftApp {
     pub show_page_edge_shadows: bool,
     /// View ▸ Show/Hide ▸ Rulers: horizontal and vertical rulers around the page area.
     pub show_rulers: bool,
+    /// View ▸ Show/Hide ▸ Magnifier: the page under the pointer larger, in a window beside it; how many times larger.
+    pub magnifier: bool,
+    pub magnifier_times: u8,
     /// View ▸ Show/Hide ▸ Grid: a grid over the pages, its lines `grid_step` apart.
     pub show_grid: bool,
     pub grid_step: canvas::guides::GridStep,

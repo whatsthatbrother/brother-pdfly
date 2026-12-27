@@ -45,6 +45,7 @@ pub(crate) mod organize;
 // PLAN: no sheet assigns the `mod` lines of the four new page-body files (pdf-canvas-w9 `page_parts.rs`,
 // `page_tools.rs`; pdf-canvas-w10 `pictures.rs`; pdf-canvas-w15 `page_overlays.rs`); the host writes them here.
 pub mod guides;
+pub mod loupe;
 pub(crate) mod page_overlays;
 pub(crate) mod page_parts;
 pub(crate) mod page_tools;
@@ -2282,6 +2283,13 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
             pointer,
         );
     }
+    if app.magnifier && unobstructed && !presenting {
+        let view = &app.views[index];
+        if let Some(at) = ui.input(|i| i.pointer.hover_pos()).filter(|at| rect.contains(*at) && ui.rect_contains_pointer(rect)) {
+            loupe::show(ui, &app.session, view, app.magnifier_times, rect, at, paper);
+        }
+    }
+    let view = &mut app.views[index];
     // Addresses written as plain text are found once per text layer that has arrived; the link parts read them.
     if app.text_links {
         for page in out.visible.clone() {

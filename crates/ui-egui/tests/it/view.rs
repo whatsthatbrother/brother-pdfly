@@ -3457,3 +3457,45 @@ fn the_status_bar_says_where_the_pointer_is_on_the_page() {
     h.run_steps(3);
     h.get_by_label("From the left 75.0, from the top 100.0 pt");
 }
+
+/// The magnifier's window opens beside the pointer over the page, draws what is under it, and closes with the command.
+#[test]
+fn the_magnifier_draws_the_page_under_the_pointer_larger() {
+    let mut h = Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "a.pdf", None, crate::support::fixtures::pdf_pages(1)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    crate::support::settle(&mut h);
+    let page = h.state().views[0].page_screen_rect(0).unwrap();
+    let pictures = |h: &Harness<'static, PdfCraftApp>| {
+        let mut count = 0;
+        for clipped in &h.output().shapes {
+            let beside = clipped.clip_rect.width() == clipped.clip_rect.height() && clipped.clip_rect.width() > 200.0;
+            count += usize::from(
+                beside
+                    && matches!(&clipped.shape, egui::Shape::Mesh(_) | egui::Shape::Rect(_))
+                    && clipped.shape.texture_id() != egui::TextureId::default(),
+            );
+        }
+        count
+    };
+    h.hover_at(page.min + egui::vec2(page.width() * 0.2, page.height() * 0.23));
+    h.run_steps(3);
+    assert_eq!(pictures(&h), 0, "off at first");
+    assert!(h.execute("view.magnifier"));
+    for _ in 0..200 {
+        h.run_steps(1);
+        if pictures(&h) > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(pictures(&h) > 0, "the page is drawn in the window");
+    assert!(h.execute("view.magnifier"));
+    h.run_steps(2);
+    assert_eq!(pictures(&h), 0);
+}

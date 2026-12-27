@@ -266,6 +266,7 @@ struct PrefsDraft {
     show_page_boxes: bool,
     scroll_speed: ScrollSpeed,
     grid_step: GridStep,
+    magnifier_times: u8,
     invert_middle_drag: bool,
     author: String,
     hide_empty_highlight_hover: bool,
@@ -314,6 +315,7 @@ impl PrefsDraft {
             show_page_boxes: app.show_page_boxes,
             scroll_speed: app.scroll_speed,
             grid_step: app.grid_step,
+            magnifier_times: app.magnifier_times,
             invert_middle_drag: app.invert_middle_drag,
             author: app.comment_prefs.author.clone(),
             hide_empty_highlight_hover: app.comment_prefs.hide_empty_highlight_hover,
@@ -367,6 +369,7 @@ impl PrefsDraft {
             show_page_boxes: false,
             scroll_speed: ScrollSpeed::default(),
             grid_step: GridStep::default(),
+            magnifier_times: 4,
             invert_middle_drag: false,
             author: prefs.author,
             hide_empty_highlight_hover: prefs.hide_empty_highlight_hover,
@@ -648,6 +651,11 @@ fn unit_table<'a>() -> Table<'a, Unit> {
     ]
 }
 
+fn magnifier_table<'a>() -> Table<'a, u8> {
+    let labels = [("2", "2×"), ("3", "3×"), ("4", "4×"), ("6", "6×"), ("8", "8×")];
+    crate::canvas::loupe::TIMES.into_iter().zip(labels).map(|(times, (id, label))| (times, id, label)).collect()
+}
+
 fn grid_table<'a>() -> Table<'a, GridStep> {
     GridStep::ALL.iter().map(|(step, id, label)| (*step, *id, *label)).collect()
 }
@@ -800,6 +808,7 @@ impl PreferencesModel for Prefs<'_> {
             ("view.selection_footer_percent", PrefValue::Int(v)) => d.selection_footer_percent = v.clamp(0, 100) as u8,
             ("view.show_page_boxes", PrefValue::Bool(on)) => d.show_page_boxes = on,
             ("view.units", PrefValue::Choice(id)) => d.units = lookup(&unit_table(), &id).unwrap_or(d.units),
+            ("view.magnifier_times", PrefValue::Choice(id)) => d.magnifier_times = lookup(&magnifier_table(), &id).unwrap_or(d.magnifier_times),
             ("view.grid_step", PrefValue::Choice(id)) => d.grid_step = lookup(&grid_table(), &id).unwrap_or(d.grid_step),
             ("view.scroll_speed", PrefValue::Choice(id)) => d.scroll_speed = lookup(&speed_table(), &id).unwrap_or(d.scroll_speed),
             ("view.invert_middle", PrefValue::Bool(v)) => d.invert_middle_drag = v,
@@ -915,6 +924,7 @@ impl PreferencesModel for Prefs<'_> {
                 d.show_page_boxes = fresh.show_page_boxes;
                 d.scroll_speed = fresh.scroll_speed;
                 d.grid_step = fresh.grid_step;
+                d.magnifier_times = fresh.magnifier_times;
                 d.safe_view = fresh.safe_view;
                 d.web_links = fresh.web_links;
                 d.allowed_sites = fresh.allowed_sites;
@@ -1033,6 +1043,7 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.show_page_boxes = d.show_page_boxes;
         self.app.scroll_speed = d.scroll_speed;
         self.app.grid_step = d.grid_step;
+        self.app.magnifier_times = d.magnifier_times;
         self.app.invert_middle_drag = d.invert_middle_drag;
         // A name of only spaces is no name, as it is when the settings are read back.
         self.app.comment_prefs.author = d.author.trim().to_string();
@@ -1206,6 +1217,7 @@ impl Prefs<'_> {
             )
             .help(tl!("Skip text in the bottom part of each page when selecting and copying. Set to 0 to include the whole page.")),
             choice_row("view.units", tl!("Units"), d.units, &unit_table()).help(tl!("For page sizes and margins.")),
+            choice_row("view.magnifier_times", tl!("Magnifier enlarges"), d.magnifier_times, &magnifier_table()).help(tl!("View ▸ Show/Hide ▸ Magnifier shows the page under the pointer larger, beside it.")),
             choice_row("view.grid_step", tl!("Grid spacing"), d.grid_step, &grid_table()).help(tl!("View ▸ Show/Hide ▸ Grid draws it over the pages.")),
             RowSpec::new("view.show_page_boxes", tl!("Show art, trim and bleed boxes"), RowKind::Bool(d.show_page_boxes))
                 .help(tl!("Box edge marks: bleed has one tick, trim has two, and art has three.")),

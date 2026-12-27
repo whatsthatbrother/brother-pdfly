@@ -387,6 +387,8 @@ impl PdfCraftApp {
             show_rulers: false,
             caret_browsing: false,
             show_coordinates: false,
+            magnifier: false,
+            magnifier_times: 4,
             show_grid: false,
             grid_step: Default::default(),
             snap: false,

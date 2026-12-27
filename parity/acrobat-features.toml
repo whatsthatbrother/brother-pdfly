@@ -1066,10 +1066,10 @@ title = "Loupe magnifier tool"
 area = "B"
 tier = "P2"
 milestone = "M3"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["view.magnifier"]
 tools = []
-evidence = []
+evidence = ["crates/ui-egui/tests/it/view.rs::the_magnifier_draws_the_page_under_the_pointer_larger", "crates/ui-egui/src/canvas/loupe.rs::the_window_stays_in_the_area_and_off_the_pointer", "crates/ui-egui/src/canvas/loupe.rs::the_pieces_cover_what_is_seen"]
 notes = ""
 
 [[feature]]

@@ -214,6 +214,9 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 52 (2026-12-27), a missing feature, with a test:** the magnifier (`crates/ui-egui/src/canvas/loupe.rs`).
+- **Limits of day 52:** the magnifier follows the pointer only, so by keyboard the page's own zoom does its work. It shows the page as the file has
+  it: selections, the grid and guides, and text still being typed are not in it. Its size can't be changed.
 - **Day 51 (2026-12-27), missing features, each with a test:** the grid, guides and snapping (`crates/ui-egui/src/canvas/guides.rs`).
 - **Limits of day 51:** guides are kept while the document is open, not in the file or between starts, and don't follow pages that are moved.
   Crop, Redact, Snapshot, Fill & Sign and measuring don't snap, and nothing snaps to other objects. A guide is moved by the pointer only; by
@@ -221,7 +224,7 @@ update the numbers.
 - **Day 50 (2026-12-27), missing features, each with a test:** splitting several files at once (`split_with_others`), the pointer's place on the page
   (`view.coordinates`).
 - **Limits of day 50:** the other files are read into memory together, and ones that need a password are named and left out. The place is measured on
-  the page as shown, turned with it, and isn't snapped to anything; there is no magnifier yet.
+  the page as shown, turned with it, and isn't snapped to anything.
 - **Looked at and left, with the reason:** #4856 (text to outlines) needs the outlines of a file's own fonts in the editor, which only the page renderer
   reads today: a piece of work of its own. #4001 (a memory limit for scripts): `eval` and `Function` are checked already; a limit needs a change
   inside the script engine or a separate process (with #7191). #5628 (aligning some rows of a paragraph): a page can't record it, so the next edit

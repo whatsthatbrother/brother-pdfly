@@ -6,6 +6,7 @@
 
 - **Grid and guides**, in View ▸ Show/Hide. The grid's spacing is in Preferences. A guide is dragged out of a ruler, or made with New guide;
   dragged off the page it goes. They are not part of the file and don't print.
+- **Magnifier**, in View ▸ Show/Hide: a window beside the pointer shows the page under it 2 to 8 times larger, drawn sharp at that size.
 - **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
 
 ## Brother Pdfly 0.25.0 (2026-12-27)
