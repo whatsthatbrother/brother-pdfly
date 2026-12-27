@@ -639,7 +639,7 @@ impl PdfCraftApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn write_files_then(
         &mut self,
-        named: Vec<(String, Arc<Vec<u8>>)>,
+        named: Vec<NamedFile>,
         title: &str,
         from: Option<DocId>,
         replace: bool,
@@ -847,6 +847,9 @@ impl PdfCraftApp {
     }
 }
 
+/// A file to write: its name and its bytes.
+type NamedFile = (String, Arc<Vec<u8>>);
+
 /// The files `plan` splits document `id` of `session` into, named after it. `used` holds the names taken, small letters:
 /// equal ones get (2), (3), ... so no part overwrites another.
 fn split_parts(
@@ -854,7 +857,7 @@ fn split_parts(
     id: DocId,
     plan: &SplitPlan,
     used: &mut std::collections::HashSet<String>,
-) -> Result<Vec<(String, Arc<Vec<u8>>)>, pdfcraft_engine::EditError> {
+) -> Result<Vec<NamedFile>, pdfcraft_engine::EditError> {
     let stem = session.get(id).map(|d| strip_pdf(&d.name).to_string()).unwrap_or_else(|| "document".into());
     let (parts, titles) = match plan {
         SplitPlan::By(by) => (session.split(id, by)?, Vec::new()),
