@@ -218,6 +218,10 @@ update the numbers.
   into metres), #4812 (`app.plugIns` is an empty list; the forms it names still want a plug-in this app doesn't have, and may say so).
 - **Limits of day 55:** a scale for every page covers whole pages, not a rectangle on each. Snap to drawing (#6496's other half) already holds for the
   whole document. The `measure_scale` tool sets one page a call.
+- **Open, seen once:** `hostile_args::no_tool_hangs_on_a_cyclic_xfa_form` ended with SIGSEGV after 4 s in CI run 52119764550. The same commit passed
+  when run again, and some 270 runs of it by hand, up to eight at a time, didn't crash. The cause is not known. No code of ours is `unsafe`, so
+  look at the libraries first (the script engine starts a thread for each document it opens).
+- **zbus 5.19.0 is patched in `vendor/zbus`** (RUSTSEC-2026-0724): 5.x has no fixed release, and accesskit and atspi need 5.x.
 - **Day 54 (2026-12-27), medium reports and a missing dialog, each with a test:** the Page Transitions dialog (`dialogs/transitions_ui.rs`), #3390 (text
   fields and lists of one name, `join_field` in `crates/forms/src/author/join.rs`), #4918 (Reverse pages in the Organize panel). Right already, now with
   a test: #2665 (a page beside a very wide one), #4341 (Repeat on other pages takes a signature).
