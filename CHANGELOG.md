@@ -1,13 +1,12 @@
 # Changelog
 
-## Unreleased
+## Brother Pdfly 0.25.0 (2026-12-27)
 
 ### Added
 
 - **Microsoft Store package**, not published yet. The Store updates that copy, so it does not look for updates itself.
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
-
 - **Split document** can split other files the same way in one go.
 - **Cursor coordinates**, in View, says in the status bar where the pointer is on the page, in your unit.
 - **Find text and redact:** two new patterns, European national ID numbers (known by their check digits) and IP and MAC addresses, and the last
@@ -38,7 +37,6 @@
 - **Automatic tags** also work on pages with links, and typed lists become lists. A page with a link was refused.
 - **Accessibility check:** alternate text that is only a file name, "Picture 1" or a single letter is reported.
 - **XFA forms:** arcs and circles, patterned fills, shadings along one side and stipples are drawn.
-
 - **Text that runs up or down the page** is edited as it stands: the box, the caret and the typing follow it. The editor used to open
   level, over the text, and too large on turned pages.
 - **Links:** the actions after a link's script run once the script is done, and scripts after other actions run too.
@@ -51,29 +49,22 @@
 - **Preferences:** a new default zoom, page display or continuous scrolling also applies to files opened before, which kept their old view.
 - **Home:** a tool picked there opens on the document last shown, or asks for a file when none is open. Nothing happened before.
 - **Headings tagged `H`** are headings in Word and HTML, at the level of the sections they are in.
-
 - **Sign ▸ Remove digital signatures** makes a copy that is no longer signed. The signature fields stay, empty.
 - **A drawn or typed signature** can be in blue ink.
 - **Watermark ▸ Measured from** places it from any corner, side or the middle of the page.
 - **Printing from the command line or an AI app** takes a preset, a file of print settings to use again.
 - **Scripts a document runs** after saving, after printing and before closing run.
-
 - **Objects dragged to another page** go there: paragraphs, pictures, added text and groups. They were cut off at the edge of their own page.
 - **Export to Text** can follow the document's tags, as a screen reader says them, with alternate text for pictures and a line for each
   table row.
 - **Tags panel:** the selected tag is outlined on its pages, with everything in it.
-
 - **Export to SVG:** each page as a drawing, with the text as outlines and pictures embedded.
 - **Watched folders**, from the command line: `brother-pdfly-cli watch` runs a script on every PDF put in a folder.
-
 - **Signatures, drawings and picture stamps** can be rotated by any angle, from their menu.
 - **Form fields** copied in one document can be pasted into another. They keep their names where those are free.
-
 - **Compare** matches the pages of the two files by their words, so a page put in or taken out no longer makes every page after it differ.
-
 - **Measure ▸ Count:** click things on a page, such as the lights of a plan, to count them by name. The panel keeps the totals. Each mark
   is a comment.
-
 - **Lines and shapes the page draws**, such as a table's rules or a watermark of outlined letters, are selected in Edit with a click or an
   area, and moved, copied and deleted, with the text around them or alone.
 - **Search in a folder** (Edit menu, and the Search panel) finds a phrase in every PDF of a folder; a click on a match opens the file there.
@@ -101,7 +92,6 @@
   minutes, and named.
 - **Finding form fields** in Arabic and Hebrew forms names each blank after the words on its right.
 - **Creating a PDF from many pictures** holds one picture at a time in memory.
-
 - **Patterns** whose artwork is larger than their step are drawn whole. The part past the step was missing, sometimes all of it.
 - **Pictures turned by a few degrees** and drawn small keep their thin lines and edges smooth.
 - **Editing the same paragraph many times** no longer adds to the page each time.
