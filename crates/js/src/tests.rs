@@ -485,6 +485,16 @@ fn exec_menu_item_requests_are_capped_like_other_requests() {
     assert_eq!(o.requests.len(), crate::xfa::MAX_EFFECTS);
 }
 
+/// #4812: a form that looks for a plug-in finds a list without it, and its script goes on.
+#[test]
+fn a_script_can_ask_for_plug_ins() {
+    let o = go(
+        "var has = app.plugIns.toString().indexOf('ADBE') > 0; console.println(app.plugIns.length + ' ' + has);",
+        &Event::field("Mouse Up", "agree", ""),
+    );
+    assert_eq!((o.error, o.console), (None, vec!["0 false".to_string()]));
+}
+
 #[test]
 fn console_alerts_and_requests_are_capped_in_count_and_bytes() {
     let o = go(
@@ -1659,6 +1669,12 @@ mod xfa_model {
             m,
             Message { text: "Sure?".into(), title: Some("Order form".into()), icon: MessageIcon::Question, buttons: MessageButtons::OkCancel }
         );
+    }
+
+    #[test]
+    fn an_xfa_script_can_ask_for_plug_ins() {
+        let o = go("app.plugIns.toString().indexOf('ADBE') > 0", "form1[0].page1[0].go[0]", "click");
+        assert_eq!((o.error, o.result.as_deref()), (None, Some("false")));
     }
 
     /// Past the byte budget, adding or removing a row is left out of the snapshot as well as the

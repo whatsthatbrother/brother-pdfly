@@ -87,6 +87,8 @@ pub struct MeasureView {
     pub precision: u8,
     pub name: String,
     pub whole_page: bool,
+    /// The scale goes to every page, not only the one shown.
+    pub every_page: bool,
     pub rect: [f64; 4],
     pub label: String,
     seeded_page: Option<usize>,
@@ -130,6 +132,7 @@ impl Default for MeasureView {
             precision: 2,
             name: "Drawing scale".into(),
             whole_page: true,
+            every_page: false,
             rect: [0.0, 0.0, 100.0, 100.0],
             label: String::new(),
             seeded_page: None,
@@ -167,10 +170,11 @@ const RATIO_RANGE: std::ops::RangeInclusive<f64> = 1e-3..=1e9;
 pub(crate) fn format_ratio(n: f64) -> String {
     format!("1:{n}")
 }
-/// The N of 1:N the scale fields stand for, when they are a plain drawing scale (real distance in m or mm).
+/// The N of 1:N the scale fields stand for, when they are a plain drawing scale (real distance in m, cm or mm).
 fn ratio_of_fields(state: &MeasureView, display: crate::units::Unit) -> Option<f64> {
     let real_mm = match state.unit.trim() {
         "m" => state.real_distance * 1000.0,
+        "cm" => state.real_distance * 10.0,
         "mm" => state.real_distance,
         _ => return None,
     };
@@ -189,15 +193,21 @@ fn sync_ratio_text(state: &mut MeasureView, display: crate::units::Unit) {
 fn scale_fields(state: &MeasureView) -> (f64, f64, String, Option<PageUnit>) {
     (state.drawing_points, state.real_distance, state.unit.clone(), state.page_unit)
 }
-/// Fill the scale fields for 1:N: 1 mm on the page is N mm, shown in metres. Returns `false`, changing nothing, when `n` is not a usable ratio.
+/// Fill the scale fields for 1:N: 1 mm on the page is N mm, shown in the unit in use when it is
+/// millimetres or centimetres (#5899), else in metres. Returns `false`, changing nothing, when `n` is not a usable ratio.
 pub(crate) fn set_ratio(state: &mut MeasureView, n: f64) -> bool {
     if !RATIO_RANGE.contains(&n) {
         return false;
     }
-    state.unit = "m".into();
+    let (unit, millimetres) = match state.unit.trim() {
+        "mm" => ("mm", 1.0),
+        "cm" => ("cm", 10.0),
+        _ => ("m", 1000.0),
+    };
+    state.unit = unit.into();
     state.page_unit = Some(PageUnit::Mm);
     state.drawing_points = 1.0;
-    state.real_distance = n / 1000.0;
+    state.real_distance = n / millimetres;
     state.ratio_text = format_ratio(n);
     true
 }
@@ -783,6 +793,9 @@ pub(crate) fn panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         tool = Some(Tool::Calibrate);
     }
     Checkbox::new(Bind::bound(&mut state.whole_page)).label(tl!("Entire page")).show(ui);
+    if state.whole_page && doc.info.pages.len() > 1 {
+        Checkbox::new(Bind::bound(&mut state.every_page)).label(tl!("On every page")).show(ui);
+    }
     if !state.whole_page {
         Notice::new(Tone::Neutral, tl!("Viewport rectangle in page points (x, y, width, height)")).show(ui);
         for (i, name) in [tl!("X"), tl!("Y"), tl!("Width"), tl!("Height")].into_iter().enumerate() {
@@ -858,28 +871,12 @@ pub(crate) fn panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         state.error = None;
     }
     // Apply scale, or a 1:N typed or picked: the fields are applied to the document at once.
-    if (apply || chosen.is_some())
-        && doc.allows_annotation()
-        && let Some(info) = info
-    {
-        let result =
-            doc.measurement_to_user(page, [0.0, 0.0]).and_then(|a| doc.measurement_to_user(page, [1.0, 0.0]).map(|b| (a, b))).and_then(|(a, b)| {
-                let page_unit = page_unit_of(state.page_unit, &state.unit, units);
-                Scale::ratio(a, b, state.drawing_points, page_unit, state.real_distance, &state.unit, state.precision).map_err(|e| e.to_string())
-            });
-        match result {
-            Ok(scale) => {
-                let [x, y, w, h] = if state.whole_page { [0.0, 0.0, f64::from(info.width), f64::from(info.height)] } else { state.rect };
-                let a = info.view_to_user(x as f32, y as f32);
-                let b = info.view_to_user((x + w) as f32, (y + h) as f32);
-                app.views[index].session.pending_edit = Some(Edit::SetMeasurementScale {
-                    page,
-                    bbox: [f64::from(a[0].min(b[0])), f64::from(a[1].min(b[1])), f64::from(a[0].max(b[0])), f64::from(a[1].max(b[1]))],
-                    name: state.name.clone(),
-                    scale,
-                });
-            }
-            Err(e) => state.error = Some(e.to_string()),
+    if (apply || chosen.is_some()) && doc.allows_annotation() && info.is_some() {
+        let pages = if state.whole_page && state.every_page { 0..doc.info.pages.len() } else { page..page.saturating_add(1) };
+        let edits: Result<Vec<Edit>, String> = pages.map(|page| scale_edit(state, doc, page, units)).collect();
+        match edits {
+            Ok(edits) => app.views[index].session.pending_edit = Some(one_or_all(edits)),
+            Err(e) => state.error = Some(e),
         }
     }
     if let Some((page, annotation, reading, scale)) = select {
@@ -897,6 +894,27 @@ pub(crate) fn panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         export_csv(app);
     }
 }
+/// The edit that gives `page` the scale the panel's fields hold, over the page or the rectangle typed in.
+fn scale_edit(state: &MeasureView, doc: &Document, page: usize, units: crate::units::Unit) -> Result<Edit, String> {
+    let info = doc.info.pages.get(page).ok_or("no such page")?;
+    let (a, b) = (doc.measurement_to_user(page, [0.0, 0.0])?, doc.measurement_to_user(page, [1.0, 0.0])?);
+    let page_unit = page_unit_of(state.page_unit, &state.unit, units);
+    let scale = Scale::ratio(a, b, state.drawing_points, page_unit, state.real_distance, &state.unit, state.precision).map_err(|e| e.to_string())?;
+    let [x, y, w, h] = if state.whole_page { [0.0, 0.0, f64::from(info.width), f64::from(info.height)] } else { state.rect };
+    let a = info.view_to_user(x as f32, y as f32);
+    let b = info.view_to_user((x + w) as f32, (y + h) as f32);
+    let bbox = [f64::from(a[0].min(b[0])), f64::from(a[1].min(b[1])), f64::from(a[0].max(b[0])), f64::from(a[1].max(b[1]))];
+    Ok(Edit::SetMeasurementScale { page, bbox, name: state.name.clone(), scale })
+}
+
+/// `edits` as one step to undo.
+fn one_or_all(mut edits: Vec<Edit>) -> Edit {
+    match edits.len() {
+        1 => edits.remove(0),
+        _ => Edit::Batch { label: "Set measurement scale".into(), edits },
+    }
+}
+
 /// The saved measurements as the list's item source, keyed by position.
 struct MeasurementRows(usize);
 
@@ -1136,15 +1154,21 @@ mod tests {
     }
 
     #[test]
-    fn every_offered_ratio_reads_paper_length_times_n_in_metres_whatever_the_unit_was() {
+    fn every_offered_ratio_reads_paper_length_times_n_in_metres_or_the_smaller_metric_unit_in_use() {
         for unit in ["mm", "cm", "m", "km", "in", "ft"] {
             for n in RATIOS {
                 let mut state = MeasureView { unit: unit.into(), ..Default::default() };
                 assert!(set_ratio(&mut state, n));
-                assert_eq!(state.unit, "m");
-                // 72 pt is one inch of paper: 25.4 mm x N, shown in metres.
+                // #5899: a plan measured in millimetres stays in millimetres.
+                let per_mm = match unit {
+                    "mm" => 1.0,
+                    "cm" => 10.0,
+                    _ => 1000.0,
+                };
+                assert_eq!(state.unit, if per_mm < 1000.0 { unit } else { "m" });
+                // 72 pt is one inch of paper: 25.4 mm x N.
                 let v = measured(&state, [0.0, 0.0], [0.0, 72.0]);
-                let expected = 25.4 * n / 1000.0;
+                let expected = 25.4 * n / per_mm;
                 assert!((v - expected).abs() < 1e-9 * expected.max(1.0), "1:{n} in {unit} gave {v}, wanted {expected}");
             }
         }

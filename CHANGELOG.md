@@ -14,6 +14,9 @@
 - **Organize pages** also lists Reverse pages and Remove white margins.
 - **Form fields of one name:** a text field or list given another's name becomes one field with it, and both show one value. If each holds
   a different value, the app asks you to clear one first.
+- **Measure ▸ On every page** gives a drawing scale to all pages at once. A scale such as 1:50 keeps millimetres or centimetres when you measure
+  in them; it always changed to metres.
+- **Forms** whose scripts look for a plug-in go on, told there is none. The script used to stop there.
 - **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
 
 ## Brother Pdfly 0.25.0 (2026-12-27)

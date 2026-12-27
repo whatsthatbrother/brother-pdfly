@@ -214,6 +214,10 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 55 (2026-12-27), medium reports, each with a test:** #6496 (a drawing scale on every page), #5899 (its unit: the part about millimetres turning
+  into metres), #4812 (`app.plugIns` is an empty list; the forms it names still want a plug-in this app doesn't have, and may say so).
+- **Limits of day 55:** a scale for every page covers whole pages, not a rectangle on each. Snap to drawing (#6496's other half) already holds for the
+  whole document. The `measure_scale` tool sets one page a call.
 - **Day 54 (2026-12-27), medium reports and a missing dialog, each with a test:** the Page Transitions dialog (`dialogs/transitions_ui.rs`), #3390 (text
   fields and lists of one name, `join_field` in `crates/forms/src/author/join.rs`), #4918 (Reverse pages in the Organize panel). Right already, now with
   a test: #2665 (a page beside a very wide one), #4341 (Repeat on other pages takes a signature).
