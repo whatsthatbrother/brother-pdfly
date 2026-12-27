@@ -214,6 +214,10 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 53 (2026-12-27), a missing feature, with a test:** PDF from an HTML file (`crates/create/src/html.rs`, on the shared tokenizer).
+- **Limits of day 53:** an HTML file gives its text and structure only. Style sheets, pictures (their description stands in), forms, frames and
+  scripts are left out, so a page scripts fill in has nothing to give and is refused. No address on the web is opened, and `.mhtml` isn't read.
+  Letters as for Markdown: Latin, Greek and Cyrillic. Layout tables, tables around tables, are read cell after cell.
 - **Day 52 (2026-12-27), a missing feature, with a test:** the magnifier (`crates/ui-egui/src/canvas/loupe.rs`).
 - **Limits of day 52:** the magnifier follows the pointer only, so by keyboard the page's own zoom does its work. It shows the page as the file has
   it: selections, the grid and guides, and text still being typed are not in it. Its size can't be changed.
@@ -240,7 +244,7 @@ update the numbers.
   drawn as a filled box is not a stroke and stays as thin as it is).
 - **Limits of day 48:** Markdown pages are US Letter; pictures are written as their description, never read from the disk or the web; HTML inside
   is left out; Chinese, Japanese, Arabic and other scripts are refused (as `.txt` they work); emoji are written as their code; footnotes and
-  formulas aren't understood. The pages aren't tagged: Automatic tags does that. No PDF from an HTML file yet.
+  formulas aren't understood. The pages aren't tagged: Automatic tags does that.
 - **Day 47 (2026-12-27), missing features, each with a test:** step and repeat, actual size cells, gutters and crop marks (`Cells`,
   `PageOrder::Repeat` in `crates/print`; #6649, whose booklet, creep and cut-and-stack were there), saved header, footer, watermark and
   background settings (`dialogs/marks_saved.rs`).

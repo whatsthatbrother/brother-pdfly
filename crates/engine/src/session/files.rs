@@ -64,6 +64,12 @@ impl Session {
         self.write_new(&pdfcraft_create::from_text(title, text, pdfcraft_create::LETTER, 11.0)?)
     }
 
+    /// A new document from the text of a web page (US Letter), without its own look, pictures and scripts.
+    pub fn create_from_html(&self, title: &str, bytes: &[u8]) -> Result<Arc<Vec<u8>>, EditError> {
+        let (doc, _written_out) = pdfcraft_create::from_html(title, bytes, pdfcraft_create::LETTER)?;
+        self.write_new(&doc)
+    }
+
     /// A new document from Markdown (US Letter): headings with bookmarks, lists, tables, code and links.
     pub fn create_from_markdown(&self, title: &str, text: &str) -> Result<Arc<Vec<u8>>, EditError> {
         let (doc, _written_out) = pdfcraft_create::from_markdown(title, text, pdfcraft_create::LETTER)?;
@@ -117,6 +123,7 @@ impl Session {
             SourceKind::Image => self.create_from_images_with(&[(name.to_string(), bytes.to_vec())], ImageResolution::Embedded, page),
             SourceKind::Text => self.create_from_text(title, &decode_text(bytes)),
             SourceKind::Markdown => self.create_from_markdown(title, &decode_text(bytes)),
+            SourceKind::Html => self.create_from_html(title, bytes),
             SourceKind::Office => office_to_pdf(name, bytes),
         })
         .map_err(|_| EditError::Source(format!("{name}: the file could not be read")))?;
@@ -171,7 +178,7 @@ impl Session {
     fn as_pdf_with(&self, name: &str, bytes: &Arc<Vec<u8>>, office: Office) -> Result<Arc<Vec<u8>>, EditError> {
         let pdf = match source_kind(name, bytes) {
             Some(SourceKind::Pdf) => true,
-            Some(SourceKind::Image | SourceKind::Text | SourceKind::Markdown | SourceKind::Office) => false,
+            Some(SourceKind::Image | SourceKind::Text | SourceKind::Markdown | SourceKind::Html | SourceKind::Office) => false,
             None => name.to_ascii_lowercase().ends_with(".pdf"),
         };
         if pdf { Ok(bytes.clone()) } else { self.convert(name, bytes, office, ImagePage::Image).map(|(_, pdf)| pdf) }

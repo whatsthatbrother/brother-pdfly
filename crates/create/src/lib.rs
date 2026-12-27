@@ -13,9 +13,10 @@ use craft_image_codecs::jp2_probe::{is_jpx, probe_jpx};
 use craft_image_codecs::jpeg_probe::probe_jpeg;
 pub use extract::{ExtractedImage, ImageExport, Masks, extract_images, image_file, image_file_reusing, image_file_within};
 pub use upright_image::jpeg_exif_orientation;
+mod html;
 mod markdown;
 mod office;
-pub use markdown::from_markdown;
+pub use markdown::{from_html, from_markdown};
 #[cfg(not(target_arch = "wasm32"))]
 pub use office::libreoffice;
 pub use office::{OFFICE_EXTENSIONS, is_office, office_to_pdf};
@@ -698,6 +699,8 @@ pub enum SourceKind {
     Text,
     /// A Markdown file ([`from_markdown`]).
     Markdown,
+    /// A web page saved as a file, for its text ([`from_html`]).
+    Html,
     /// A Word, Excel, PowerPoint or OpenDocument file, converted through LibreOffice.
     Office,
 }
@@ -705,13 +708,15 @@ pub enum SourceKind {
 /// File extensions of the images Create converts to PDF.
 pub const IMAGE_EXTENSIONS: [&str; 13] = ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "gif", "bmp", "webp", "jp2", "j2k", "jpx", "pcx"];
 
-/// File extensions of the plain-text and Markdown files Create converts to PDF.
-pub const TEXT_EXTENSIONS: [&str; 4] = ["txt", "text", "md", "markdown"];
+/// File extensions of the plain-text, Markdown and HTML files Create converts to PDF.
+pub const TEXT_EXTENSIONS: [&str; 7] = ["txt", "text", "md", "markdown", "html", "htm", "xhtml"];
 
 /// File extensions Create converts to PDF itself: [`IMAGE_EXTENSIONS`] and [`TEXT_EXTENSIONS`]
 /// (Office documents go through LibreOffice, [`OFFICE_EXTENSIONS`]).
-pub const CONVERTIBLE: [&str; 17] =
-    ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "gif", "bmp", "webp", "jp2", "j2k", "jpx", "pcx", "txt", "text", "md", "markdown"];
+pub const CONVERTIBLE: [&str; 20] = [
+    "png", "jpg", "jpeg", "jfif", "tif", "tiff", "gif", "bmp", "webp", "jp2", "j2k", "jpx", "pcx", "txt", "text", "md", "markdown", "html", "htm",
+    "xhtml",
+];
 
 /// A PCX file: its manufacturer byte, a version (1 was never used), run-length coding and 1 or 8
 /// bits per plane. `pcx` says when the rest of the header isn't one it can read.
@@ -758,7 +763,7 @@ fn is_image(bytes: &[u8]) -> bool {
 }
 
 /// Whether `bytes` named `name` is a PDF, an image Create can embed, plain text (a `.txt` or
-/// `.text` file), Markdown (`.md`, `.markdown`) or an Office document ([`is_office`]). `None` for anything else.
+/// `.text` file), Markdown (`.md`, `.markdown`), a web page (`.html`, `.htm`, `.xhtml`) or an Office document ([`is_office`]). `None` for anything else.
 pub fn source_kind(name: &str, bytes: &[u8]) -> Option<SourceKind> {
     let head = bytes.get(..bytes.len().min(1024)).unwrap_or_default();
     if head.windows(5).any(|w| w == b"%PDF-") {
@@ -773,6 +778,9 @@ pub fn source_kind(name: &str, bytes: &[u8]) -> Option<SourceKind> {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".md") || lower.ends_with(".markdown") {
         return Some(SourceKind::Markdown);
+    }
+    if [".html", ".htm", ".xhtml"].iter().any(|end| lower.ends_with(end)) {
+        return Some(SourceKind::Html);
     }
     (lower.ends_with(".txt") || lower.ends_with(".text")).then_some(SourceKind::Text)
 }

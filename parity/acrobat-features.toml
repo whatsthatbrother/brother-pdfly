@@ -7258,11 +7258,11 @@ title = "Create PDF from an HTML file"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
+status = "partial"
 commands = []
-tools = []
-evidence = []
-notes = ""
+tools = ["doc_create"]
+evidence = ["crates/automation/tests/it/automation.rs::a_web_page_becomes_a_pdf_of_its_text", "crates/create/src/html.rs::data_tables_are_tables_and_layout_tables_are_not"]
+notes = "the page's text and structure: headings, lists, tables, links and emphasis; style sheets, pictures, forms and scripts are left out, and nothing is fetched"
 
 [[feature]]
 id = "create.from-web-page"

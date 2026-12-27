@@ -47,6 +47,21 @@ impl Automation {
                 };
                 (name, self.session.create_from_images_with(&images, resolution, Self::image_page(a)?).map_err(failed)?)
             }
+            "html" => {
+                let (title, html) = match (a.opt_str("text")?, a.opt_str("path")?) {
+                    (Some(html), _) => ("Page".to_string(), html.as_bytes().to_vec()),
+                    (None, Some(p)) => {
+                        let path = self.resolve(p, false)?;
+                        (path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), read_input(&path)?)
+                    }
+                    (None, None) => return Err(ToolError::InvalidArgs("html needs `text` or `path`".into())),
+                };
+                let bytes = self.session.create_from_html(&title, &html).map_err(|e| match e {
+                    pdfcraft_engine::EditError::Create(pdfcraft_engine::CreateError::Invalid(m)) => ToolError::InvalidArgs(m),
+                    e => failed(e),
+                })?;
+                (format!("{title}.pdf"), bytes)
+            }
             from @ ("text" | "markdown") => {
                 let (title, text) = match (a.opt_str("text")?, a.opt_str("path")?) {
                     (Some(t), _) => ("Text".to_string(), t.to_string()),

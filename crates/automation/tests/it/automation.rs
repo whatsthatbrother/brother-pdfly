@@ -18415,6 +18415,24 @@ fn a_markdown_file_becomes_a_pdf() {
     ok(&mut a, "doc_combine", json!({ "paths": ["a.pdf", "notes.md"] }));
 }
 
+/// A saved web page becomes a PDF of its text, and one with no text of its own is refused rather than made an empty PDF.
+#[test]
+fn a_web_page_becomes_a_pdf_of_its_text() {
+    let dir = workdir("html");
+    let mut a = auto(&dir);
+    let page = "<title>Invoice 7</title><script>x()</script><h1>Invoice</h1><p>See <a href='https://example.org/t'>the terms</a>.</p>\
+                <table><tr><th>Item<th>Price<tr><td>Cable<td>12.50</table>";
+    std::fs::write(dir.join("page.html"), page).unwrap();
+    let doc = ok(&mut a, "doc_create", json!({ "from": "html", "path": "page.html" }))["doc"].as_u64().unwrap();
+    let info = ok(&mut a, "doc_info", json!({ "doc": doc })).to_string();
+    assert!(info.contains("https://example.org/t"), "{info}");
+    let text = ok(&mut a, "text_extract", json!({ "doc": doc })).to_string();
+    assert!(text.contains("Cable") && text.contains("12.50") && !text.contains("x()") && !text.contains("<td>"), "{text}");
+    ok(&mut a, "doc_combine", json!({ "paths": ["a.pdf", "page.html"] }));
+    let empty = json!({ "from": "html", "text": "<body><div id=app></div><script>draw()</script></body>" });
+    assert!(matches!(a.call("doc_create", &empty), Err(ToolError::InvalidArgs(m)) if m.contains("no text")));
+}
+
 /// The last digits of a match stay readable (leave_last), and the rest is gone from the file once applied.
 #[test]
 fn redaction_can_leave_the_last_digits_of_a_card() {

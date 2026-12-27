@@ -1,4 +1,4 @@
-//! A Markdown file as a PDF: headings (which become bookmarks), paragraphs with bold, italic, code and links, lists
+//! A Markdown file, or the text of a web page (`html.rs`), as a PDF: headings (which become bookmarks), paragraphs with bold, italic, code and links, lists
 //! with check boxes, quotes, code blocks, rules and tables. Read with `pulldown-cmark` (CommonMark, and the tables,
 //! strike-through and task lists of GitHub's). Pictures aren't read from the disk or the web: their description stands
 //! in for them.
@@ -71,11 +71,39 @@ pub fn from_markdown(title: &str, text: &str, page: (f64, f64)) -> Result<(Docum
     }
     let faces = Faces::of(text);
     let (text, written_out) = faces.drawable(text)?;
-    let blocks = read(&text);
+    set(title, faces, &read_markdown(&text), page).map(|doc| (doc, written_out))
+}
+
+/// The text of a web page (`bytes` of HTML) laid out as [`from_markdown`] does it: headings, paragraphs, lists, tables
+/// and links, without the page's own look, its pictures or its scripts. Nothing is fetched.
+pub fn from_html(title: &str, bytes: &[u8], page: (f64, f64)) -> Result<(Document, usize), CreateError> {
+    if bytes.len() > MAX_TEXT {
+        return Err(CreateError::Invalid("the web page is too large".into()));
+    }
+    let html = crate::html::decoded(bytes).unwrap_or_else(|| crate::decode_text(bytes));
+    let (mut events, own_title) = crate::html::read(&html);
+    let all: String = events.iter().map(|e| if let Event::Text(t) | Event::Code(t) = e { t.as_ref() } else { "" }).collect();
+    let (faces, mut written_out) = (Faces::of(&all), 0usize);
+    for event in &mut events {
+        if let Event::Text(text) | Event::Code(text) = event {
+            let (drawn, written) = faces.drawable(text)?;
+            written_out = written_out.saturating_add(written);
+            *text = drawn.into();
+        }
+    }
+    let blocks = read(events.into_iter());
+    if blocks.is_empty() {
+        return Err(CreateError::Invalid("the web page has no text of its own; it may be filled in by scripts, which don't run here".into()));
+    }
+    set(own_title.as_deref().unwrap_or(title), faces, &blocks, page).map(|doc| (doc, written_out))
+}
+
+/// `blocks` on pages of `page` size, titled by their first main heading, or `title`.
+fn set(title: &str, faces: Faces, blocks: &[Placed], page: (f64, f64)) -> Result<Document, CreateError> {
     let mut doc = Document::new_empty();
     let fonts = Fonts::new(&mut doc, faces)?;
     let mut flow = Flow::new(&fonts, page);
-    for placed in &blocks {
+    for placed in blocks {
         flow.block(placed);
     }
     let heading = blocks.iter().find_map(|b| match &b.block {
@@ -84,7 +112,7 @@ pub fn from_markdown(title: &str, text: &str, page: (f64, f64)) -> Result<(Docum
     });
     flow.finish(&mut doc)?;
     set_title(&mut doc, heading.as_deref().filter(|h| !h.trim().is_empty()).unwrap_or(title));
-    Ok((doc, written_out))
+    Ok(doc)
 }
 
 fn plain(inline: &Inline) -> String {
@@ -112,10 +140,14 @@ struct Reader {
     table: Option<(Vec<Alignment>, Vec<Vec<Inline>>)>,
 }
 
-fn read(text: &str) -> Vec<Placed> {
+fn read_markdown(text: &str) -> Vec<Placed> {
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    read(Parser::new_ext(text, options))
+}
+
+fn read<'a>(events: impl Iterator<Item = Event<'a>>) -> Vec<Placed> {
     let mut reader = Reader::default();
-    for event in Parser::new_ext(text, options) {
+    for event in events {
         reader.take(event);
     }
     reader.flush();
@@ -328,7 +360,7 @@ impl Faces {
                 '\u{2192}' => out.push_str("->"),
                 c if c.is_alphabetic() => {
                     return Err(CreateError::Invalid(format!(
-                        "the letter \"{c}\" (U+{:04X}) can't be set from Markdown: Latin, Greek and Cyrillic are; save the text as .txt to convert it",
+                        "the letter \"{c}\" (U+{:04X}) can't be set from Markdown or HTML: Latin, Greek and Cyrillic are; save the text as .txt to convert it",
                         u32::from(c)
                     )));
                 }
@@ -911,7 +943,7 @@ mod tests {
     use super::*;
 
     fn blocks(text: &str) -> Vec<Placed> {
-        read(text)
+        read_markdown(text)
     }
 
     #[test]
