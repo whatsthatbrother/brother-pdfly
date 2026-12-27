@@ -394,6 +394,8 @@ impl Automation {
         let mut warnings = Vec::new();
         let mut warning_count = 0usize;
         let mut response_text = 0usize;
+        // Pages whose content is past what is read of a page: a match there can be missing.
+        let mut cut_pages = Vec::new();
         // A search that stops at its limit starts with one page, so a match on it reads nothing
         // more; the batches still double for a match further in.
         let (mut first, mut batch) = (start, if stop_at_limit { 1 } else { FIND_FIRST_BATCH });
@@ -415,6 +417,9 @@ impl Automation {
                         continue;
                     }
                 };
+                if text.truncated {
+                    cut_pages.push(p + 1);
+                }
                 let skip_here = if p == start { skip } else { 0 };
                 // One extra match proves that the caller needs a continuation. Include skipped
                 // matches on the starting page when bounding the temporary per-page result.
@@ -446,9 +451,12 @@ impl Automation {
             first = end;
             batch = batch.saturating_mul(2).min(FIND_MAX_BATCH);
         }
-        let mut out = json!({ "query": query, "count": matches.len(), "complete": next.is_none() && warning_count == 0, "matches": matches,
+        let mut out = json!({ "query": query, "count": matches.len(), "complete": next.is_none() && warning_count == 0 && cut_pages.is_empty(), "matches": matches,
             "warnings_truncated": warning_count > warnings.len(), "warning_count": warning_count, "warnings": warnings });
         if let Some(o) = out.as_object_mut() {
+            if !cut_pages.is_empty() {
+                o.insert("truncated_pages".into(), json!(cut_pages));
+            }
             if let Some(next) = next {
                 o.insert("next".into(), next);
             }

@@ -3413,3 +3413,25 @@ fn a_caret_moves_and_selects_through_the_pages_text() {
     h.run_steps(4);
     assert_eq!(h.state().views[0].current(), 0, "the page's key again");
 }
+
+/// Find text and redact names the pages it couldn't read whole (#3504): "No matches" alone would read as nothing left.
+#[test]
+fn a_redaction_search_names_the_pages_it_could_not_read_whole() {
+    let _gpu = gpu();
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "cut.pdf", None, cut_content_pdf()).unwrap();
+        app
+    });
+    h.run_steps(2);
+    assert!(h.execute("redact.search"));
+    h.run_steps(2);
+    h.state_mut().redact_search.text = "Name".into();
+    let ctx = h.ctx.clone();
+    h.state_mut().redact_search(&ctx);
+    h.run_steps(3);
+    assert_eq!((h.state().redact_search.found, h.state().redact_search.unread.as_slice()), (Some(0), [0].as_slice()));
+    h.get_by_label_contains("couldn't be read whole");
+}

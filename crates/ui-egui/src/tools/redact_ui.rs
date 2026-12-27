@@ -186,8 +186,12 @@ pub struct SearchDraft {
     pub case_sensitive: bool,
     pub whole_words: bool,
     pub pattern: RedactPattern,
+    /// Patterns: how many letters and digits at the end of a match stay readable.
+    pub keep: usize,
     /// The result of the last search (matches marked), shown in the dialog.
     pub found: Option<usize>,
+    /// Pages (0-based) the last search couldn't read whole, where matches may be left.
+    pub unread: Vec<usize>,
 }
 
 impl Default for SearchDraft {
@@ -199,7 +203,9 @@ impl Default for SearchDraft {
             case_sensitive: false,
             whole_words: false,
             pattern: RedactPattern::Phone,
+            keep: 0,
             found: None,
+            unread: Vec::new(),
         }
     }
 }
@@ -210,8 +216,16 @@ pub(crate) const MAX_WORD_LIST_BYTES: usize = 1 << 20;
 /// A document of at most this many pages is searched at once, on the frame.
 const QUICK_PAGES: usize = 12;
 
-/// What the search found, as the quads to mark on each page (0-based).
-pub(crate) type Found = Result<Vec<(usize, Vec<[f64; 8]>)>, String>;
+/// What the search found.
+#[derive(Default)]
+pub(crate) struct Searched {
+    /// The quads to mark on each page (0-based).
+    found: Vec<(usize, Vec<[f64; 8]>)>,
+    /// The pages that couldn't be read, or not whole.
+    unread: Vec<usize>,
+}
+
+pub(crate) type Found = Result<Searched, String>;
 
 /// A search running on a long document: which one, its edit count when it began, and the count the
 /// job and the progress card share.
@@ -232,25 +246,30 @@ struct SearchJob {
 
 impl SearchJob {
     /// The matches of every page; `step` hears how many pages are done and says whether to go on.
-    fn run(&self, mut step: impl FnMut(usize) -> bool) -> Vec<(usize, Vec<[f64; 8]>)> {
+    fn run(&self, mut step: impl FnMut(usize) -> bool) -> Searched {
         let d = &self.draft;
         let mut readers: Vec<_> = self.configs.iter().map(|c| pdfcraft_render::PageRenderer::new(self.bytes.clone(), c.clone())).collect();
-        let mut out = Vec::new();
+        let mut out = Searched::default();
         for (page, page_info) in self.pages.iter().enumerate() {
             if !step(page) {
                 break;
             }
             let request = pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() };
             let texts: Vec<_> = readers.iter_mut().filter_map(|r| r.render(request).text).collect();
+            if texts.len() < self.configs.len() || texts.iter().any(|t| t.truncated) {
+                out.unread.push(page);
+            }
             let readings: Vec<&pdfcraft_render::PageText> = texts.iter().map(|t| &**t).collect();
             let hits = pdfcraft_engine::redaction_matches(page_info, &readings, |text| {
                 let found = match d.mode {
-                    SearchMode::Patterns => text.find_with(|c| pdfcraft_engine::find_pattern(d.pattern, c)),
+                    SearchMode::Patterns => text.find_with(|c| {
+                        pdfcraft_engine::find_pattern(d.pattern, c).into_iter().map(|r| pdfcraft_engine::leave_last(c, r, d.keep)).collect()
+                    }),
                     _ => self.needles.iter().flat_map(|w| text.find_opts(w, d.case_sensitive, d.whole_words)).collect(),
                 };
                 found.into_iter().map(|range| ((), range)).collect()
             });
-            out.extend(hits.into_iter().map(|((), quads)| (page, quads)));
+            out.found.extend(hits.into_iter().map(|((), quads)| (page, quads)));
         }
         out
     }
@@ -261,6 +280,7 @@ impl PdfCraftApp {
     /// it is done: at once for a few pages, else after a run that leaves the window free (#3920).
     pub fn redact_search(&mut self, ctx: &egui::Context) {
         self.redact_search.found = None;
+        self.redact_search.unread.clear();
         let Some((_, id)) = self.active_ids() else { return };
         let Some(doc) = self.session.get(id) else { return };
         if self.redact_run.is_some() {
@@ -302,7 +322,8 @@ impl PdfCraftApp {
     }
 
     /// Mark what the search found in the active document, as one step to undo.
-    fn mark_found(&mut self, ctx: &egui::Context, found: Vec<(usize, Vec<[f64; 8]>)>) {
+    fn mark_found(&mut self, ctx: &egui::Context, Searched { found, unread }: Searched) {
+        self.redact_search.unread = unread;
         let author = self.comment_prefs.author.clone();
         let edits: Vec<Edit> = found.into_iter().map(|(page, quads)| self.redact_prefs.mark(page, quads, &author)).collect();
         let n = edits.len();

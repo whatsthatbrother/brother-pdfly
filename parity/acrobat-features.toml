@@ -5998,11 +5998,11 @@ title = "Pattern sets per locale"
 area = "G"
 tier = "P1"
 milestone = "M8"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["redact.search"]
+tools = ["redact_mark"]
+evidence = ["crates/redact/src/national_ids.rs::identity_numbers_are_found_by_what_is_built_into_them"]
+notes = "One European set of national identity numbers (Serbia, North Macedonia, Bosnia and Herzegovina, Montenegro, Poland, Germany, France, Spain, Italy, Albania, the United Kingdom), all looked for together; no choice of country."
 
 [[feature]]
 id = "protect.redact-partial-words"
@@ -6010,11 +6010,11 @@ title = "Redact part of a match (e.g. all but the last four digits)"
 area = "G"
 tier = "P2"
 milestone = "M8"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["redact.search"]
+tools = ["redact_mark"]
+evidence = ["crates/redact/src/patterns.rs::the_last_characters_of_a_match_can_stay", "crates/automation/tests/it/automation.rs::redaction_can_leave_the_last_digits_of_a_card"]
+notes = "Patterns (and a regular expression in redact_mark): the last 2 to 4 letters and digits stay, up to 12 in the tool."
 
 [[feature]]
 id = "protect.redact-folder"

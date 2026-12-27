@@ -143,6 +143,9 @@ pub(crate) fn text(args: &[String]) -> Result<(), CliError> {
             failed.push(p + 1);
             continue;
         }
+        if out.text.as_ref().is_some_and(|t| t.truncated) {
+            let _ = writeln!(std::io::stderr().lock(), "warning: page {}: its content is too large to be read whole, so text is missing", p + 1);
+        }
         if n > 0 {
             stdout_line(format_args!("\u{c}"))?;
         }

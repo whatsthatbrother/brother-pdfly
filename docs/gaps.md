@@ -214,6 +214,12 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 49 (2026-12-27), a report and missing features, each with a test:** #3504 (what is read stays limited at 256 MiB a page, and Find, Search &
+  Redact and the CLI now say when a page was cut), national ID numbers and network addresses (`crates/redact/src/national_ids.rs`), part of a
+  match left readable (`leave_last`).
+- **Limits of day 49:** #3504's other half stays: editing reads up to 1 GiB of a page and the page view 256 MiB, so an edit can still see text the view
+  doesn't. National numbers of other countries aren't known, nor Kosovo's 10-digit number, which has no published check digit. A version number
+  written like 1.2.3.4 is taken for an IP address. Search in a folder doesn't name cut pages yet.
 - **Day 48 (2026-12-27), missing features, each with a test:** PDF from Markdown (`crates/create/src/markdown.rs`, read with `pulldown-cmark`, MIT),
   pages from the clipboard (`insert_from_clipboard`). Right already, measured on rendered pages: #5532 (a stroke is at least a pixel wide; a line
   drawn as a filled box is not a stroke and stays as thin as it is).
@@ -814,7 +820,7 @@ update the numbers.
 ### 17. Certificate security and other protect gaps
 
 - **Missing:** encrypting for certificate recipients (and opening such files), security policies,
-  attachment-only encryption, redaction pattern locales and partial-word redaction, folder
+  attachment-only encryption, a choice of country for redaction patterns, folder
   redaction.
 - **Estimate:** 15–30 h. **Doc:** [pdf-spec-parity.md](pdf-spec-parity.md).
 

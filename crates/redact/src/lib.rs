@@ -33,6 +33,7 @@ mod identification;
 mod image;
 mod interp;
 mod metadata;
+mod national_ids;
 mod overlay;
 mod pattern_guard;
 pub mod patterns;

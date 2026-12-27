@@ -16553,6 +16553,11 @@ fn text_extract_says_when_a_pages_content_was_cut() {
     let cut = ok(&mut a, "doc_open", json!({ "path": "cut.pdf" }))["doc"].as_u64().unwrap();
     let out = ok(&mut a, "text_extract", json!({ "doc": cut }));
     assert_eq!(out["pages"][0]["truncated"], json!(true), "{out}");
+    // Find and Search & Redact say where a match can be missing (#3504).
+    let out = ok(&mut a, "text_find", json!({ "doc": cut, "query": "nowhere" }));
+    assert_eq!((&out["truncated_pages"], &out["complete"]), (&json!([1]), &json!(false)), "{out}");
+    let marked = a.call("redact_mark", &json!({ "doc": cut, "pattern": "phone" }));
+    assert!(matches!(&marked, Err(ToolError::Failed(m)) if m.contains("too large to be read whole")), "{marked:?}");
     let whole = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let out = ok(&mut a, "text_extract", json!({ "doc": whole, "pages": [1] }));
     assert!(out["pages"][0].get("truncated").is_none(), "{out}");
@@ -18408,4 +18413,22 @@ fn a_markdown_file_becomes_a_pdf() {
     assert!(page.contains("Head office") && page.contains("10.0.0.1") && !page.contains("|---"), "{page}");
     // The same file combines with others, as text files do.
     ok(&mut a, "doc_combine", json!({ "paths": ["a.pdf", "notes.md"] }));
+}
+
+/// The last digits of a match stay readable (leave_last), and the rest is gone from the file once applied.
+#[test]
+fn redaction_can_leave_the_last_digits_of_a_card() {
+    let dir = workdir("leave-last");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Card 4111 1111 1111 1111 paid. Router 192.168.88.1 is up." }))["doc"]
+        .as_u64()
+        .unwrap();
+    let refused = a.call("redact_mark", &json!({ "doc": doc, "find": "Card", "leave_last": 2 }));
+    assert!(matches!(refused, Err(ToolError::InvalidArgs(_))), "{refused:?}");
+    assert_eq!(ok(&mut a, "redact_mark", json!({ "doc": doc, "pattern": "credit-card", "leave_last": 4 }))["marked"], 1);
+    assert_eq!(ok(&mut a, "redact_mark", json!({ "doc": doc, "pattern": "network" }))["marked"], 1);
+    ok(&mut a, "redact_apply", json!({ "doc": doc }));
+    let text = ok(&mut a, "text_extract", json!({ "doc": doc })).to_string();
+    assert!(text.contains("Card") && text.contains("1111 paid") && text.contains("is up"), "{text}");
+    assert!(!text.contains("4111") && !text.contains("1111 1111") && !text.contains("192.168"), "{text}");
 }

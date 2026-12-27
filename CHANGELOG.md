@@ -8,6 +8,9 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Find text and redact:** two new patterns, European national ID numbers (known by their check digits) and IP and MAC addresses, and the last
+  2 to 4 characters of a match can stay readable. A page too large to be read whole is named, as text may be left there; Find and the command line
+  say so too.
 - **Markdown files** (`.md`) open as PDF, and go into Combine and Insert pages: headings become bookmarks, with lists, check boxes, tables, code
   and links.
 - **Insert page from clipboard** puts a copied picture, text or page after the selected page.
