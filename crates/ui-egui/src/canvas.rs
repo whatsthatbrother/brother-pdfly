@@ -35,6 +35,7 @@ use crate::{PdfCraftApp, QuickTool, RightPanel, comments};
 mod area;
 pub(crate) mod bars;
 mod cache;
+mod caret;
 pub(super) mod crop;
 mod find;
 pub(crate) use find::note_escape;
@@ -191,6 +192,10 @@ pub struct DocView {
     viewport: Rect,
     /// The canvas view of the last pass (written by [`document_area_at`]), for the zoom field between frames.
     canvas: Option<CanvasView>,
+    /// The pointer's place on a page in the last pass: from the left and the top edge of the page as shown, in points.
+    pub(crate) pointer_at: Option<[f64; 2]>,
+    /// The page view's widget in the last pass: with the keyboard on it, or on nothing, the arrow keys are the page's.
+    canvas_id: Option<egui::Id>,
     /// A latched or held middle-button scroll ran in the last pass (written by [`document_area_at`]).
     middle_scrolling: bool,
     pub organize: bool,
@@ -325,6 +330,8 @@ pub struct PageSession {
     pub placed: Vec<PlacedPage>,
     /// The text selection, and the selection gesture in progress.
     pub text: TextSelectState,
+    /// Caret browsing's cursor in the text (#7850).
+    caret: caret::Caret,
     /// Whether the current Select-tool primary press has dragged past the click threshold.
     pub(crate) select_dragged: bool,
     /// Select All while scrolling continuously (#2639): the text of every page of the document,
@@ -470,6 +477,7 @@ impl PageSession {
             placed: Vec::new(),
             text: TextSelectState::default(),
             select_dragged: false,
+            caret: Default::default(),
             all_text: false,
             actions_dismissed: None,
             marks_waiting: None,
@@ -677,6 +685,8 @@ impl DocView {
             spacing: None,
             viewport: Rect::NOTHING,
             canvas: None,
+            canvas_id: None,
+            pointer_at: None,
             middle_scrolling: false,
             organize: false,
             page_input: "1".into(),
@@ -856,6 +866,10 @@ fn apply_notice(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, notice
         Some(Notice::Reload) => app.reload_request = app.views.get(index).map(|view| view.id),
         #[cfg(target_arch = "wasm32")]
         Some(Notice::Reload) => {}
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(Notice::EnableEditing) => app.enable_editing(ctx, index),
+        #[cfg(target_arch = "wasm32")]
+        Some(Notice::EnableEditing) => {}
         Some(Notice::Repairs) => app.open_properties(ctx, crate::PropsTab::Advanced),
         Some(Notice::Security) => app.open_properties(ctx, crate::PropsTab::Security),
         Some(Notice::Unlock) => {
@@ -903,7 +917,12 @@ fn close_requested_tab(ctx: &egui::Context, app: &mut PdfCraftApp, index: usize)
 /// ([`open_link`]).
 pub(crate) fn follow_link(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, target: Option<LinkTarget>) -> Option<LinkOpen> {
     let view_id = app.views[index].id;
-    match target? {
+    let target = target?;
+    let leaves = matches!(target, LinkTarget::Uri(_) | LinkTarget::RemoteGoTo { .. } | LinkTarget::EmbeddedGoTo { .. });
+    if leaves && app.safe_view_refuses(view_id) {
+        return None;
+    }
+    match target {
         LinkTarget::Page(p, dest) => {
             let view = &mut app.views[index];
             if let Some(doc) = app.session.get(view.id) {
@@ -1877,6 +1896,9 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     // The seam returns `None` for a tab that closes, has no pages or shows the Organize grid: no page view runs there,
     // and `PageViewOutput` cannot be built outside its crate.
     // The Search panel closed: its search moves to the find bar.
+    if let Some(view) = app.views.get_mut(index) {
+        view.rest_caret();
+    }
     let search_open = app.right() == Some(crate::RightPanel::Search);
     if let Some(f) = app.views.get_mut(index).and_then(|v| v.find.as_mut())
         && f.in_panel
@@ -1978,6 +2000,15 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         view.session.content.selected = None;
     }
     view.session.move_background.prepare(ui.ctx(), doc, &view.session.content, scale);
+
+    // Caret browsing: the arrow keys are the caret's while the page has the keyboard and nothing on it uses them.
+    let browsing = app.caret_browsing && tool == QuickTool::Select && !presenting && !preparing && !editing_content;
+    if browsing {
+        let focused = ui.ctx().memory(|m| m.focused());
+        let at_page = focused.is_none() || focused == view.canvas_id;
+        let busy = view.session.forms.focus.is_some() || !view.session.comments.tool.selected.is_empty();
+        view.move_caret(ui.ctx(), unobstructed && at_page && !busy);
+    }
 
     let find_marks: Vec<TextMark> = view.find.as_ref().map(Find::marks).unwrap_or_default();
     let present_at = presenting.then_some(presenter::PresentAt {
@@ -2125,6 +2156,21 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         && !out.pages.iter().any(|page| page.rect.contains(pos))
     {
         focus::request(ui.ctx(), FocusTarget::Id(out.canvas.response.id));
+    }
+    view.canvas_id = Some(out.canvas.response.id);
+    view.pointer_at = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|pos| app.show_coordinates && unobstructed && rect.contains(*pos))
+        .and_then(|pos| view.session.placed.iter().find(|placed| placed.rect.contains(pos)).map(|placed| placed.to_page(pos)))
+        .map(|at| [at.x, at.y]);
+    if browsing {
+        // A drag or a double-click selects instead, and the caret follows that.
+        let plain =
+            out.canvas.press.phase.start().is_some_and(|s| s.clicks == 1 && s.button == PointerButton::Primary) && !out.canvas.press.mods.shift;
+        if let Some(pos) = out.canvas.click_at().filter(|_| plain && view.session.text.selection.is_none()) {
+            view.click_caret(pos);
+        }
+        view.show_caret(ui, rect, info, app.animation_effects.reduced(None));
     }
     if view.view.continuous
         && let Some(page) = body_out.pressed_page

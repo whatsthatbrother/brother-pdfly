@@ -96,6 +96,7 @@ impl PdfCraftApp {
             rows: fresh.rows,
             order: fresh.order,
             border: fresh.border,
+            cells: fresh.cells,
             auto_rotate: fresh.auto_rotate,
             booklet_subset: fresh.booklet_subset,
             poster_scale: fresh.poster_scale,

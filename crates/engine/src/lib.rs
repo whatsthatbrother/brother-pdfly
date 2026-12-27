@@ -17,7 +17,9 @@ pub mod autotag;
 mod bates_files;
 pub use align::Align;
 pub use bates_files::{BATES_AFFIX_CHARS, BATES_MAX_BYTES, BATES_MAX_DIGITS, BATES_MAX_FILES, BatesError, BatesFormat, BatesSpan};
+pub use folder_search::{FileHits, FolderHit, FolderQuery, MAX_SEARCHED_FILES, pdfs_in, search_file, search_pdf};
 pub mod align;
+pub mod attachments;
 mod bookmarks;
 pub mod build_info;
 mod camera;
@@ -28,6 +30,8 @@ pub mod commands;
 mod comments;
 pub mod compare;
 mod copy_image;
+mod folder_search;
+mod margins;
 pub use copy_image::{PagePicture, picture_at};
 pub mod dates;
 mod document;
@@ -95,8 +99,8 @@ pub use stamp_preview::{CommentLayer, StampPreview};
 pub use text_preview::{TextEditPreview, UnmarkedPages};
 
 pub use pdfcraft_organize::{
-    BoxSpec, FieldConflicts, MAX_IMPORT_BOOKMARKS, OutlineNode, OutlineTree, PageBox, ScaleMatch, ScaleMode, ScaleOrientation, ScaleRequest,
-    SharedMeasures, SharedScale, SplitBy, Transition, TransitionSpec, mime_for_name, split_ranges, unmapped as outline_unmapped,
+    BoxSpec, FieldConflicts, MAX_IMPORT_BOOKMARKS, OutlineNode, OutlineTree, PageBox, ScaleMatch, ScaleMode, ScaleOrientation, ScalePlace,
+    ScaleRequest, SharedMeasures, SharedScale, SplitBy, Transition, TransitionSpec, mime_for_name, split_ranges, unmapped as outline_unmapped,
     view_arity as outline_view_arity,
 };
 
@@ -157,7 +161,8 @@ pub use pdfcraft_print as print;
 pub use pdfcraft_redact::Elsewhere as RedactionElsewhere;
 pub use pdfcraft_redact::codes::{CODE_SETS as REDACTION_CODE_SETS, CodeSet as RedactionCodeSet};
 pub use pdfcraft_redact::patterns::{
-    MAX_WORDS as REDACT_MAX_WORDS, PATTERNS as REDACT_PATTERNS, Pattern as RedactPattern, find as find_pattern, word_list as redact_word_list,
+    MAX_KEPT as REDACT_MAX_KEPT, MAX_WORDS as REDACT_MAX_WORDS, PATTERNS as REDACT_PATTERNS, Pattern as RedactPattern, find as find_pattern,
+    leave_last, word_list as redact_word_list,
 };
 pub use pdfcraft_redact::redacted_file_name;
 pub use pdfcraft_redact::sanitize::{HIDDEN, Hidden};

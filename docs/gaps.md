@@ -214,6 +214,52 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 50 (2026-12-27), missing features, each with a test:** splitting several files at once (`split_with_others`), the pointer's place on the page
+  (`view.coordinates`).
+- **Limits of day 50:** the other files are read into memory together, and ones that need a password are named and left out. The place is measured on
+  the page as shown, turned with it, and isn't snapped to anything; there is no grid, no guides and no magnifier yet.
+- **Looked at and left, with the reason:** #4856 (text to outlines) needs the outlines of a file's own fonts in the editor, which only the page renderer
+  reads today: a piece of work of its own. #4001 (a memory limit for scripts): `eval` and `Function` are checked already; a limit needs a change
+  inside the script engine or a separate process (with #7191). #5628 (aligning some rows of a paragraph): a page can't record it, so the next edit
+  would undo it. #4957 (watermarks made by Acrobat): editing one needs its settings, which Acrobat keeps in its own form in the file.
+- **Day 49 (2026-12-27), a report and missing features, each with a test:** #3504 (what is read stays limited at 256 MiB a page, and Find, Search &
+  Redact and the CLI now say when a page was cut), national ID numbers and network addresses (`crates/redact/src/national_ids.rs`), part of a
+  match left readable (`leave_last`).
+- **Limits of day 49:** #3504's other half stays: editing reads up to 1 GiB of a page and the page view 256 MiB, so an edit can still see text the view
+  doesn't. National numbers of other countries aren't known, nor Kosovo's 10-digit number, which has no published check digit. A version number
+  written like 1.2.3.4 is taken for an IP address. Search in a folder doesn't name cut pages yet.
+- **Day 48 (2026-12-27), missing features, each with a test:** PDF from Markdown (`crates/create/src/markdown.rs`, read with `pulldown-cmark`, MIT),
+  pages from the clipboard (`insert_from_clipboard`). Right already, measured on rendered pages: #5532 (a stroke is at least a pixel wide; a line
+  drawn as a filled box is not a stroke and stays as thin as it is).
+- **Limits of day 48:** Markdown pages are US Letter; pictures are written as their description, never read from the disk or the web; HTML inside
+  is left out; Chinese, Japanese, Arabic and other scripts are refused (as `.txt` they work); emoji are written as their code; footnotes and
+  formulas aren't understood. The pages aren't tagged: Automatic tags does that. No PDF from an HTML file yet.
+- **Day 47 (2026-12-27), missing features, each with a test:** step and repeat, actual size cells, gutters and crop marks (`Cells`,
+  `PageOrder::Repeat` in `crates/print`; #6649, whose booklet, creep and cut-and-stack were there), saved header, footer, watermark and
+  background settings (`dialogs/marks_saved.rs`).
+- **Limits of day 47:** one gap for both directions, no bleed drawn past a cell's edge, no registration marks or colour bars on a grid, and no two-sided
+  repeat (front and back of a card on the same sheet). Settings are kept on this computer, a picked file isn't among them.
+- **Day 46 (2026-12-27), missing features, each with a test:** #7850 (`crates/ui-egui/src/canvas/caret.rs`), #3992 (`app/policy.rs`,
+  [administrators.md](administrators.md)), risky attachments (`crates/engine/src/attachments.rs`).
+- **Limits of day 46:** caret browsing works with the Select tool, not in full screen or Edit; text that runs up or down the page is walked in reading
+  order, but the caret stands upright; screen readers aren't told the letter it passes. The administrator's file fixes four settings, isn't
+  Group Policy and doesn't reach the CLI. Attachments are judged by their name, not by what is in them.
+- **Day 45 (2026-12-27), missing features, each with a test:** #4210 safe view (`OpenContext::with_safe_view`, `Session::enable_editing`,
+  `zone::from_internet`), sites that open without asking and a switch for all web links (`app/links.rs`).
+- **Limits of day 45:** safe view is off unless chosen in Preferences. The file is still read by the same program with the same rights (#7191 is the
+  separate process). It isn't remembered that you enabled editing: a downloaded file asks again next time. Whether a file came from the
+  internet is what the system recorded: a copy from a USB stick or a FAT disk has no such mark. The Downloads folder itself isn't a rule.
+  A document without a file, such as an attachment opened from a trusted one, doesn't open in it.
+- **Day 44 (2026-12-27), missing features, each with a test:** searching the PDFs of a folder (`crates/engine/src/folder_search.rs`,
+  `folder_find`, `panels/folder_search_ui.rs`), the reader's place among the bookmarks (`here` in `panels/bookmarks.rs`).
+- **Limits of day 44:** a folder search starts from the Search panel, so a document has to be open; it reads every file anew each time, there is no
+  index; scans without recognized text have nothing to find, and files that need a password are left out and named. Comments, bookmarks and
+  properties are not searched. Up to 5,000 files, 200 matches listed of each.
+- **Day 43 (2026-12-27), medium reports and missing features, each with a test:** #7116 (`ScaleMode::Keep` in `crates/organize/src/scale.rs`),
+  removing white margins (`crates/engine/src/margins.rs`, `page_trim_margins`; part of #2119).
+- **Limits of day 43:** Scale pages has no preview, so content larger than the new size is only named in the dialog as hidden. White margins are
+  found on a picture of the page: a scan with a grey or dirty edge has none, and a coloured page background neither. Up to 500 pages at a
+  time, and the window waits for them.
 - **Day 42 (2026-12-27), medium reports and missing features, each with a test:** #3831 (`crates/ui-egui/src/app/user_keys.rs`, the shortcuts
   dialog edits), aligning objects (`crates/engine/src/align.rs`, `Edit::AlignObjects`, `object_align`; part of #7694).
 - **Limits of day 42:** changed shortcuts can't be exported or imported, and the keys the page view handles itself (listed under Fixed Keys) stay.
@@ -782,8 +828,8 @@ update the numbers.
 ### 17. Certificate security and other protect gaps
 
 - **Missing:** encrypting for certificate recipients (and opening such files), security policies,
-  attachment-only encryption, redaction pattern locales and partial-word redaction, folder
-  redaction, protected view, URL and attachment trust.
+  attachment-only encryption, a choice of country for redaction patterns, folder
+  redaction.
 - **Estimate:** 15–30 h. **Doc:** [pdf-spec-parity.md](pdf-spec-parity.md).
 
 ### 18. Print production tools absent

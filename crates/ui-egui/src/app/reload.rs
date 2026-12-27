@@ -135,7 +135,21 @@ impl PdfCraftApp {
     /// reload resets what the view holds about the old version.
     fn reload_view(&mut self, ctx: &egui::Context, i: usize, bytes: Arc<Vec<u8>>) -> bool {
         let Some(id) = self.views.get(i).map(|v| v.id) else { return false };
-        match self.session.reload(id, bytes) {
+        let done = self.session.reload(id, bytes);
+        self.document_reopened(ctx, i, id, done)
+    }
+
+    /// Safe view's Enable editing: open the tab's document again, for editing.
+    pub(crate) fn enable_editing(&mut self, ctx: &egui::Context, i: usize) {
+        let Some(id) = self.views.get(i).map(|v| v.id) else { return };
+        let done = self.session.enable_editing(id);
+        self.document_reopened(ctx, i, id, done);
+    }
+
+    /// Bring tab `i` in line with its document `id` after it was opened again in its place, or say
+    /// why it couldn't be.
+    fn document_reopened(&mut self, ctx: &egui::Context, i: usize, id: DocId, done: Result<(), pdfcraft_render::OpenError>) -> bool {
+        match done {
             Ok(()) => {
                 // Whatever was unsaved is gone, so there is nothing left to recover, and no
                 // signature placed since the last save is left to ask about locking (#2149).

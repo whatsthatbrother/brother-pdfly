@@ -17,6 +17,9 @@ pub enum PrintError {
     /// A range that names more pages than a listing will take, with the limit.
     #[error("the range selects more than {0} pages")]
     TooManySelected(usize),
+    /// More pages at their own size than the paper holds, with what it does hold.
+    #[error("at actual size the paper holds {across} across and {down} down")]
+    TooManyCells { across: usize, down: usize },
     #[error("{0}")]
     Invalid(String),
     #[error("{0}")]
@@ -36,13 +39,14 @@ pub fn in_english(wording: &str) -> String {
 
 /// What a person can get wrong about what to print, in English, with their holes still in them.
 ///
-/// An interface that reports these in another language translates these four, which is the whole
+/// An interface that reports these in another language translates these, which is the whole
 /// reason they are gathered here; `wordings_are_said` keeps them in step with the errors.
 pub const WORDINGS: &[&str] = &[
     "there are no pages to print",
     "page {n} is out of range (1–{count})",
     "{page} is not a page number or label",
     "the range selects more than {limit} pages",
+    "at actual size the paper holds {across} across and {down} down",
 ];
 
 impl PrintError {
@@ -60,6 +64,10 @@ impl PrintError {
             // The token goes in quoted, the way it is typed, as the error itself prints it.
             PrintError::NotAPage(token) => say(&words("{page} is not a page number or label"), &[("{page}", format!("{token:?}"))]),
             PrintError::TooManySelected(limit) => say(&words("the range selects more than {limit} pages"), &[("{limit}", limit.to_string())]),
+            PrintError::TooManyCells { across, down } => say(
+                &words("at actual size the paper holds {across} across and {down} down"),
+                &[("{across}", across.to_string()), ("{down}", down.to_string())],
+            ),
             fault => fault.to_string(),
         }
     }

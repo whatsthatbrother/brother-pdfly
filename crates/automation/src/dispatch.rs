@@ -63,6 +63,7 @@ impl Automation {
         let out = match name {
             "doc_bates_multi" => self.doc_bates_multi(&a)?,
             "doc_open" => self.doc_open(&a)?,
+            "doc_enable_editing" => self.doc_enable_editing(&a)?,
             "doc_batch" => self.doc_batch(&a)?,
             // The listing reads session state only: whether a document may be saved in place
             // is a filesystem check, so doc_open and doc_info report it, one document at a time.
@@ -89,6 +90,7 @@ impl Automation {
             "comment_image_preview" => return self.comment_image_preview(&a),
             "text_extract" => self.text_extract(&a)?,
             "text_word_count" => self.text_word_count(&a)?,
+            "folder_find" => self.folder_find(&a)?,
             "text_find" => self.text_find(&a)?,
             "text_replace" => self.text_replace(&a)?,
             "page_rotate" => {
@@ -349,6 +351,7 @@ impl Automation {
                 },
             )?,
             "page_set_box" => self.page_set_box(&a)?,
+            "page_trim_margins" => self.page_trim_margins(&a)?,
             "page_scale" => self.page_scale(&a)?,
             "page_scale_shared_measures" => self.page_scale_shared_measures(&a)?,
             "page_transition_set" => self.page_transition_set(&a)?,

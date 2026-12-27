@@ -121,6 +121,7 @@ pub mod store;
 mod tools;
 mod workflows;
 
+pub use app::policy::Policy;
 pub(crate) use app::same_file;
 pub use app::settings;
 pub(crate) use app::{MAX_AUTHOR_CHARS, copy_refused, date_text_for_pdf, print_refused};
@@ -161,7 +162,7 @@ pub use platform::ui_scale;
 use state::OpenRequest;
 pub use state::{
     CommentClip, DeletePagesDraft, LeftPanel, LinkOrigin, Mode, OpenOutcome, PageClip, PagePropsDraft, PasswordPrompt, PendingLink,
-    PendingRemoteLink, QuickTool, RECENT_FILES_DEFAULT, RECENT_FILES_MAX, RecentFile, RightPanel, UnlockPrompt,
+    PendingRemoteLink, QuickTool, RECENT_FILES_DEFAULT, RECENT_FILES_MAX, RecentFile, RightPanel, SafeViewFor, UnlockPrompt,
 };
 pub use tools::bulk_fields;
 use tools::calc_order_ui;
@@ -399,6 +400,10 @@ pub struct PdfCraftApp {
     pub show_page_edge_shadows: bool,
     /// View ▸ Show/Hide ▸ Rulers: horizontal and vertical rulers around the page area.
     pub show_rulers: bool,
+    /// View ▸ Cursor coordinates: the pointer's place on the page, in the status bar.
+    pub show_coordinates: bool,
+    /// View ▸ Caret browsing: a text cursor in the page's text, moved with the arrow keys (#7850).
+    pub caret_browsing: bool,
     /// How far a mouse-wheel notch scrolls.
     pub scroll_speed: scroll_speed::ScrollSpeed,
     /// Preferences ▸ Invert middle-button drag: the middle button's pan or auto-scroll moves the
@@ -512,6 +517,16 @@ pub struct PdfCraftApp {
     pub last_session: craft::platform::session::Session,
     /// What a quit that closes unsaved tabs one by one began with.
     session_keeper: craft::platform::session::SessionKeeper,
+    /// The attachment of a document that may be saved although its kind can run programs, once.
+    pub(crate) risky_attachment: Option<(DocId, usize)>,
+    /// What the administrator fixed; it wins over the choices below.
+    pub(crate) policy: app::policy::Policy,
+    /// Preferences: web and email links in documents can be opened. Off, none is.
+    pub web_links: bool,
+    /// Preferences: the sites whose links open without the question, by the host's ASCII name.
+    pub allowed_sites: Vec<String>,
+    /// Preferences: which files open in safe view (#4210).
+    pub safe_view: SafeViewFor,
     /// Preferences: reload a document when its file changes on disk (#431).
     pub reload_changed_files: bool,
     /// Preferences: ask for a newer release when the desktop app starts (#5737). Off, the app
@@ -757,6 +772,8 @@ pub struct PdfCraftApp {
     reduce_quality: pdfcraft_engine::optimize::ReduceQuality,
     /// The document the quality chooser was opened for.
     reduce_target: Option<pdfcraft_engine::DocId>,
+    /// Edit ▸ Search in a folder.
+    pub(crate) folder_search: panels::folder_search_ui::FolderSearch,
     pub(crate) optimize_jobs: optimize_ui::OptimizeJobs,
     /// Scan & OCR ▸ Enhance scanned file: the dialog's choices and the running clean-up.
     pub scan_clean_draft: scan_clean_ui::ScanCleanDraft,
@@ -854,6 +871,8 @@ pub struct PdfCraftApp {
     pub boxes_draft: pageboxes::BoxesDraft,
     /// Header & footer / watermark / background dialog state.
     pub marks_draft: marks_ui::MarksDraft,
+    /// The header, watermark and background settings kept by name.
+    pub saved_marks: dialogs::marks_saved::SavedMarks,
     /// The Update dialogs' preview page without the marks they replace.
     pub(crate) marks_preview: Option<marks_ui::MarksPreview>,
     /// An attachment's Edit description dialog, and what it was opened for.

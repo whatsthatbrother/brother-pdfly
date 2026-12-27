@@ -1330,3 +1330,20 @@ fn reuse_of_a_scale_named_by_two_generations_covers_both() {
     let refused = scale_pages(&mut doc, &[0], ScaleRequest { shared: twice, ..request(150.0, 300.0) });
     assert!(matches!(&refused, Err(OrganizeError::Invalid(m)) if m.contains("named twice")), "{refused:?}");
 }
+
+/// #7116: content that keeps its size stands where it is asked to on a turned page too, as the page is displayed: the
+/// displayed top left corner is another corner of the page's own space at every quarter turn.
+#[test]
+fn content_that_keeps_its_size_stands_in_the_displayed_corner_of_a_turned_page() {
+    for (rotate, x, y) in [(0, 0.0, 100.0), (90, 0.0, 0.0), (180, 100.0, 0.0), (270, 100.0, 100.0)] {
+        let request = ScaleRequest {
+            width: 200.0,
+            height: 200.0,
+            mode: ScaleMode::Keep(super::ScalePlace::TopLeft),
+            orientation: ScaleOrientation::Exact,
+            shared: Default::default(),
+        };
+        let p = super::plan([0.0, 0.0, 100.0, 100.0], rotate, 200.0, 200.0, &request).unwrap();
+        assert_eq!((p.scale, p.dx, p.dy), (1.0, x, y), "/Rotate {rotate}");
+    }
+}

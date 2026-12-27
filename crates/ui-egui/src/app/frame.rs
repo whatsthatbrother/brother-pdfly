@@ -42,6 +42,7 @@ impl PdfCraftApp {
         let line = self.scroll_speed.wheel_line();
         if let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) {
             crate::forms_ui::editor::take_wheel(&mut view.session.forms, ctx, line, raw);
+            view.caret_keys(ctx, &mut raw.events);
         }
         self.control_before_input(ctx);
         let typing_refused = std::mem::take(&mut self.typing_refused);

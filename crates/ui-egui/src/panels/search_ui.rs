@@ -80,6 +80,13 @@ pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     if find.query != find.case_query {
         view.rerun_find();
     }
+    super::folder_search_ui::chooser(app, ui);
+    if app.folder_search.shown() {
+        super::folder_search_ui::results(app, ui);
+        return result;
+    }
+    let page_info: &[PageInfo] = app.session.get(id).map_or(&[], |d| &d.info.pages);
+    let Some(view) = app.views.get_mut(index) else { return result };
     let Some(find) = view.find.as_ref() else { return result };
     let matches = find.matches.matches();
     let status = if find.query.trim().is_empty() {

@@ -1330,11 +1330,11 @@ title = "Highlight the current bookmark"
 area = "B"
 tier = "P2"
 milestone = "M4"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/src/panels/bookmarks.rs::the_readers_place_is_the_last_bookmark_before_the_page"]
+notes = "The last bookmark shown that starts at or before the current page is bold and in the accent colour."
 
 [[feature]]
 id = "view.attachments-panel"
@@ -1498,11 +1498,11 @@ title = "Search all PDFs in a folder"
 area = "B"
 tier = "P1"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["edit.search_folder"]
+tools = ["folder_find"]
+evidence = ["crates/automation/tests/it/automation.rs::a_folder_of_files_is_searched", "crates/ui-egui/tests/it/view.rs::a_folder_search_opens_a_file_at_the_match"]
+notes = "Edit ▸ Search in a folder and the Search panel: the page text of up to 5,000 PDFs, with the folders in the folder, in the background. No index."
 
 [[feature]]
 id = "view.search-boolean"
@@ -1685,11 +1685,11 @@ title = "Cursor coordinates"
 area = "B"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["view.coordinates"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/view.rs::the_status_bar_says_where_the_pointer_is_on_the_page"]
+notes = "View ▸ Show/Hide ▸ Cursor coordinates: in the status bar, from the page's left and top edges as shown, in the unit of Preferences."
 
 [[feature]]
 id = "view.theme-light-dark"
@@ -2628,11 +2628,11 @@ title = "Saved header/footer and watermark settings"
 area = "C"
 tier = "P2"
 milestone = "M7"
-status = "planned"
-commands = []
+status = "shipped"
+commands = ["edit.header_footer", "edit.watermark", "edit.background"]
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/marks.rs::a_saved_watermark_fills_the_dialog_again", "crates/ui-egui/src/dialogs/marks_saved.rs::settings_are_kept_by_name_through_the_settings_file_without_the_pages"]
+notes = "Header & Footer, Watermark and Background keep settings under a name, without the pages and the picked file. The tools take every setting themselves."
 
 [[feature]]
 id = "edit.bates-numbering"
@@ -2841,11 +2841,11 @@ title = "Insert pages from the clipboard"
 area = "D"
 tier = "P1"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.insert_clipboard"]
+tools = ["page_insert_file"]
+evidence = ["crates/ui-egui/src/panels/pages.rs::what_is_on_the_clipboard_goes_in_after_the_selected_page"]
+notes = "Copied pages, a picture, text or copied files, after the selected page."
 
 [[feature]]
 id = "organize.insert-from-scanner"
@@ -3057,11 +3057,11 @@ title = "Name split parts after bookmarks; never overwrite"
 area = "D"
 tier = "P2"
 milestone = "M4"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.split"]
+tools = ["doc_split"]
+evidence = ["crates/ui-egui/tests/it/editing.rs::split_at_bookmarks_with_equal_titles_keeps_every_part"]
+notes = "Parts are named after the bookmark that starts them; equal names and files already there get a number."
 
 [[feature]]
 id = "organize.split-multiple-files"
@@ -3069,11 +3069,11 @@ title = "Split multiple files in one run"
 area = "D"
 tier = "P2"
 milestone = "M13"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.split"]
+tools = ["doc_split"]
+evidence = ["crates/ui-egui/tests/it/pickers.rs::split_cuts_other_files_the_same_way"]
+notes = "Split document ▸ Split other files the same way too. Files that need a password are named and left out. The tool splits one open document at a time."
 
 [[feature]]
 id = "organize.combine-files"
@@ -3297,11 +3297,11 @@ title = "Remove white margins"
 area = "D"
 tier = "P2"
 milestone = "M4"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.trim_margins"]
+tools = ["page_trim_margins"]
+evidence = ["crates/automation/tests/it/automation.rs::a_page_changes_size_without_its_content_and_loses_its_white_margins", "crates/engine/src/margins.rs::what_is_drawn_is_found_between_the_white_and_the_clear"]
+notes = "Sets the crop box to what the page shows, with an optional margin; nothing is deleted."
 
 [[feature]]
 id = "organize.change-page-size"
@@ -3309,11 +3309,11 @@ title = "Change page size"
 area = "D"
 tier = "P2"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["page.scale"]
+tools = ["page_scale"]
+evidence = ["crates/automation/tests/it/automation.rs::a_page_changes_size_without_its_content_and_loses_its_white_margins", "crates/organize/src/scale_tests.rs::content_that_keeps_its_size_stands_in_the_displayed_corner_of_a_turned_page"]
+notes = "Scale pages ▸ Keep: another page size with the content at its own, at one of nine places."
 
 [[feature]]
 id = "organize.scale-pages"
@@ -5998,11 +5998,11 @@ title = "Pattern sets per locale"
 area = "G"
 tier = "P1"
 milestone = "M8"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["redact.search"]
+tools = ["redact_mark"]
+evidence = ["crates/redact/src/national_ids.rs::identity_numbers_are_found_by_what_is_built_into_them"]
+notes = "One European set of national identity numbers (Serbia, North Macedonia, Bosnia and Herzegovina, Montenegro, Poland, Germany, France, Spain, Italy, Albania, the United Kingdom), all looked for together; no choice of country."
 
 [[feature]]
 id = "protect.redact-partial-words"
@@ -6010,11 +6010,11 @@ title = "Redact part of a match (e.g. all but the last four digits)"
 area = "G"
 tier = "P2"
 milestone = "M8"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["redact.search"]
+tools = ["redact_mark"]
+evidence = ["crates/redact/src/patterns.rs::the_last_characters_of_a_match_can_stay", "crates/automation/tests/it/automation.rs::redaction_can_leave_the_last_digits_of_a_card"]
+notes = "Patterns (and a regular expression in redact_mark): the last 2 to 4 letters and digits stay, up to 12 in the tool."
 
 [[feature]]
 id = "protect.redact-folder"
@@ -6214,11 +6214,11 @@ title = "Block opening risky attachment types"
 area = "G"
 tier = "P1"
 milestone = "M12"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/engine/src/attachments.rs::the_last_extension_decides_and_disguises_do_not_hide_it", "crates/ui-egui/tests/it/pickers.rs::attachment_save_preserves_bytes_metadata_and_selected_destination"]
+notes = "Nothing but a PDF opens from an attachment. Saving a kind of file that runs programs is asked about first."
 
 [[feature]]
 id = "protect.url-access-control"
@@ -6226,11 +6226,11 @@ title = "Control internet access from PDFs"
 area = "G"
 tier = "P1"
 milestone = "M6"
-status = "planned"
+status = "shipped"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/tests/it/document_links.rs::an_allowed_site_opens_without_the_question"]
+notes = "Asked about each time, with sites that open without asking, or all off. No per-document rules."
 
 [[feature]]
 id = "protect.protected-view"
@@ -6238,11 +6238,11 @@ title = "Open untrusted files in a restricted view"
 area = "G"
 tier = "P2"
 milestone = "M14"
-status = "planned"
+status = "shipped"
 commands = []
-tools = []
-evidence = []
-notes = ""
+tools = ["doc_open", "doc_enable_editing"]
+evidence = ["crates/engine/src/document_actions_tests.rs::a_document_in_safe_view_runs_and_changes_nothing_until_editing_is_enabled", "crates/ui-egui/tests/it/document_links.rs::a_file_in_safe_view_follows_no_link_until_editing_is_enabled", "crates/automation/tests/it/automation.rs::safe_view_through_tools"]
+notes = "Safe view: Preferences ▸ Documents and view ▸ Open in safe view (never, files the system recorded as downloaded, all files). It turns off scripts, links, attachments and changes; it is not a separate process (#7191)."
 
 [[feature]]
 id = "protect.security-envelope"
@@ -7210,11 +7210,11 @@ title = "Create PDF from Markdown"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "shipped"
+commands = ["file.open", "create.file", "page.insert"]
+tools = ["doc_create", "doc_combine"]
+evidence = ["crates/create/src/markdown.rs::a_file_is_read_into_its_blocks", "crates/create/src/markdown.rs::nothing_runs_past_the_margins", "crates/automation/tests/it/automation.rs::a_markdown_file_becomes_a_pdf"]
+notes = "Headings (bookmarks), bold, italic, code, links, lists, task lists, quotes, code blocks, tables and rules. Pictures are named, not read. Latin, Greek and Cyrillic."
 
 [[feature]]
 id = "create.from-clipboard"

@@ -982,6 +982,15 @@ impl Drop for AttachmentDir {
     }
 }
 
+/// Saves attachment `index`, whose kind of file runs when opened, up to the picker.
+fn save_anyway(h: &mut Rig, id: pdfcraft_engine::DocId, index: usize) {
+    let ctx = h.ctx.clone();
+    h.state_mut().attachment_action(&ctx, id, index, false);
+    h.steps(2);
+    h.get_by_label("Save anyway").click();
+    h.steps(2);
+}
+
 #[test]
 fn attachment_save_preserves_bytes_metadata_and_selected_destination() {
     if crate::support::skip_without_glyphs("attachment_save_preserves_bytes_metadata_and_selected_destination", "en", "user chosen 資料.bin") {
@@ -999,14 +1008,19 @@ fn attachment_save_preserves_bytes_metadata_and_selected_destination() {
     let index = h.state().session.get(id).unwrap().info.attachments.iter().position(|a| a.name == raw_name).unwrap();
     let ctx_h = h.ctx.clone();
     h.state_mut().attachment_action(&ctx_h, id, index, false);
+    // Its kind runs when opened: asked about first, and the picker opens only on a yes.
+    h.steps(2);
+    h.get_by_label("Cancel").click();
+    h.steps(2);
+    assert!(h.files.requests().is_empty(), "no picker");
+    save_anyway(&mut h, id, index);
     h.answer(Picked::Paths(vec![chosen.clone()]));
     assert_eq!(h.files.file(&chosen).as_deref(), Some(b"hello notes".as_slice()));
     let doc = h.state().session.get(id).unwrap();
     assert_eq!(doc.info.attachments[index].name, raw_name);
     assert_eq!(doc.bytes.as_ref(), &original);
     assert_eq!(h.files.written(), vec![chosen.clone()], "only the chosen destination was written");
-    let ctx_h = h.ctx.clone();
-    h.state_mut().attachment_action(&ctx_h, id, index, false);
+    save_anyway(&mut h, id, index);
     h.answer(Picked::Cancelled);
     assert_eq!(h.files.written(), vec![chosen], "cancel did not write anything");
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0, "the scripted file service must not fall back to native writes");
@@ -1090,7 +1104,7 @@ fn a_saved_attachment_carries_the_documents_zone() {
         h.steps(2);
         let id = h.state().views.last().unwrap().id;
         let chosen = dir.0.join(format!("saved{i}.exe"));
-        h.state_mut().attachment_action(&ctx, id, 0, false);
+        save_anyway(&mut h, id, 0);
         h.answer(Picked::Paths(vec![chosen.clone()]));
         assert_eq!(std::fs::read(&chosen).unwrap(), b"hello notes");
         assert_eq!(zone_of(&chosen).as_deref(), Some(expected.as_bytes()), "document {i}");
@@ -1269,4 +1283,25 @@ fn files_written_from_an_attachment_tab_stay_inside_the_chosen_folder() {
         assert_eq!(files_written(&h), written, "{name}");
         std::fs::remove_dir_all(dir.0.join("a")).unwrap();
     }
+}
+
+/// Split takes other files along: each is cut the same way into the folder chosen, under its own name, and one that can't
+/// be opened is named while the rest are written.
+#[test]
+fn split_cuts_other_files_the_same_way() {
+    let mut h = harness(&[3]);
+    assert!(h.execute("page.split"));
+    h.steps(3);
+    h.get_by_label("Split other files the same way too (choose them next)").click();
+    h.steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Split document").get_by_label("Split").click();
+    h.steps(3);
+    h.answer(Picked::Contents(vec![("other.pdf".into(), fixture(2)), ("broken.pdf".into(), b"not a pdf".to_vec())]));
+    h.steps(2);
+    let dir = std::path::PathBuf::from("/out");
+    h.answer(Picked::Paths(vec![dir.clone()]));
+    h.steps(2);
+    let names: Vec<String> = h.files.written().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 5, "{names:?}");
+    assert!(names.contains(&"other (page 1).pdf".to_string()) && names.contains(&"other (page 2).pdf".to_string()), "{names:?}");
 }

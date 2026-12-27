@@ -236,6 +236,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     // Find and replace, in Edit text mode (the Find box's Replace row). Not ⌘H/Ctrl+H: macOS
     // takes ⌘H to hide the app, and Ctrl+H is Read mode on Windows and Linux (as in Acrobat).
     c("edit.replace", "Replace…", EDIT, Some(Shortcut::cmd_shift("H")), Modification, "replace"),
+    c("edit.search_folder", "Search in a folder…", EDIT, None, Document, "search"),
     c("edit.advanced_search", "Advanced search…", EDIT, Some(Shortcut::cmd_shift("F")), Document, "search"),
     c("view.palette", "Find tools and commands…", VIEW, Some(Shortcut::cmd("K")), Nothing, "search"),
     // Page display: View ▸ Page display and the rail's button list the base layouts as radios and
@@ -330,6 +331,15 @@ pub const COMMANDS: &[CommandSpec] = &[
         Nothing,
         "panel-left",
     ),
+    c(
+        "view.caret_browsing",
+        "Caret browsing",
+        VIEW,
+        Some(Shortcut { command: false, shift: false, mac_ctrl: false, key: "F7" }),
+        Document,
+        "text-cursor-input",
+    ),
+    c("view.coordinates", "Cursor coordinates", VIEW, None, Document, "square-dashed-mouse-pointer"),
     c("view.rulers", "Rulers", VIEW, Some(Shortcut::cmd("R")), Document, "ruler"),
     c("ui.dock.reset", "Reset side panels", VIEW, None, Nothing, "settings"),
     c("view.theme", "Switch light / dark theme", None, None, Nothing, "moon"),
@@ -480,9 +490,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("page.duplicate", "Duplicate & insert after", PAGES, None, Assembly, "copy-plus"),
     c("page.reverse", "Reverse pages", PAGES, None, Assembly, "swap_vertical"),
     c("page.crop", "Crop pages", PAGES, None, Assembly, "crop"),
+    c("page.trim_margins", "Remove white margins", PAGES, None, Assembly, "crop"),
     c("page.boxes", "Set page boxes…", PAGES, None, Assembly, "square-dashed-mouse-pointer"),
     c("page.scale", "Scale pages…", PAGES, None, ModifyAndAnnotate, "maximize"),
     c("page.insert", "Insert pages from file…", PAGES, None, Assembly, "file-input"),
+    c("page.insert_clipboard", "Insert page from clipboard", PAGES, None, Assembly, "clipboard-paste"),
     c("page.replace", "Replace pages…", PAGES, None, Assembly, "replace"),
     c("page.extract", "Extract pages…", PAGES, None, PageExtraction, "file-output"),
     c("page.split", "Split document…", PAGES, None, PageExtraction, "scissors"),

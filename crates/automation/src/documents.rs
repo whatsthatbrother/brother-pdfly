@@ -272,10 +272,17 @@ impl Automation {
         let path = self.resolve(requested, false)?;
         let bytes = read_input(&path)?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let id = self.session.open(name, Some(path.to_string_lossy().into_owned()), Arc::new(bytes), a.opt_str("password")?).map_err(failed)?;
+        let (own, bytes, password) = (Some(path.to_string_lossy().into_owned()), Arc::new(bytes), a.opt_str("password")?);
+        let id = if a.opt_bool("safe_view")?.unwrap_or(false) {
+            self.session.open_safe_view(name, own, bytes, password)
+        } else {
+            self.session.open(name, own, bytes, password)
+        }
+        .map_err(failed)?;
         let errors = self.session.take_js_errors(id);
         let doc = self.session.get(id).ok_or_else(|| failed("the document vanished"))?;
         let mut value = self.with_save_in_place(doc, summary(doc));
+        value["from_internet"] = json!(pdfcraft_platform::zone::from_internet(&path));
         if let Some(destination) = destination {
             let (applied, destination, warning) = crate::links::destination_report(doc, destination);
             value["destination_applied"] = json!(applied);
@@ -283,6 +290,18 @@ impl Automation {
             value["warning"] = json!(warning);
         }
         // warnings lists the errors of the form's scripts that ran on open, including the messages that the scripts were stopped or turned off.
+        if !errors.is_empty() {
+            value["warnings"] = json!(errors);
+        }
+        Ok(value)
+    }
+
+    /// Leave safe view, as the notice bar's Enable Editing.
+    pub(crate) fn doc_enable_editing(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        self.session.enable_editing(id).map_err(failed)?;
+        let errors = self.session.take_js_errors(id);
+        let mut value = summary(self.doc(a)?);
         if !errors.is_empty() {
             value["warnings"] = json!(errors);
         }

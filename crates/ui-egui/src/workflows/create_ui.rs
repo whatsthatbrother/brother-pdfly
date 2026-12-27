@@ -139,7 +139,7 @@ impl PdfCraftApp {
     pub(crate) fn open_converted(&mut self, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         use pdfcraft_engine::SourceKind;
         let kind = pdfcraft_engine::source_kind(name, bytes);
-        if !matches!(kind, Some(SourceKind::Image | SourceKind::Text | SourceKind::Office)) {
+        if !matches!(kind, Some(SourceKind::Image | SourceKind::Text | SourceKind::Markdown | SourceKind::Office)) {
             return None;
         }
         let is_image = matches!(kind, Some(SourceKind::Image));
@@ -217,6 +217,33 @@ impl PdfCraftApp {
                     self.notify_fmt("Couldn't create a PDF: {e}", &[("e", &e.to_string())]);
                 }
             }
+        }
+    }
+
+    /// Insert what is on the clipboard after the selected pages: copied pages, a picture (one page, its size), text or
+    /// copied files.
+    pub(crate) fn insert_from_clipboard(&mut self, ctx: &egui::Context) {
+        let sys_clip = self.read_clipboard();
+        if self.page_clipboard.as_ref().is_some_and(|c| c.superseded_by_clip.is_none() && c.matches_system_clip(&sys_clip)) {
+            self.run_command(ctx, "page.paste");
+            return;
+        }
+        if let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) {
+            view.insert_at = None;
+        }
+        let file = match sys_clip {
+            Some(Clip::Image { width, height, rgba }) => png_from_rgba(width, height, &rgba).map(|png| ("Clipboard.png".to_string(), png)),
+            Some(Clip::Text(text)) => Ok(("Clipboard.txt".to_string(), text.into_bytes())),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(Clip::Files(paths)) => {
+                self.use_paths(ctx, crate::FilePurpose::InsertPages, &paths);
+                return;
+            }
+            _ => Err(tl!("The clipboard has no image or text").to_string()),
+        };
+        match file {
+            Ok(file) => self.insert_files(ctx, vec![file]),
+            Err(e) => self.notify(e),
         }
     }
 

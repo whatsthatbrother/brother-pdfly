@@ -16553,6 +16553,11 @@ fn text_extract_says_when_a_pages_content_was_cut() {
     let cut = ok(&mut a, "doc_open", json!({ "path": "cut.pdf" }))["doc"].as_u64().unwrap();
     let out = ok(&mut a, "text_extract", json!({ "doc": cut }));
     assert_eq!(out["pages"][0]["truncated"], json!(true), "{out}");
+    // Find and Search & Redact say where a match can be missing (#3504).
+    let out = ok(&mut a, "text_find", json!({ "doc": cut, "query": "nowhere" }));
+    assert_eq!((&out["truncated_pages"], &out["complete"]), (&json!([1]), &json!(false)), "{out}");
+    let marked = a.call("redact_mark", &json!({ "doc": cut, "pattern": "phone" }));
+    assert!(matches!(&marked, Err(ToolError::Failed(m)) if m.contains("too large to be read whole")), "{marked:?}");
     let whole = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
     let out = ok(&mut a, "text_extract", json!({ "doc": whole, "pages": [1] }));
     assert!(out["pages"][0].get("truncated").is_none(), "{out}");
@@ -18299,4 +18304,131 @@ fn objects_line_up_through_the_tool() {
     assert!(matches!(a.call("object_align", &json!({ "doc": doc, "page": 1, "objects": all, "align": "left" })), Err(ToolError::Failed(_))));
     ok(&mut a, "edit_undo", json!({ "doc": doc }));
     assert_eq!(boxes(&mut a), before);
+}
+
+/// #7116: a page gets another size with its content at its own size, where it is asked to stand; and a page is cropped
+/// to what it shows.
+#[test]
+fn a_page_changes_size_without_its_content_and_loses_its_white_margins() {
+    let dir = workdir("keep-size");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    let text = |a: &mut Automation| {
+        let list = ok(a, "object_list", json!({ "doc": doc, "page": 1 }));
+        let o = list["objects"].as_array().unwrap().iter().find(|o| o["kind"] == "text").unwrap().clone();
+        let r: Vec<f64> = o["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        <[f64; 4]>::try_from(r).unwrap()
+    };
+    let size = |a: &mut Automation| {
+        let info = ok(a, "doc_info", json!({ "doc": doc }));
+        let p = &info["pages"][0];
+        (p["width"].as_f64().unwrap(), p["height"].as_f64().unwrap())
+    };
+    let ((w, h), before) = (size(&mut a), text(&mut a));
+    for (place, dx, dy) in [("center", 50.0, 100.0), ("top_left", 0.0, 0.0), ("bottom_right", 100.0, 200.0)] {
+        ok(
+            &mut a,
+            "page_scale",
+            json!({ "doc": doc, "pages": [1], "width": w + 100.0, "height": h + 200.0, "mode": "keep", "place": place, "orientation": "exact" }),
+        );
+        assert_eq!(size(&mut a), (w + 100.0, h + 200.0));
+        let now = text(&mut a);
+        let to = [before[0] + dx, before[1] + dy, before[2] + dx, before[3] + dy];
+        assert!(now.iter().zip(to).all(|(a, b)| (a - b).abs() < 0.1), "{place}: {before:?} became {now:?}");
+        ok(&mut a, "edit_undo", json!({ "doc": doc }));
+    }
+    ok(&mut a, "page_trim_margins", json!({ "doc": doc, "pages": [1], "margin": 5 }));
+    let (tw, th) = size(&mut a);
+    let now = text(&mut a);
+    assert!(tw < w && th < h, "{tw} x {th}");
+    assert!(now[0] > 0.0 && now[0] < 8.0 && now[2] < tw && now[3] < th, "the text stands in what is left: {now:?} on {tw} x {th}");
+    let again = a.call("page_trim_margins", &json!({ "doc": doc, "pages": [1], "margin": 5 }));
+    assert!(matches!(again, Err(ToolError::Failed(_))), "nothing more to take off");
+}
+
+/// A phrase is found in every PDF of a folder and the folders in it, with its page; a file that needs a password is named.
+#[test]
+fn a_folder_of_files_is_searched() {
+    let dir = workdir("folder-find");
+    let mut a = auto(&dir);
+    std::fs::create_dir_all(dir.join("inner")).unwrap();
+    std::fs::copy(dir.join("a.pdf"), dir.join("inner/c.pdf")).unwrap();
+    let doc = ok(&mut a, "doc_open", json!({ "path": "b.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "doc_protect", json!({ "doc": doc, "open_password": "open", "permissions_password": "boss" }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "locked.pdf" }));
+    let r = ok(&mut a, "folder_find", json!({ "folder": ".", "query": "page 3" }));
+    let files: Vec<&str> = r["files"].as_array().unwrap().iter().map(|f| f["file"].as_str().unwrap()).collect();
+    assert_eq!(files.len(), 2, "{r}");
+    assert!(files.contains(&"a.pdf") && files.iter().any(|f| f.ends_with("c.pdf")), "{r}");
+    assert_eq!((r["count"].as_u64(), r["files"][0]["matches"][0]["page"].as_u64()), (Some(2), Some(3)));
+    let failed = r["files_failed"].as_array().unwrap();
+    assert!(failed.len() == 1 && failed[0]["file"] == "locked.pdf" && failed[0]["error"].as_str().unwrap().contains("password"), "{r}");
+    let r = ok(&mut a, "folder_find", json!({ "folder": ".", "query": "PAGE 3", "recursive": false, "case_sensitive": true }));
+    assert_eq!(r["count"], 0);
+}
+
+/// A file opened in safe view is read, not changed, until editing is enabled.
+#[test]
+fn safe_view_through_tools() {
+    let dir = workdir("safe-view");
+    let mut a = auto(&dir);
+    let r = ok(&mut a, "doc_open", json!({ "path": "a.pdf", "safe_view": true }));
+    assert_eq!((&r["safe_view"], &r["editable"]), (&json!(true), &json!(false)), "{r}");
+    let turn = json!({ "doc": r["doc"], "pages": [1], "degrees": 90 });
+    assert!(matches!(a.call("page_rotate", &turn), Err(ToolError::Failed(_))));
+    let r = ok(&mut a, "doc_enable_editing", json!({ "doc": r["doc"] }));
+    assert_eq!((&r["safe_view"], &r["editable"]), (&json!(false), &json!(true)), "{r}");
+    ok(&mut a, "page_rotate", turn);
+}
+
+/// Step and repeat (#6649): a sheet for each page, and more pages at their own size than the paper holds is refused.
+#[test]
+fn repeating_pages_through_tools() {
+    let dir = workdir("repeat");
+    let mut a = auto(&dir);
+    let r = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }));
+    let (doc, n) = (r["doc"].as_u64().unwrap(), r["pages"].as_u64().unwrap());
+    let mut cards =
+        json!({ "doc": doc, "layout": "multiple", "order": "repeat", "actual_size": true, "gutter": 0, "path": "cards.pdf", "paper": "Tabloid" });
+    assert_eq!(ok(&mut a, "doc_print", cards.clone())["sheets"].as_u64(), Some(n));
+    cards["cols"] = json!(50);
+    cards["rows"] = json!(50);
+    assert!(matches!(a.call("doc_print", &cards), Err(ToolError::Failed(m) | ToolError::InvalidArgs(m)) if m.contains("the paper holds")));
+}
+
+/// A Markdown file becomes pages with its headings as bookmarks, its links and its tables.
+#[test]
+fn a_markdown_file_becomes_a_pdf() {
+    let dir = workdir("markdown");
+    let mut a = auto(&dir);
+    let text = "# Handover\n\nSee [the manual](https://example.org/m) or [Backups](#backups).\n\n| Site | Address |\n|---|---|\n| Head office | 10.0.0.1 |\n\n## Backups\n\nKept for ninety days.\n";
+    std::fs::write(dir.join("notes.md"), text).unwrap();
+    let doc = ok(&mut a, "doc_create", json!({ "from": "markdown", "path": "notes.md" }))["doc"].as_u64().unwrap();
+    let info = ok(&mut a, "doc_info", json!({ "doc": doc }));
+    let bookmarks = info["outline"].to_string();
+    assert!(bookmarks.contains("Handover") && bookmarks.contains("Backups"), "{bookmarks}");
+    let links = info["links"].to_string();
+    assert!(links.contains("https://example.org/m"), "{links}");
+    let page = ok(&mut a, "text_extract", json!({ "doc": doc })).to_string();
+    assert!(page.contains("Head office") && page.contains("10.0.0.1") && !page.contains("|---"), "{page}");
+    // The same file combines with others, as text files do.
+    ok(&mut a, "doc_combine", json!({ "paths": ["a.pdf", "notes.md"] }));
+}
+
+/// The last digits of a match stay readable (leave_last), and the rest is gone from the file once applied.
+#[test]
+fn redaction_can_leave_the_last_digits_of_a_card() {
+    let dir = workdir("leave-last");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Card 4111 1111 1111 1111 paid. Router 192.168.88.1 is up." }))["doc"]
+        .as_u64()
+        .unwrap();
+    let refused = a.call("redact_mark", &json!({ "doc": doc, "find": "Card", "leave_last": 2 }));
+    assert!(matches!(refused, Err(ToolError::InvalidArgs(_))), "{refused:?}");
+    assert_eq!(ok(&mut a, "redact_mark", json!({ "doc": doc, "pattern": "credit-card", "leave_last": 4 }))["marked"], 1);
+    assert_eq!(ok(&mut a, "redact_mark", json!({ "doc": doc, "pattern": "network" }))["marked"], 1);
+    ok(&mut a, "redact_apply", json!({ "doc": doc }));
+    let text = ok(&mut a, "text_extract", json!({ "doc": doc })).to_string();
+    assert!(text.contains("Card") && text.contains("1111 paid") && text.contains("is up"), "{text}");
+    assert!(!text.contains("4111") && !text.contains("1111 1111") && !text.contains("192.168"), "{text}");
 }

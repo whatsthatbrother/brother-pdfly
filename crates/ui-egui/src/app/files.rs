@@ -141,9 +141,11 @@ impl PdfCraftApp {
     pub(crate) fn schedule_open(&mut self, request: OpenRequest) -> u64 {
         let token = self.next_open_token.wrapping_add(1);
         self.next_open_token = token;
+        // Work recovered after a crash is the reader's own: it opens to go on with.
+        let safe_view = request.recovered.is_none() && self.opens_in_safe_view(request.path.as_deref());
         // A new document opens with the remembered Highlight fields, which its scripts read; the
         // session keeps the document in front's.
-        let context = self.session.open_context().with_highlight(self.highlight_fields); // PLAN: `highlight_fields` on the app (pdf-canvas-w8)
+        let context = self.session.open_context().with_highlight(self.highlight_fields).with_safe_view(safe_view);
         let job = open_worker::Job {
             context,
             name: request.name.clone(),
@@ -344,6 +346,28 @@ impl PdfCraftApp {
         }
     }
 
+    /// Whether the file at `path` opens in safe view. A document without a file doesn't: it was made here, or taken
+    /// out of one whose attachments open only once it is trusted.
+    fn opens_in_safe_view(&self, path: Option<&str>) -> bool {
+        match (self.safe_view, path) {
+            (crate::SafeViewFor::Off, _) | (_, None) => false,
+            (crate::SafeViewFor::All, Some(_)) => true,
+            #[cfg(not(target_arch = "wasm32"))]
+            (crate::SafeViewFor::Internet, Some(path)) => pdfcraft_platform::zone::from_internet(std::path::Path::new(path)),
+            #[cfg(target_arch = "wasm32")]
+            (crate::SafeViewFor::Internet, Some(_)) => false,
+        }
+    }
+
+    /// Whether document `id` is in safe view, where links, attachments and scripts are off: says so.
+    pub(crate) fn safe_view_refuses(&mut self, id: DocId) -> bool {
+        let refused = self.session.get(id).is_some_and(|d| d.in_safe_view());
+        if refused {
+            self.notify(tl!("Links, attachments and scripts are off in safe view. Choose Enable editing if you trust this file."));
+        }
+        refused
+    }
+
     /// Open `bytes` on this thread: ask for a password if the document needs one, else add it
     /// as a tab (in front when `activate`).
     fn try_open(
@@ -358,7 +382,8 @@ impl PdfCraftApp {
         use pdfcraft_render::OpenError;
         // A new document opens with the remembered Highlight fields, which its scripts read; the
         // session keeps the document in front's.
-        let context = self.session.open_context().with_highlight(self.highlight_fields);
+        let safe_view = self.opens_in_safe_view(path.as_deref());
+        let context = self.session.open_context().with_highlight(self.highlight_fields).with_safe_view(safe_view);
         let prepared = match context.prepare_open(name, path.clone(), bytes.clone(), password) {
             Ok(prepared) => prepared,
             Err(e @ (OpenError::NeedsPassword | OpenError::WrongPassword)) => {
@@ -556,8 +581,16 @@ impl PdfCraftApp {
     /// already open in). Only bytes that are a PDF open, whatever the file's name says; anything
     /// else asked to open is offered to save.
     pub fn attachment_action(&mut self, ctx: &egui::Context, doc: DocId, index: usize, open: bool) {
+        if self.safe_view_refuses(doc) {
+            return;
+        }
         let Some(d) = self.session.get(doc) else { return };
         let Some(att) = d.info.attachments.get(index).cloned() else { return };
+        // A file of a kind the system runs is saved only after asking (Acrobat blocks these outright).
+        if self.risky_attachment.take() != Some((doc, index)) && pdfcraft_engine::attachments::runs_when_opened(&safe_file_name(&att.name, "")) {
+            self.ask_risky_attachment(doc, index, &att.name);
+            return;
+        }
         let data = pdfcraft_render::attachment_data(&d.bytes, d.password.as_deref(), &att);
         #[cfg(not(target_arch = "wasm32"))]
         let source = d.path.clone();
@@ -752,7 +785,7 @@ impl PdfCraftApp {
     /// Open portfolio `doc`'s attachment `index` in a tab of its own when its bytes are a PDF,
     /// whatever its name. A file of another kind, or one that can't be read, stays in the list.
     fn open_portfolio_initial(&mut self, ctx: &egui::Context, doc: DocId, index: usize) {
-        let Some(d) = self.session.get(doc) else { return };
+        let Some(d) = self.session.get(doc).filter(|d| !d.in_safe_view()) else { return };
         let Some(att) = d.info.attachments.get(index).cloned() else { return };
         let Ok(bytes) = pdfcraft_render::attachment_data(&d.bytes, d.password.as_deref(), &att) else { return };
         if pdfcraft_engine::source_kind(&att.name, &bytes) != Some(pdfcraft_engine::SourceKind::Pdf) {

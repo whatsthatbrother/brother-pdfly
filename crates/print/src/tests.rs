@@ -90,7 +90,13 @@ fn page_selection() {
 /// and the numbers apart from it, and says itself in English exactly as the error prints itself.
 #[test]
 fn wordings_are_said() {
-    let mistakes = [PrintError::NoPages, PrintError::OutOfRange(7, 5), PrintError::NotAPage("x".into()), PrintError::TooManySelected(1_000)];
+    let mistakes = [
+        PrintError::NoPages,
+        PrintError::OutOfRange(7, 5),
+        PrintError::NotAPage("x".into()),
+        PrintError::TooManySelected(1_000),
+        PrintError::TooManyCells { across: 2, down: 5 },
+    ];
     for e in &mistakes {
         assert_eq!(e.said(&in_english), e.to_string(), "{e:?} says itself in English the way it prints itself");
     }
@@ -310,6 +316,43 @@ fn booklets_pair_pages_for_folding() {
         layout(&sizes, &settings((0..6).collect(), Layout::Booklet { subset: BookletSubset::FrontOnly, binding: Binding::Right, creep: 0.0 }))
             .unwrap();
     assert_eq!(sheet_pages(&front), [vec![0], vec![2, 5]], "right binding mirrors the spread");
+}
+
+/// Step and repeat (#6649): each page fills its own sheet, at its own size, as many times as the paper holds whichever way
+/// it is turned; the cells don't touch the edges, and the crop marks stay outside them.
+#[test]
+fn a_card_repeats_at_its_own_size_as_often_as_it_fits() {
+    let card = (252.0, 144.0);
+    let of = |layout: Layout, cells: Cells| Settings { cells, ..settings(vec![0, 1], layout) };
+    let repeat = |grid: Layout| match grid {
+        Layout::Multiple { cols, rows, per_sheet, border, auto_rotate, custom, .. } => {
+            Layout::Multiple { cols, rows, per_sheet, order: PageOrder::Repeat, border, auto_rotate, custom }
+        }
+        other => other,
+    };
+    let cells = Cells { gutter: 0.0, actual_size: true, crop_marks: true };
+    let sheets = layout(&[card, card], &of(repeat(Layout::multiple(2)), cells)).unwrap();
+    assert_eq!(sheets.len(), 2, "one for each page");
+    let first = &sheets[0];
+    // Upright the paper holds 2 by 5; turned, 3 by 4.
+    assert_eq!((first.placed.len(), first.size.0 > first.size.1), (12, true));
+    assert!(sheet_pages(&sheets)[1].iter().all(|p| *p == 1));
+    let boxes: Vec<[f64; 4]> = first.placed.iter().map(|p| p.matrix.bbox(p.clip)).collect();
+    for b in &boxes {
+        assert!((b[2] - b[0] - card.0).abs() < 0.01 && (b[3] - b[1] - card.1).abs() < 0.01, "its own size: {b:?}");
+        assert!(b[0] >= MARGIN - 0.1 && b[1] >= MARGIN - 0.1 && b[2] <= first.size.0 - MARGIN + 0.1 && b[3] <= first.size.1 - MARGIN + 0.1);
+        for l in &first.lines {
+            let apart = l[2] <= b[0] || l[0] >= b[2] || l[3] <= b[1] || l[1] >= b[3];
+            assert!(apart, "a mark {l:?} runs over a card {b:?}");
+        }
+    }
+    assert!(!first.lines.is_empty());
+    let too_many = layout(&[card, card], &of(repeat(Layout::grid(4, 5).unwrap()), cells));
+    assert!(matches!(too_many, Err(PrintError::TooManyCells { .. })), "{too_many:?}");
+    let wide = Cells { gutter: 40.0, ..Cells::default() };
+    let apart = layout(&[card, card], &of(Layout::grid(2, 1).unwrap(), wide)).unwrap();
+    let [a, b] = [0, 1].map(|i| apart[0].placed[i].matrix.bbox(apart[0].placed[i].clip));
+    assert!(b[0] - a[2] >= 40.0 - 0.1, "{a:?} {b:?}");
 }
 
 /// #6777: creep moves each sheet's pages toward the fold by its place from the outside, and clips

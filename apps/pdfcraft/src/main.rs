@@ -762,6 +762,7 @@ fn app_creator<'a>(
         app.apply_settings(settings.get());
         app.show_side_tabs_once();
         app.attach_settings(settings);
+        app.attach_policy(pdfcraft_ui_egui::Policy::of_this_computer());
         #[cfg(target_os = "windows")]
         if let Some(window) = cc.winit_window() {
             window_placement::restore(window, cc.storage, cc.egui_ctx.zoom_factor());

@@ -70,6 +70,12 @@ impl PdfCraftApp {
     ///
     /// This is the seed of the UI control channel (M3.9): the same verbs become `ui.set` calls.
     pub fn set_option(&mut self, ctx: &egui::Context, key: &str, value: &str) -> Result<(), String> {
+        let done = self.set_chosen_option(ctx, key, value);
+        self.enforce_policy();
+        done
+    }
+
+    fn set_chosen_option(&mut self, ctx: &egui::Context, key: &str, value: &str) -> Result<(), String> {
         let view = self.active.and_then(|i| self.views.get_mut(i));
         match (key, view) {
             ("hotbar-tools", _) => self.hotbar.set_tools(value)?,
@@ -484,6 +490,23 @@ impl PdfCraftApp {
                 };
             }
             ("ui-scale", _) => self.ui_scale = ui_scale::parse(value)?,
+            // `--safe-view internet`: files the system recorded as downloaded open in safe view.
+            ("safe-view", _) => {
+                self.safe_view = match value {
+                    "off" => crate::SafeViewFor::Off,
+                    "internet" => crate::SafeViewFor::Internet,
+                    "all" => crate::SafeViewFor::All,
+                    _ => return Err("safe-view must be off, internet or all".into()),
+                };
+            }
+            // `--web-links false`: no web or email link of a document opens.
+            ("web-links", _) => {
+                self.web_links = match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err("web-links must be true or false".into()),
+                };
+            }
             // `--secured-notice false`: no notice above the pages that a document is secured.
             ("secured-notice", _) => {
                 self.show_secured_notice = match value {

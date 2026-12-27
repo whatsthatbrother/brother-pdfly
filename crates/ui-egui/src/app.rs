@@ -35,6 +35,7 @@ mod links;
 #[cfg(any(target_os = "macos", test))]
 mod metal_fullscreen;
 pub(crate) mod picks;
+pub mod policy;
 mod prefs;
 // Reloading a document whose file changed on disk; the web watches no files.
 #[cfg(not(target_arch = "wasm32"))]
@@ -302,6 +303,7 @@ impl PdfCraftApp {
             verify_jobs: queue(&host, &wake, "pdfcraft-ocr-verify"),
             action_jobs: queue(&host, &wake, "pdfcraft-actions"),
             space_audit_jobs: queue(&host, &wake, "pdfcraft-space-audit"),
+            folder_search: crate::panels::folder_search_ui::FolderSearch::new(queue(&host, &wake, "pdfcraft-folder-search")),
             optimize_jobs: queue(&host, &wake, "pdfcraft-optimize"),
             scan_cleans: queue(&host, &wake, "pdfcraft-scan-clean"),
             compares: queue(&host, &wake, "pdfcraft-compare"),
@@ -383,6 +385,8 @@ impl PdfCraftApp {
             custom_reading_colors: None,
             show_page_edge_shadows: true,
             show_rulers: false,
+            caret_browsing: false,
+            show_coordinates: false,
             scroll_speed: scroll_speed::ScrollSpeed::default(),
             invert_middle_drag: false,
             animation_effects: craft::theme::MotionChoice::System,
@@ -435,6 +439,11 @@ impl PdfCraftApp {
             last_session: Default::default(),
             session_keeper: Default::default(),
             reload_changed_files: true,
+            safe_view: Default::default(),
+            web_links: true,
+            policy: Default::default(),
+            risky_attachment: None,
+            allowed_sites: Vec::new(),
             update_check_at_start: true,
             last_update_prompt_day: None,
             at_exit: None,
@@ -594,6 +603,7 @@ impl PdfCraftApp {
             text_style_draft: Default::default(),
             boxes_draft: Default::default(),
             marks_draft: Default::default(),
+            saved_marks: Default::default(),
             marks_preview: None,
             attachment_description: None,
             page_scale_doc: None,
@@ -1001,6 +1011,7 @@ impl PdfCraftApp {
         self.auto_ocr_scanned_page(ctx);
         self.poll_ocr(ctx);
         self.poll_optimize();
+        self.poll_folder_search();
         self.poll_scan_clean();
         self.poll_compare(ctx);
         self.poll_redact_search(ctx);

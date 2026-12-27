@@ -47,7 +47,7 @@ impl Automation {
                 };
                 (name, self.session.create_from_images_with(&images, resolution, Self::image_page(a)?).map_err(failed)?)
             }
-            "text" => {
+            from @ ("text" | "markdown") => {
                 let (title, text) = match (a.opt_str("text")?, a.opt_str("path")?) {
                     (Some(t), _) => ("Text".to_string(), t.to_string()),
                     (None, Some(p)) => {
@@ -55,12 +55,14 @@ impl Automation {
                         let t = read_input(&path)?;
                         (path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), pdfcraft_engine::decode_text(&t))
                     }
-                    (None, None) => return Err(ToolError::InvalidArgs("text needs `text` or `path`".into())),
+                    (None, None) => return Err(ToolError::InvalidArgs(format!("{from} needs `text` or `path`"))),
                 };
                 // The page font is Helvetica/WinAnsi, or the bundled Inter face for Latin, Greek and
                 // Cyrillic letters WinAnsi lacks: text neither can draw is refused (with its line)
                 // by `pdfcraft_create::from_text`, as for every other caller.
-                let bytes = self.session.create_from_text(&title, &text).map_err(|e| match e {
+                let created =
+                    if from == "markdown" { self.session.create_from_markdown(&title, &text) } else { self.session.create_from_text(&title, &text) };
+                let bytes = created.map_err(|e| match e {
                     pdfcraft_engine::EditError::Create(pdfcraft_engine::CreateError::Invalid(m)) => ToolError::InvalidArgs(m),
                     e => failed(e),
                 })?;
@@ -166,7 +168,7 @@ impl Automation {
 
     /// The pages and size a `page_scale` or `page_scale_shared_measures` call names.
     fn scale_args(&self, a: &Args) -> Result<(Vec<usize>, pdfcraft_engine::ScaleRequest)> {
-        use pdfcraft_engine::{ScaleMode, ScaleOrientation, ScaleRequest};
+        use pdfcraft_engine::{ScaleMode, ScaleOrientation, ScalePlace, ScaleRequest};
         let n = self.doc(a)?.info.pages.len();
         let pages = match a.opt_ints("pages")? {
             Some(_) => self.pages(a, "pages")?,
@@ -181,6 +183,18 @@ impl Automation {
         let mode = match a.opt_str("mode")? {
             None | Some("fit") => ScaleMode::Fit,
             Some("fill") => ScaleMode::Fill,
+            Some("keep") => ScaleMode::Keep(match a.opt_str("place")?.unwrap_or("center") {
+                "center" => ScalePlace::Center,
+                "top_left" => ScalePlace::TopLeft,
+                "top" => ScalePlace::Top,
+                "top_right" => ScalePlace::TopRight,
+                "left" => ScalePlace::Left,
+                "right" => ScalePlace::Right,
+                "bottom_left" => ScalePlace::BottomLeft,
+                "bottom" => ScalePlace::Bottom,
+                "bottom_right" => ScalePlace::BottomRight,
+                other => return Err(ToolError::InvalidArgs(format!("unknown place {other:?}"))),
+            }),
             Some(m) => return Err(ToolError::InvalidArgs(format!("unknown mode {m:?}"))),
         };
         let orientation = match a.opt_str("orientation")? {
@@ -189,6 +203,19 @@ impl Automation {
             Some(o) => return Err(ToolError::InvalidArgs(format!("unknown orientation {o:?}"))),
         };
         Ok((pages, ScaleRequest { width, height, mode, orientation, shared: shared_choice(a)? }))
+    }
+
+    /// Pages ▸ Remove white margins.
+    pub(crate) fn page_trim_margins(&mut self, a: &Args) -> Result<Value> {
+        let doc = self.doc(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let edit = doc.trim_margins(&pages, a.opt_num("margin")?.unwrap_or(0.0)).map_err(crate::failed)?;
+        let mut out = self.apply(a, edit)?;
+        out["page_sizes"] = json!(self.doc(a)?.info.pages.iter().map(|p| [p.width, p.height]).collect::<Vec<_>>());
+        Ok(out)
     }
 
     pub(crate) fn page_scale(&mut self, a: &Args) -> Result<Value> {

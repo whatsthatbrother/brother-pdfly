@@ -287,6 +287,7 @@ pub(crate) fn summary(d: &Document) -> Value {
         "dirty": d.dirty,
         "editable": d.read_only_reason.is_none(),
         "read_only_reason": d.read_only_reason,
+        "safe_view": d.in_safe_view(),
         "encrypted": d.info.encrypted,
         "undo": d.can_undo(),
         "redo": d.can_redo(),

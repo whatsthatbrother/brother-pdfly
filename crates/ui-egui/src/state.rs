@@ -2,6 +2,18 @@
 use super::open_worker;
 use super::{DocId, DocView, comments, fill_sign, measure_ui, prepare};
 
+/// Preferences: which files open in safe view (#4210): to be read, their scripts, links and
+/// attachments off, until editing is enabled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SafeViewFor {
+    #[default]
+    Off,
+    /// The files the system recorded as downloaded.
+    Internet,
+    All,
+}
+
 /// Top-level workspace modes (Acrobat's mode bar).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]

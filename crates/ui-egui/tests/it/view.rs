@@ -3341,3 +3341,119 @@ fn a_page_whose_content_was_cut_is_named_in_a_notice() {
     let state = crate::control::ok(&mut h, &client, "ui.state", serde_json::json!({}));
     assert_eq!(state["active"]["cut_pages"], serde_json::json!([1]), "{state}");
 }
+
+/// Edit ▸ Search in a folder: the Search panel lists the matches of every file, and a click opens the file at one.
+#[test]
+fn a_folder_search_opens_a_file_at_the_match() {
+    let dir = std::env::temp_dir().join(format!("brother-folder-search-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.pdf"), crate::support::fixtures::pdf_pages(4)).unwrap();
+    let files = craft::host::ScriptedFiles::answering([craft::host::Picked::Paths(vec![dir.clone()])]);
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::support::test_app(crate::support::host_with_files(files));
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "open.pdf", None, crate::support::fixtures::pdf_pages(1)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    assert!(h.execute("edit.advanced_search"));
+    h.run_steps(3);
+    h.state_mut().views[0].find.as_mut().unwrap().query = "brown".into();
+    assert!(h.execute("edit.search_folder"));
+    assert!(crate::support::step_until(&mut h, |h| h.query_by_label_contains("4 matches in 1 of 1 files").is_some()), "every page has one");
+    let row = h.query_all_by_label_contains("Page 3: ").next().expect("the third page's match");
+    row.click();
+    assert!(crate::support::step_until(&mut h, |h| h.state().views.len() == 2 && h.state().views[1].current() == 2), "opened at page 3");
+    assert_eq!(h.state().views[1].find.as_ref().unwrap().query, "brown");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Caret browsing (#7850): F7 puts a cursor in the text that the arrows move, Shift selects with and that goes on to the
+/// next page; F7 again gives the arrows back to the page.
+#[test]
+fn a_caret_moves_and_selects_through_the_pages_text() {
+    use egui::{Key, Modifiers};
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "text.pdf", None, crate::support::fixtures::pdf_pages(2)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    let selected = |h: &egui_kittest::Harness<'static, PdfCraftApp>| h.state().views[0].selected_text();
+    let word = if cfg!(target_os = "macos") { Modifiers::ALT } else { Modifiers::COMMAND };
+    let read = |h: &mut egui_kittest::Harness<'static, PdfCraftApp>, page: usize| {
+        crate::support::wait_until(h, "the page's text", |app| app.views[0].glyph_screen_pos(page, 0).is_some());
+        h.run_steps(3);
+    };
+    h.key_press(Key::F7);
+    read(&mut h, 0);
+    for _ in 0..3 {
+        h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
+        h.run_steps(1);
+    }
+    assert_eq!(selected(&h).as_deref(), Some("The"));
+    h.key_press_modifiers(Modifiers::SHIFT | word, Key::ArrowRight);
+    h.key_press_modifiers(Modifiers::SHIFT | word, Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!(selected(&h).as_deref(), Some("The quick "), "from the word's end to the next one's start, then to the third's");
+    h.key_press(Key::End);
+    h.key_press(Key::ArrowRight);
+    h.run_steps(2);
+    read(&mut h, 1);
+    assert_eq!((selected(&h), h.state().views[0].current()), (None, 1), "on to the second page, nothing selected");
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run_steps(2);
+    assert_eq!(selected(&h).as_deref(), Some("The quick brown fox"));
+    h.key_press(Key::F7);
+    h.run_steps(2);
+    h.key_press(Key::ArrowLeft);
+    h.run_steps(4);
+    assert_eq!(h.state().views[0].current(), 0, "the page's key again");
+}
+
+/// Find text and redact names the pages it couldn't read whole (#3504): "No matches" alone would read as nothing left.
+#[test]
+fn a_redaction_search_names_the_pages_it_could_not_read_whole() {
+    let _gpu = gpu();
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "cut.pdf", None, cut_content_pdf()).unwrap();
+        app
+    });
+    h.run_steps(2);
+    assert!(h.execute("redact.search"));
+    h.run_steps(2);
+    h.state_mut().redact_search.text = "Name".into();
+    let ctx = h.ctx.clone();
+    h.state_mut().redact_search(&ctx);
+    h.run_steps(3);
+    assert_eq!((h.state().redact_search.found, h.state().redact_search.unread.as_slice()), (Some(0), [0].as_slice()));
+    h.get_by_label_contains("couldn't be read whole");
+}
+
+/// View ▸ Cursor coordinates: the pointer's distance from the page's left and top edges, in the unit chosen.
+#[test]
+fn the_status_bar_says_where_the_pointer_is_on_the_page() {
+    let mut h = egui_kittest::Harness::builder().with_size(crate::support::WINDOW).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "text.pdf", None, crate::support::fixtures::pdf_pages(1)).unwrap();
+        app
+    });
+    h.run_steps(4);
+    h.state_mut().units = pdfcraft_ui_egui::units::Unit::Points;
+    assert!(h.execute("view.coordinates"));
+    h.run_steps(2);
+    h.get_by_label("Point at a page");
+    // The page is 300 by 200 points: a quarter across and halfway down it.
+    let page = h.state().views[0].page_screen_rect(0).unwrap();
+    h.hover_at(egui::pos2(page.min.x + page.width() * 0.25, page.min.y + page.height() * 0.5));
+    h.run_steps(3);
+    h.get_by_label("From the left 75.0, from the top 100.0 pt");
+}

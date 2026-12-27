@@ -28,7 +28,30 @@ pub enum PageOrder {
     VerticalReversed,
     /// Single-sided sheets: cut into cell piles, then stack them in row-major order.
     CutStack,
+    /// Every cell of a sheet holds the same page, one sheet for each page: cards, labels, tickets.
+    Repeat,
 }
+
+/// How the cells of a [`Layout::Multiple`] grid stand on the sheet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cells {
+    /// Points between two cells, 0 to [`MAX_GUTTER`].
+    pub gutter: f64,
+    /// The pages keep their own size, the first one's for every cell, and the grid stands in the middle of the sheet.
+    /// Without a custom grid as many cells as fit are laid out, on the sheet turned whichever way holds more.
+    pub actual_size: bool,
+    /// Short lines around the grid that a cutter follows, at the edges of every column and row.
+    pub crop_marks: bool,
+}
+
+impl Default for Cells {
+    fn default() -> Self {
+        Self { gutter: 6.0, actual_size: false, crop_marks: false }
+    }
+}
+
+/// The widest gap between two cells of a grid, in points (two inches).
+pub const MAX_GUTTER: f64 = 144.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BookletSubset {
@@ -170,6 +193,8 @@ pub struct Settings {
     pub paper: (f64, f64),
     pub orientation: Orientation,
     pub layout: Layout,
+    /// For [`Layout::Multiple`]: the gaps, size and crop marks of its cells.
+    pub cells: Cells,
     pub content: Content,
     /// For [`Layout::Label`], per source page: the area to keep (display space) and whether its
     /// text runs bottom-to-top (so a quarter turn clockwise makes it upright). `None` or a
@@ -227,6 +252,7 @@ impl Default for Settings {
             paper: PAPERS[0].1,
             orientation: Orientation::Auto,
             layout: Layout::default(),
+            cells: Cells::default(),
             content: Content::default(),
             raster: None,
             crops: Vec::new(),

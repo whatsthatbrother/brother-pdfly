@@ -712,6 +712,8 @@ impl PdfCraftApp {
             }
             "view.full_screen_with_menu_bar" => self.toggle_full_screen_with_menu_bar(),
             "view.read_mode" => self.switch_mode(ctx, if self.mode == Mode::Read { Mode::AllTools } else { Mode::Read }, false),
+            "view.coordinates" => self.show_coordinates = !self.show_coordinates,
+            "view.caret_browsing" => self.caret_browsing = !self.caret_browsing,
             "view.rulers" => self.show_rulers = !self.show_rulers,
             "view.split" => self.toggle_split(ctx),
             crate::viewer_prefs::TOGGLE => self.toggle_interface(),
@@ -791,6 +793,7 @@ impl PdfCraftApp {
                 }
             }
             "page.insert" => self.insert_from_file_dialog(),
+            "page.insert_clipboard" => self.insert_from_clipboard(ctx),
             "page.replace" => self.replace_pages_dialog(),
             "page.copy" => self.copy_pages(ctx, false),
             "page.cut" => self.copy_pages(ctx, true),
@@ -816,6 +819,7 @@ impl PdfCraftApp {
                 }
                 self.notify_tr("Drag a rectangle on a page to crop it; double-click a page for Set Page Boxes");
             }
+            "page.trim_margins" => self.trim_margins(ctx),
             "page.boxes" => self.open_page_boxes(ctx, false),
             "page.scale" => self.open_page_scale(ctx),
             "page.extract" => self.open_extract(ctx),
@@ -920,6 +924,10 @@ impl PdfCraftApp {
                 self.left = crate::LeftPanel::Tool("edit");
                 self.reveal_tools();
                 self.notify_tr("Click text or an image to edit it");
+            }
+            "edit.search_folder" => {
+                self.execute(ctx, "edit.advanced_search");
+                self.search_folder();
             }
             "edit.advanced_search" => {
                 if let Some(i) = self.active {

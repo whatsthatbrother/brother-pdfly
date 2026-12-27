@@ -328,6 +328,46 @@ impl Automation {
     /// as bounded warnings; `complete` requires both no continuation and no failed pages.
     /// `stop_at_limit` drops that lookahead: the search ends at the `limit`th match, so a lone match
     /// never sends it to the end of the document, and `next` is only where to resume (#5328).
+    /// Edit ▸ Search in a folder.
+    pub(crate) fn folder_find(&mut self, a: &Args) -> Result<Value> {
+        let folder = self.resolve(a.str("folder")?, false)?;
+        if !folder.is_dir() {
+            return Err(ToolError::InvalidArgs("folder must be a folder".into()));
+        }
+        let query = pdfcraft_engine::FolderQuery {
+            text: a.str("query")?.to_owned(),
+            case_sensitive: a.opt_bool("case_sensitive")?.unwrap_or(false),
+            whole_words: a.opt_bool("whole_words")?.unwrap_or(false),
+        };
+        let mut left = usize::try_from(a.opt_int("limit")?.unwrap_or(500)).unwrap_or(500).clamp(1, 5000);
+        let (files, more) = pdfcraft_engine::pdfs_in(&folder, a.opt_bool("recursive")?.unwrap_or(true));
+        let (mut found, mut failed, mut count) = (Vec::new(), Vec::new(), 0_usize);
+        for path in &files {
+            let shown = path.strip_prefix(&folder).unwrap_or(path).to_string_lossy().into_owned();
+            // Every file is held to the read folder on its own, wherever the listing found it.
+            let read = self.resolve(&path.to_string_lossy(), false).map_err(|e| e.to_string());
+            match read.and_then(|path| pdfcraft_engine::search_file(&path, &query, &|| false)) {
+                Ok(hits) if hits.count > 0 => {
+                    count += hits.count;
+                    let list: Vec<Value> = hits
+                        .hits
+                        .iter()
+                        .take(left)
+                        .map(|h| json!({ "page": h.page + 1, "before": h.before, "text": h.found, "after": h.after }))
+                        .collect();
+                    left -= list.len();
+                    found.push(json!({ "file": shown, "count": hits.count, "matches": list, "pages_failed": hits.failed_pages }));
+                }
+                Ok(_) => {}
+                Err(why) if failed.len() < 100 => failed.push(json!({ "file": shown, "error": why })),
+                Err(_) => {}
+            }
+        }
+        Ok(
+            json!({ "files_searched": files.len(), "files_with_matches": found.len(), "count": count, "files": found, "files_failed": failed, "more_files": more }),
+        )
+    }
+
     pub(crate) fn text_find(&mut self, a: &Args) -> Result<Value> {
         self.text_find_with(a, &mut extract_parallel)
     }
@@ -354,6 +394,8 @@ impl Automation {
         let mut warnings = Vec::new();
         let mut warning_count = 0usize;
         let mut response_text = 0usize;
+        // Pages whose content is past what is read of a page: a match there can be missing.
+        let mut cut_pages = Vec::new();
         // A search that stops at its limit starts with one page, so a match on it reads nothing
         // more; the batches still double for a match further in.
         let (mut first, mut batch) = (start, if stop_at_limit { 1 } else { FIND_FIRST_BATCH });
@@ -375,6 +417,9 @@ impl Automation {
                         continue;
                     }
                 };
+                if text.truncated {
+                    cut_pages.push(p + 1);
+                }
                 let skip_here = if p == start { skip } else { 0 };
                 // One extra match proves that the caller needs a continuation. Include skipped
                 // matches on the starting page when bounding the temporary per-page result.
@@ -406,9 +451,12 @@ impl Automation {
             first = end;
             batch = batch.saturating_mul(2).min(FIND_MAX_BATCH);
         }
-        let mut out = json!({ "query": query, "count": matches.len(), "complete": next.is_none() && warning_count == 0, "matches": matches,
+        let mut out = json!({ "query": query, "count": matches.len(), "complete": next.is_none() && warning_count == 0 && cut_pages.is_empty(), "matches": matches,
             "warnings_truncated": warning_count > warnings.len(), "warning_count": warning_count, "warnings": warnings });
         if let Some(o) = out.as_object_mut() {
+            if !cut_pages.is_empty() {
+                o.insert("truncated_pages".into(), json!(cut_pages));
+            }
             if let Some(next) = next {
                 o.insert("next".into(), next);
             }

@@ -149,6 +149,10 @@ impl PdfCraftApp {
             last_views: json_text(&self.last_views_to_save()),
             system_title_bar: Some(self.title_bar_choice == TitleBarPref::System),
             reload_changed_files: Some(self.reload_changed_files),
+            safe_view: Some(self.safe_view),
+            web_links: Some(self.web_links),
+            allowed_sites: Some(self.allowed_sites.clone()),
+            saved_marks: Some(self.saved_marks.clone()),
             update_check_at_start: Some(self.update_check_at_start),
             last_update_prompt_day: self.last_update_prompt_day,
             show_secured_notice: Some(self.show_secured_notice),
@@ -211,6 +215,8 @@ impl PdfCraftApp {
             fill_text_color: Some(self.fill_text_color),
             show_page_edge_shadows: Some(self.show_page_edge_shadows),
             show_rulers: Some(self.show_rulers),
+            caret_browsing: Some(self.caret_browsing),
+            show_coordinates: Some(self.show_coordinates),
             fill_text_border: Some(self.fill_text_default.width),
             fill_text_border_shape: Some(self.fill_text_default.shape.name().to_string()),
             // Absent is "the text's colour": TOML has no null.
@@ -385,6 +391,18 @@ impl PdfCraftApp {
         if let Some(on) = s.system_title_bar {
             // The window follows in the next frame (`prepare_raw_input`).
             self.title_bar_choice = if on { TitleBarPref::System } else { TitleBarPref::Integrated };
+        }
+        if let Some(on) = s.web_links {
+            self.web_links = on;
+        }
+        if let Some(saved) = &s.saved_marks {
+            self.saved_marks.clone_from(saved);
+        }
+        if let Some(sites) = &s.allowed_sites {
+            self.allowed_sites.clone_from(sites);
+        }
+        if let Some(safe_view) = s.safe_view {
+            self.safe_view = safe_view;
         }
         if let Some(on) = s.reload_changed_files {
             self.reload_changed_files = on;
@@ -575,6 +593,12 @@ impl PdfCraftApp {
         }
         if let Some(show) = b.show_page_edge_shadows {
             self.show_page_edge_shadows = show;
+        }
+        if let Some(on) = b.show_coordinates {
+            self.show_coordinates = on;
+        }
+        if let Some(on) = b.caret_browsing {
+            self.caret_browsing = on;
         }
         if let Some(show) = b.show_rulers {
             self.show_rulers = show;

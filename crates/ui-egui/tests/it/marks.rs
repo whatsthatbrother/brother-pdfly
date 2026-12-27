@@ -1093,3 +1093,33 @@ fn a_picture_behind_the_page_is_covered_where_the_page_paints() {
     assert_eq!(shown_at(&h, on_page(page, 150.0, 380.0)), egui::Color32::WHITE, "above the picture, white paper");
     assert_eq!(shown_at(&h, on_page(page, 150.0, 20.0)), egui::Color32::WHITE, "below the picture, white paper");
 }
+
+/// Settings saved under a name in the dialog fill it again in another document, and are remembered.
+#[test]
+fn a_saved_watermark_fills_the_dialog_again() {
+    let mut h = harness();
+    h.execute("edit.watermark");
+    h.steps(2);
+    type_into(&mut h, WATERMARK_TEXT, "INTERNAL");
+    h.get_by_label("Name for these settings").focus();
+    h.steps(1);
+    h.get_by_label("Name for these settings").type_text("Office");
+    h.steps(2);
+    h.get_by_label("Save settings").click();
+    h.steps(3);
+    let saved = h.state().settings_snapshot();
+    type_into(&mut h, WATERMARK_TEXT, "SOMETHING ELSE");
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Add Watermark").get_by_label("Cancel").click();
+    h.steps(3);
+
+    let mut h = harness();
+    h.state_mut().apply_settings(&saved);
+    h.execute("edit.watermark");
+    h.steps(2);
+    assert_ne!(fields(&h, MarkKind::Watermark).text("wm.text"), Some("INTERNAL"));
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Saved settings").click();
+    h.steps(3);
+    h.get_by_role(egui::accesskit::Role::ListBox).get_by_label("Office").click();
+    h.steps(3);
+    assert_eq!(fields(&h, MarkKind::Watermark).text("wm.text"), Some("INTERNAL"));
+}

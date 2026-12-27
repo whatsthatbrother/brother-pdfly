@@ -12,9 +12,14 @@ pub enum Pattern {
     Ssn,
     Date,
     Iban,
+    /// National identity numbers of European countries, checked as each country builds them.
+    NationalId,
+    /// IP and MAC addresses.
+    Network,
 }
 
-pub const PATTERNS: [Pattern; 6] = [Pattern::Phone, Pattern::Email, Pattern::CreditCard, Pattern::Ssn, Pattern::Date, Pattern::Iban];
+pub const PATTERNS: [Pattern; 8] =
+    [Pattern::Phone, Pattern::Email, Pattern::CreditCard, Pattern::Ssn, Pattern::Date, Pattern::Iban, Pattern::NationalId, Pattern::Network];
 
 impl Pattern {
     pub fn label(self) -> &'static str {
@@ -25,6 +30,8 @@ impl Pattern {
             Pattern::Ssn => "Social Security Numbers",
             Pattern::Date => "Dates",
             Pattern::Iban => "IBAN Numbers",
+            Pattern::NationalId => "National ID Numbers (Europe)",
+            Pattern::Network => "IP and MAC Addresses",
         }
     }
 
@@ -36,6 +43,8 @@ impl Pattern {
             Pattern::Ssn => "ssn",
             Pattern::Date => "date",
             Pattern::Iban => "iban",
+            Pattern::NationalId => "national-id",
+            Pattern::Network => "network",
         }
     }
 
@@ -655,6 +664,8 @@ pub fn find(pattern: Pattern, text: &[char]) -> Vec<Range<usize>> {
         Pattern::Ssn => ssn,
         Pattern::Date => date,
         Pattern::Iban => iban,
+        Pattern::NationalId => crate::national_ids::national_id,
+        Pattern::Network => crate::national_ids::network_address,
     };
     if !matches!(pattern, Pattern::Phone | Pattern::CreditCard | Pattern::Ssn) {
         return scan(f, text);
@@ -678,6 +689,24 @@ pub fn find(pattern: Pattern, text: &[char]) -> Vec<Range<usize>> {
         out.sort_by_key(|r| r.start);
     }
     out
+}
+
+/// The most characters of a match that can be left visible.
+pub const MAX_KEPT: usize = 12;
+
+/// `found` without its last `keep` letters and digits, which stay readable: the last four digits of a card. A match with
+/// no more than those is taken whole, as leaving all of it would redact nothing.
+pub fn leave_last(text: &[char], found: Range<usize>, keep: usize) -> Range<usize> {
+    let mut left = keep.min(MAX_KEPT);
+    let mut end = found.end.min(text.len());
+    while end > found.start && left > 0 {
+        end -= 1;
+        if text.get(end).is_some_and(|c| c.is_alphanumeric()) {
+            left -= 1;
+        }
+    }
+    let covers = text.get(found.start..end).is_some_and(|rest| rest.iter().any(|c| c.is_alphanumeric()));
+    if covers { found.start..end } else { found }
 }
 
 /// The most entries a word list keeps (Find Text ▸ Multiple words or phrases).
@@ -709,6 +738,18 @@ mod tests {
         let list = word_list(&many);
         assert_eq!((list.len(), list.last().map(String::as_str)), (MAX_WORDS, Some("w999")));
         assert!(word_list("").is_empty());
+    }
+
+    #[test]
+    fn the_last_characters_of_a_match_can_stay() {
+        let left = |text: &str, keep: usize| {
+            let c: Vec<char> = text.chars().collect();
+            c[leave_last(&c, 0..c.len(), keep)].iter().collect::<String>()
+        };
+        assert_eq!(left("4111 1111 1111 1234", 4), "4111 1111 1111 ");
+        assert_eq!(left("4111-1111-1111-12-34", 4), "4111-1111-1111-");
+        assert_eq!(left("1234", 4), "1234", "nothing would be redacted: all of it is");
+        assert_eq!(left("ada@example.org", 0), "ada@example.org");
     }
 
     fn found(p: Pattern, s: &str) -> Vec<String> {

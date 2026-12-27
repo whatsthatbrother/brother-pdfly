@@ -2,8 +2,8 @@
 //! (removing what they cover for good) or clear them.
 
 use pdfcraft_engine::{
-    Edit, HIDDEN, Hidden, NewAnnotation, REDACT_MAX_WORDS, REDACT_VALIDATORS, REDACTION_CODE_SETS, RedactPattern, RedactRegex, RedactValidator,
-    RedactionCodeSet, Shape, Style, find_pattern, rect_quad, redact_word_list, redacted_file_name, redaction_matches,
+    Edit, HIDDEN, Hidden, NewAnnotation, REDACT_MAX_KEPT, REDACT_MAX_WORDS, REDACT_VALIDATORS, REDACTION_CODE_SETS, RedactPattern, RedactRegex,
+    RedactValidator, RedactionCodeSet, Shape, Style, find_pattern, leave_last, rect_quad, redact_word_list, redacted_file_name, redaction_matches,
 };
 use pdfcraft_render::PageText;
 use serde_json::{Value, json};
@@ -74,8 +74,20 @@ impl Automation {
         if a.get("validate").is_some() && a.get("regex").is_none() {
             return Err(ToolError::InvalidArgs("validate applies only to regex".into()));
         }
+        let keep = match a.opt_int("leave_last")? {
+            None => 0,
+            Some(_) if a.get("pattern").is_none() && a.get("regex").is_none() => {
+                return Err(ToolError::InvalidArgs("leave_last applies only to pattern or regex".into()));
+            }
+            Some(n) => usize::try_from(n)
+                .ok()
+                .filter(|n| *n <= REDACT_MAX_KEPT)
+                .ok_or_else(|| ToolError::InvalidArgs(format!("leave_last must be 0 to {REDACT_MAX_KEPT}")))?,
+        };
         // Per searched word or phrase: how many marks it made.
         let mut matched_words: Vec<(String, usize)> = Vec::new();
+        // Pages whose text was cut at the limits of what is read: matches may be left there.
+        let mut unread: Vec<usize> = Vec::new();
         if a.get("rect").is_some() {
             let page = self.page(a)?;
             let info = &self.doc(a)?.info.pages[page];
@@ -133,14 +145,19 @@ impl Automation {
                 let hits = redaction_matches(&info.pages[p], &readings, |text| match (&user_re, pattern) {
                     (Some(re), _) => {
                         let found = text.find_with(|chars| {
-                            re.find(chars).unwrap_or_else(|_| {
+                            let found = re.find(chars).unwrap_or_else(|_| {
                                 too_many.set(true);
                                 Vec::new()
-                            })
+                            });
+                            found.into_iter().map(|r| leave_last(chars, r, keep)).collect()
                         });
                         found.into_iter().map(|h| (None, h)).collect()
                     }
-                    (None, Some(pat)) => text.find_with(|chars| find_pattern(pat, chars)).into_iter().map(|h| (None, h)).collect(),
+                    (None, Some(pat)) => text
+                        .find_with(|chars| find_pattern(pat, chars).into_iter().map(|r| leave_last(chars, r, keep)).collect())
+                        .into_iter()
+                        .map(|h| (None, h))
+                        .collect(),
                     (None, None) => needles
                         .iter()
                         .enumerate()
@@ -162,6 +179,10 @@ impl Automation {
                     }
                 }
             }
+            unread = pages.iter().zip(&texts).filter(|(_, text)| text.truncated).map(|(p, _)| p + 1).collect();
+            if marks.is_empty() && !unread.is_empty() {
+                return Err(failed(format!("nothing matched, but pages {unread:?} are too large to be read whole: look at them yourself")));
+            }
             if marks.is_empty() {
                 return Err(failed("nothing matched, so nothing was marked"));
             }
@@ -182,6 +203,9 @@ impl Automation {
         out["marked"] = json!(count);
         out["pages_marked"] = json!(marks.iter().map(|m| m.0 + 1).collect::<std::collections::BTreeSet<_>>());
         out["marks_pending"] = json!(self.doc(a)?.redaction_marks());
+        if !unread.is_empty() {
+            out["unread_pages"] = json!(unread);
+        }
         if a.get("words").is_some() {
             out["matched_words"] = json!(matched_words.iter().map(|(w, n)| json!({ "word": w, "marked": n })).collect::<Vec<_>>());
         }

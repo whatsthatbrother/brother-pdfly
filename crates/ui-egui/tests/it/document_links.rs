@@ -1317,3 +1317,58 @@ fn relative_links_use_the_base_and_quad_points_limit_where_a_link_is_active() {
     click_at(&mut h, on);
     assert_eq!(h.state().pending_link, pending("https://example.org/first-word", LinkOrigin::Link));
 }
+
+/// Safe view (#4210): a file opened in it says so, follows no link out of it and can't be edited; Enable
+/// editing opens it in the same tab as any other.
+#[test]
+fn a_file_in_safe_view_follows_no_link_until_editing_is_enabled() {
+    let _gpu = gpu();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.pdf");
+    std::fs::write(&path, fixture()).unwrap();
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.set_option(&egui::Context::default(), "safe-view", "all").unwrap();
+        app.open_path(path.to_str().unwrap());
+        app
+    });
+    assert!(crate::support::step_until(&mut h, |h| h.state().views.len() == 1 && h.state().views[0].page_screen_rect(0).is_some()));
+    h.run_steps(4);
+    let editable = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(h.state().views[0].id).unwrap().editable();
+    assert!(!editable(&h));
+    click_link(&mut h);
+    assert_eq!(h.state().pending_link, None, "the link stays shut");
+    h.get_by_label("Enable editing").click();
+    h.run_steps(4);
+    assert!(editable(&h) && h.state().views.len() == 1);
+    assert!(h.query_by_label("Enable editing").is_none());
+    click_link(&mut h);
+    assert_eq!(h.state().pending_link, pending(LINK_URL, LinkOrigin::Link));
+}
+
+/// A site the reader allows opens at once from then on, a link's click only: a button is still asked about. With
+/// web links off nothing opens.
+#[test]
+fn an_allowed_site_opens_without_the_question() {
+    let _gpu = gpu();
+    let mut h = harness();
+    click_link(&mut h);
+    h.get_by_label("Always open this site").click();
+    assert_eq!(crate::support::step_collecting_urls(&mut h, 4), [LINK_URL]);
+    assert_eq!(h.state().allowed_sites, ["example.org"]);
+    let r = h.state().views[0].page_screen_rect(0).unwrap();
+    let at = egui::pos2(r.min.x + r.width() * 0.5, r.min.y + r.height() * (1.0 - 325.0 / 400.0));
+    for button in [true, false] {
+        h.event(egui::Event::PointerMoved(at));
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: button, modifiers: Default::default() });
+    }
+    assert_eq!(crate::support::step_collecting_urls(&mut h, 4), [LINK_URL], "no question");
+    click_field(&mut h, "web");
+    assert_eq!(h.state().pending_link, pending(BUTTON_URL, LinkOrigin::Button), "the same site, but not a link");
+    h.state_mut().pending_link = None;
+    h.set_option("web-links", "false").unwrap();
+    click_link(&mut h);
+    assert!(h.state().pending_link.is_none() && crate::support::step_collecting_urls(&mut h, 2).is_empty());
+}

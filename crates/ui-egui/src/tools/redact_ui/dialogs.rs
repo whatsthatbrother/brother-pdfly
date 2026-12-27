@@ -230,6 +230,15 @@ fn search_rows(ui: &mut Ui, d: &mut SearchDraft, import: &mut bool) {
                     d.pattern = p;
                 }
             });
+            let kept: Vec<Entry<usize>> = [(0, tl!("None")), (2, tl!("The last 2")), (3, tl!("The last 3")), (4, tl!("The last 4"))]
+                .into_iter()
+                .map(|(n, label)| Entry::new(n, label))
+                .collect();
+            Field::new(tl!("Leave letters and digits readable")).enabled(mode == SearchMode::Patterns).show(ui, |ui, _| {
+                if let Some(n) = Select::new(tl!("Leave letters and digits readable"), Bind::given(d.keep), &kept).show(ui).value().copied() {
+                    d.keep = n;
+                }
+            });
         });
         let phrase_or_words = mode != SearchMode::Patterns;
         Checkbox::new(Bind::bound(&mut d.whole_words)).label(tl!("Whole words only")).enabled(phrase_or_words).show(ui);
@@ -242,6 +251,11 @@ fn search_rows(ui: &mut Ui, d: &mut SearchDraft, import: &mut bool) {
                 crate::i18n::fmt(tl!("{n} match(es) marked for redaction."), &[("n", &n.to_string())])
             };
             Text::new(line).show(ui);
+        }
+        if !d.unread.is_empty() {
+            let pages = d.unread.iter().take(20).map(|p| (p + 1).to_string()).collect::<Vec<_>>().join(", ");
+            let line = tl!("These pages couldn't be read whole, so text to redact may be left on them. Look at them yourself: {pages}");
+            Text::new(crate::i18n::fmt(line, &[("pages", &pages)])).tone(craft::theme::variant::Tone::Bad).show(ui);
         }
     });
 }

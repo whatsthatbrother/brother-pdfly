@@ -8,6 +8,26 @@
 - **Accessibility check:** a rule about tables, lists, headings or form fields says "Nothing to check" when the document has none. It said
   "Passed".
 
+- **Split document** can split other files the same way in one go.
+- **Cursor coordinates**, in View, says in the status bar where the pointer is on the page, in your unit.
+- **Find text and redact:** two new patterns, European national ID numbers (known by their check digits) and IP and MAC addresses, and the last
+  2 to 4 characters of a match can stay readable. A page too large to be read whole is named, as text may be left there; Find and the command line
+  say so too.
+- **Markdown files** (`.md`) open as PDF, and go into Combine and Insert pages: headings become bookmarks, with lists, check boxes, tables, code
+  and links.
+- **Insert page from clipboard** puts a copied picture, text or page after the selected page.
+- **Print ▸ Multiple** can repeat each page over its sheet, keep pages at actual size and fit as many as the paper holds, set the space between
+  them and draw crop marks: business cards, labels and tickets. Save as PDF makes the sheets a file.
+- **Header & Footer, Watermark and Background** keep their settings under a name, to use again in other documents.
+- **Caret browsing**, F7 or View: a text cursor in the page. The arrow keys move it by letters, words, lines and on to the next page, and
+  Shift selects.
+- **Settings for administrators:** a `policy.json` beside the program fixes scripts, updates, safe view and web links for everybody on the
+  computer. See `docs/administrators.md`.
+- **Attachments that can run programs**, such as `.exe` and `.lnk`, are saved only after you say so.
+- **Safe view** opens a file to be read only, with its scripts, links and attachments off, until you choose Enable editing. Preferences ▸
+  Documents and view ▸ Open in safe view: never, files from the internet, or all files.
+- **Links to a site you trust** can open without the question: "Always open this site". Preferences lists the sites, and can turn off all web
+  and email links.
 - **Print ▸ Pages with comments** prints only the pages somebody commented on.
 - **Repeat on other pages**, in a comment's menu, copies the selected comments, a redaction mark among them, to the same place on the pages
   chosen.
@@ -56,6 +76,10 @@
 
 - **Lines and shapes the page draws**, such as a table's rules or a watermark of outlined letters, are selected in Edit with a click or an
   area, and moved, copied and deleted, with the text around them or alone.
+- **Search in a folder** (Edit menu, and the Search panel) finds a phrase in every PDF of a folder; a click on a match opens the file there.
+- **Bookmarks:** the one you are reading in is highlighted.
+- **Scale pages ▸ Keep** gives a page another size and leaves the content at its own, in the middle, at an edge or in a corner.
+- **Remove white margins** crops pages to what they show.
 - **Align and space out** what is selected together in Edit: text, pictures and lines, by an edge, the middle, or with the same space between.
 - **Your own shortcuts:** Help ▸ Keyboard shortcuts changes the keys of every command. **Single keys pick tools** when that is on in
   Preferences: S for a sticky note, U to highlight, L for a line and so on.

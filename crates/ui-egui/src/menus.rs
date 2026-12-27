@@ -154,6 +154,7 @@ const EDIT: &[&str] = &[
     "edit.find",
     "edit.replace",
     "edit.advanced_search",
+    "edit.search_folder",
     SEP,
     "app.preferences",
 ];
@@ -171,7 +172,7 @@ const DISPLAY: &[&str] = &[
     "view.fit_one_page",
 ];
 const THEMES: &[&str] = &["view.theme.system", "view.theme.light", "view.theme.dark"];
-const SHOW_HIDE: &[&str] = &["view.rulers"];
+const SHOW_HIDE: &[&str] = &["view.rulers", "view.coordinates", "view.caret_browsing"];
 const PANES: &[&str] = &["view.side_panel", "view.tools_pane", "view.split"];
 const PANE_COMMANDS: &[&str] = &["comment.list", "form.fields", "ui.dock.reset"];
 const MODES: &[&str] = &["view.full_screen", "view.full_screen_with_menu_bar", "view.read_mode", crate::viewer_prefs::TOGGLE];
@@ -180,6 +181,7 @@ const PAGES: &[&str] = &[
     SEP,
     "page.insert_blank",
     "page.insert",
+    "page.insert_clipboard",
     "page.replace",
     "page.extract",
     "page.split",
@@ -194,6 +196,7 @@ const PAGES: &[&str] = &[
     SEP,
     "page.crop",
     "page.boxes",
+    "page.trim_margins",
     "page.scale",
     "page.number",
     "page.properties",
@@ -768,7 +771,7 @@ mod tests {
                 vec!["comment.copy", "comment.paste"],
                 vec!["edit.column_select", "edit.snapshot"],
                 vec!["edit.attach", "form.clear"],
-                vec!["edit.find", "edit.replace", "edit.advanced_search"],
+                vec!["edit.find", "edit.replace", "edit.advanced_search", "edit.search_folder"],
                 vec!["app.preferences"],
             ]
         );

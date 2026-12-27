@@ -39,6 +39,41 @@ pub enum ScaleMode {
     Fit,
     /// The content covers the page; what overflows is outside the new boxes (not removed).
     Fill,
+    /// The content keeps its size, at this place of the page. What doesn't fit is hidden, not removed.
+    Keep(ScalePlace),
+}
+
+/// Where content that keeps its size stands on its new page, as displayed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScalePlace {
+    #[default]
+    Center,
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl ScalePlace {
+    /// How far right and up of the spare room it stands, from 0 to 1.
+    fn shares(self) -> [f64; 2] {
+        use ScalePlace::*;
+        let x = match self {
+            TopLeft | Left | BottomLeft => 0.0,
+            Top | Center | Bottom => 0.5,
+            TopRight | Right | BottomRight => 1.0,
+        };
+        let y = match self {
+            BottomLeft | Bottom | BottomRight => 0.0,
+            Left | Center | Right => 0.5,
+            TopLeft | Top | TopRight => 1.0,
+        };
+        [x, y]
+    }
 }
 
 /// How the size is turned against each page.
@@ -160,8 +195,20 @@ fn plan(source: [f64; 4], rotate: i64, width: f64, height: f64, req: &ScaleReque
     let scale = match req.mode {
         ScaleMode::Fit => fx.min(fy),
         ScaleMode::Fill => fx.max(fy),
+        ScaleMode::Keep(_) => 1.0,
     };
-    let p = Placement { scale, dx: (uw - scale * sw) / 2.0 - scale * source[0], dy: (uh - scale * sh) / 2.0 - scale * source[1], size: [uw, uh] };
+    // The spare room is shared as displayed, so a turned page's shares are turned back.
+    let [right, up] = match req.mode {
+        ScaleMode::Keep(place) => place.shares(),
+        ScaleMode::Fit | ScaleMode::Fill => [0.5, 0.5],
+    };
+    let [sx, sy] = match rotate.rem_euclid(360) {
+        90 => [1.0 - up, right],
+        180 => [1.0 - right, 1.0 - up],
+        270 => [up, 1.0 - right],
+        _ => [right, up],
+    };
+    let p = Placement { scale, dx: (uw - scale * sw) * sx - scale * source[0], dy: (uh - scale * sh) * sy - scale * source[1], size: [uw, uh] };
     [p.scale, p.dx, p.dy, p.size[0], p.size[1]].iter().all(real).then_some(p).filter(|p| p.scale > 0.0)
 }
 

@@ -21,6 +21,7 @@ pub struct OpenContext {
     highlight: bool,
     captions: Arc<StatusCaptions>,
     xfa_time_scale: u32,
+    safe_view: bool,
 }
 
 /// A fully prepared document that has not yet been registered in a session.
@@ -52,6 +53,13 @@ impl OpenContext {
         self
     }
 
+    /// safe view (#4210): the document opens to be read. None of its scripts run and it can't be
+    /// changed until [`Session::enable_editing`] opens it as any other.
+    pub fn with_safe_view(mut self, on: bool) -> Self {
+        self.safe_view = on;
+        self
+    }
+
     /// Prepare a document without mutating the session that supplied this context.
     pub fn prepare_open(
         &self,
@@ -76,6 +84,7 @@ impl Session {
             highlight: self.field_highlight,
             captions: self.captions.clone(),
             xfa_time_scale: self.xfa_time_scale.unwrap_or(1),
+            safe_view: false,
         }
     }
 
@@ -113,6 +122,25 @@ impl Session {
     pub fn open(&mut self, name: impl Into<String>, path: Option<String>, bytes: Arc<Vec<u8>>, password: Option<&str>) -> Result<DocId, OpenError> {
         let prepared = self.prepare_open(name, path, bytes, password)?;
         Ok(self.commit_open(prepared))
+    }
+
+    /// [`Session::open`] in safe view (see [`OpenContext::with_safe_view`]).
+    pub fn open_safe_view(
+        &mut self,
+        name: impl Into<String>,
+        path: Option<String>,
+        bytes: Arc<Vec<u8>>,
+        password: Option<&str>,
+    ) -> Result<DocId, OpenError> {
+        let prepared = self.open_context().with_safe_view(true).prepare_open(name, path, bytes, password)?;
+        Ok(self.commit_open(prepared))
+    }
+
+    /// Leave safe view: the document opens again as any other, under the same id. Its opening
+    /// scripts run and it can be edited. Nothing happens to a document that isn't protected.
+    pub fn enable_editing(&mut self, id: DocId) -> Result<(), OpenError> {
+        let Some(held) = self.get(id).and_then(|d| d.safe_view.clone()) else { return Ok(()) };
+        self.reopen(id, held.file, held.password.as_deref(), false)
     }
 
     /// What [`OpenContext::prepare_open`] runs inside its panic guard: read, decrypt and lay out
@@ -223,7 +251,7 @@ impl Session {
             _ => None,
         };
         let (bytes, info, cos) = match (&xfa, cos) {
-            (Some(_), Ok(Ok(cos))) if !context.js_off => match xfa_template.clone() {
+            (Some(_), Ok(Ok(cos))) if !context.js_off && !context.safe_view => match xfa_template.clone() {
                 Some(tpl) => {
                     let mut work = cos.clone();
                     let pages = info.pages.len();
@@ -311,6 +339,9 @@ impl Session {
             document.js_output.errors.push(XFA_SCRIPTS_OFF.into());
         }
         note_warnings(&mut document.xfa_warnings, &xfa_warnings);
+        if context.safe_view {
+            document.protect();
+        }
         Ok(PreparedDocument { document })
     }
 
@@ -424,6 +455,7 @@ impl Session {
             xfa_warnings: Vec::new(),
             edit_notices: Vec::new(),
             alpha: Default::default(),
+            safe_view: None,
         }
     }
 }
