@@ -29,6 +29,8 @@ pub mod catalog;
 pub mod commands;
 mod comments;
 pub mod compare;
+#[cfg(not(target_arch = "wasm32"))]
+mod confine;
 mod copy_image;
 mod folder_search;
 mod margins;
@@ -197,7 +199,7 @@ use protection::unrestricted;
 pub use protection::{Changes, Printing, Protection, SecuritySummary};
 pub use rename::{RenameError, new_file_name, rename_target};
 pub use session::{CombineFields, Session};
-pub use sources::{CombineSource, Combined, combine_source_check, mark_source_check, office_to_pdf, source_page_count};
+pub use sources::{CombineSource, Combined, combine_source_check, mark_source_check, office_to_pdf, safe_to_read, source_page_count};
 use sources::{open_source, open_source_with};
 #[cfg(test)]
 use test_hooks::{

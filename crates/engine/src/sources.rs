@@ -56,8 +56,25 @@ pub(crate) fn import_pdf_comments(doc: &mut pdfcraft_cos::Document, src: &pdfcra
     Ok(())
 }
 
+/// Whether another file may be read in this process: in the app a helper tries it first (`trial`).
+fn tried(bytes: &Arc<Vec<u8>>, password: Option<&str>) -> Result<(), SourceProblem> {
+    safe_to_read(bytes, password).map_err(SourceProblem::Unreadable)
+}
+
+/// `Err` with the reason when reading `bytes` would end this process: in the app a helper tries a file first.
+pub fn safe_to_read(bytes: &Arc<Vec<u8>>, password: Option<&str>) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (bytes, password);
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::trial::check(&crate::Session::default().open_context(), bytes, password, || false)
+}
+
 /// Parse another PDF to import comments from, whatever its permissions allow.
 pub(crate) fn comment_source(bytes: &Arc<Vec<u8>>) -> Result<pdfcraft_cos::Document, SourceProblem> {
+    tried(bytes, None)?;
     match std::panic::catch_unwind(|| pdfcraft_cos::Document::open(bytes.clone())) {
         Ok(Ok(d)) => Ok(d),
         Ok(Err(pdfcraft_cos::CosError::NeedsPassword)) => Err(SourceProblem::Password),
@@ -88,6 +105,7 @@ fn source_document_if(
     password: Option<&str>,
     permitted: impl Fn(&pdfcraft_cos::Document) -> bool,
 ) -> Result<pdfcraft_cos::Document, SourceProblem> {
+    tried(bytes, password)?;
     match std::panic::catch_unwind(|| pdfcraft_cos::Document::open_with_password(bytes.clone(), password)) {
         Ok(Ok(d)) if !permitted(&d) => Err(SourceProblem::NotPermitted),
         Ok(Ok(d)) => Ok(d),
@@ -120,6 +138,7 @@ pub fn mark_source_check(bytes: &Arc<Vec<u8>>) -> Result<(), SourceProblem> {
 /// The number of pages of `bytes`, opened with `password` (user or owner) if given, whatever
 /// its permissions allow; `None` when it can't be read.
 pub fn source_page_count(bytes: &Arc<Vec<u8>>, password: Option<&str>) -> Option<usize> {
+    tried(bytes, password).ok()?;
     let doc = std::panic::catch_unwind(|| pdfcraft_cos::Document::open_with_password(bytes.clone(), password)).ok()?.ok()?;
     pdfcraft_organize::page_count(&doc).ok()
 }

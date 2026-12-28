@@ -74,7 +74,25 @@ impl OpenContext {
         bytes: Arc<Vec<u8>>,
         password: Option<&str>,
     ) -> Result<PreparedDocument, OpenError> {
+        self.prepare_open_unless(name, path, bytes, password, || false)
+    }
+
+    /// [`Self::prepare_open`], given up once `cancelled`. In the app a helper process tries the file first
+    /// ([`crate::trial`]), and one that ends the helper isn't opened.
+    pub fn prepare_open_unless(
+        &self,
+        name: impl Into<String>,
+        path: Option<String>,
+        bytes: Arc<Vec<u8>>,
+        password: Option<&str>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<PreparedDocument, OpenError> {
         let name = name.into();
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::trial::check(self, &bytes, password, &cancelled).map_err(OpenError::Unsupported)?;
+        if cancelled() {
+            return Err(OpenError::Unsupported("the open was cancelled".into()));
+        }
         guard(|| Session::prepare_open_unguarded(self, name, path, bytes, password))
             .unwrap_or_else(|m| Err(OpenError::Invalid(format!("reading it failed unexpectedly ({m})"))))
     }

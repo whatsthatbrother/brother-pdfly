@@ -1,13 +1,13 @@
-//! Pages for the window are drawn in a process of their own (#7191), so a page that stops the
-//! program stops that helper instead of the window with every open document.
+//! In the app, documents are read and their pages drawn in a process of their own (#7191), so a page
+//! that stops the program stops that helper instead of the window with every open document.
 //!
 //! `catch_unwind` holds back a panic. It doesn't hold back what ends the whole process: a stack
 //! that overflows, memory that can't be had, or a fault in a decoder that uses `unsafe`.
 //!
-//! [`draw_page`] borrows a helper, this program started again ([`serve`]), for one page. The helper
-//! keeps the document for the next one, so a page isn't read out of the whole file each time. It has
-//! one page at a time, so when it ends, that page ended it: the page is tried once more, and then
-//! answered with an error.
+//! [`PageRenderer`] and [`RenderPool`](super::RenderPool) borrow a helper, this program started again
+//! ([`serve`]), for one page. The helper keeps the document for the next one, so a page isn't read out
+//! of the whole file each time. It has one page at a time, so when it ends, that page ended it: the
+//! page is tried once more, and then answered with an error.
 //!
 //! A program that didn't call [`draw_apart`] (the CLI, tests, the web) draws in its own process.
 
@@ -17,16 +17,18 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
-use super::{PageRenderer, Pixels, RenderConfig, RenderRequest, RenderedPage, RequestKind, lock};
+use crate::PageText;
+use crate::text::TextFilter;
+
+use super::{PageRenderer, Pixels, RenderConfig, RenderRequest, RenderWarning, RenderedPage, RequestKind, lock};
 
 mod wire;
-use wire::{Answer, Request};
+use wire::{Answer, Question, Request};
 
-/// The most helpers at once, and those kept while nothing is drawn.
-const MAX_HELPERS: usize = 4;
+/// Helpers kept while nothing is drawn.
 const MAX_IDLE: usize = 2;
 /// Every helper holds the file: a large one has fewer.
-const MAX_HELD_BYTES: usize = 256 << 20;
+const MAX_HELD_BYTES: usize = 512 << 20;
 /// A helper nobody asks anything lets its document go after this long.
 const KEEP_FOR: Duration = Duration::from_secs(30);
 /// A document this many pages of which end the helper isn't drawn any further.
@@ -40,12 +42,12 @@ type Start = Arc<dyn Fn() -> std::io::Result<Command> + Send + Sync>;
 
 static HELPERS: Helpers = Helpers::none();
 
-/// Draw pages for the window in helpers from now on: `start` makes the command whose process calls
+/// Read and draw documents in helpers from now on: `start` makes the command whose process calls
 /// [`serve`]. One is started at once, so the first page doesn't wait for it.
 pub fn draw_apart(start: impl Fn() -> std::io::Result<Command> + Send + Sync + 'static) {
     HELPERS.use_from_now(Arc::new(start));
     let warm = || {
-        if let Some(helper) = HELPERS.borrow(0, None) {
+        if let Some(helper) = HELPERS.borrow(0, true, None) {
             HELPERS.give_back(helper);
         }
     };
@@ -54,13 +56,23 @@ pub fn draw_apart(start: impl Fn() -> std::io::Result<Command> + Send + Sync + '
     }
 }
 
-/// One page of the document `bytes` for the window, drawn in a helper where there is one. Never panics.
-pub fn draw_page(bytes: &Arc<Vec<u8>>, config: &RenderConfig, request: RenderRequest) -> RenderedPage {
-    HELPERS.draw(bytes, config, request).unwrap_or_else(|| PageRenderer::new(bytes.clone(), config.clone()).render(request))
+/// How many helpers work at once: as many as there are processors, as each export thread has one.
+fn most_helpers() -> usize {
+    std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get).clamp(2, 8)
 }
 
-/// The helper's side of a [`draw_apart`] command: draws what it is asked for until the app is gone.
-pub fn serve(input: impl Read, output: impl Write + Send) -> std::io::Result<()> {
+/// What a helper is doing, for the one that watches how much memory it takes.
+#[derive(Clone, Copy, Debug)]
+pub enum Work {
+    /// Reads or draws, holding a file of this many bytes.
+    On(usize),
+    /// Waits to be asked.
+    Done,
+}
+
+/// The helper's side of a [`draw_apart`] command: draws what it is asked for until the app is gone, and tells
+/// `watch` when it works.
+pub fn serve(input: impl Read, output: impl Write + Send, watch: impl Fn(Work) + Send) -> std::io::Result<()> {
     let mut input = BufReader::new(input);
     let (tx, requests) = channel::<Request>();
     std::thread::scope(|scope| {
@@ -70,14 +82,20 @@ pub fn serve(input: impl Read, output: impl Write + Send) -> std::io::Result<()>
             let mut output = BufWriter::with_capacity(PIPE, output);
             wire::write_begun(&mut output)?;
             let mut document: Option<PageRenderer> = None;
+            let mut size = 0;
             loop {
                 match requests.recv_timeout(KEEP_FOR) {
-                    Ok(Request::Open { config, bytes }) => document = Some(PageRenderer::new(bytes, config)),
-                    Ok(Request::Draw(request)) => {
-                        #[cfg(test)]
-                        tests::end_on_some_page(request);
-                        let page = document.as_mut().map(|document| Box::new(document.render(request)));
-                        wire::write_answer(&mut output, &page.map_or(Answer::NoDocument, Answer::Page))?;
+                    Ok(Request::Open { config, bytes }) => {
+                        size = bytes.len();
+                        watch(Work::On(size));
+                        document = Some(PageRenderer::new(bytes, config));
+                        watch(Work::Done);
+                    }
+                    Ok(Request::Ask(question)) => {
+                        watch(Work::On(size));
+                        let answer = document.as_mut().map_or(Answer::NoDocument, |document| answer(document, question));
+                        watch(Work::Done);
+                        wire::write_answer(&mut output, &answer)?;
                     }
                     Err(RecvTimeoutError::Timeout) => document = None,
                     Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -95,6 +113,19 @@ pub fn serve(input: impl Read, output: impl Write + Send) -> std::io::Result<()>
         }
         drawing.join().unwrap_or_else(|_| Err(std::io::Error::other("drawing ended")))
     })
+}
+
+fn answer(document: &mut PageRenderer, question: Question) -> Answer {
+    match question {
+        Question::Draw(request) => {
+            #[cfg(test)]
+            tests::end_on_some_page(request);
+            Answer::Drawn(Box::new(document.render(request)))
+        }
+        Question::Pages => Answer::Pages(document.pages()),
+        Question::Text(page, filter) => Answer::Text(document.filtered_text(page, filter)),
+        Question::Svg(page) => Answer::Svg(document.svg(page)),
+    }
 }
 
 /// A running helper. Dropping it ends it.
@@ -123,18 +154,17 @@ impl Helper {
     }
 
     /// `Err` once the helper has ended.
-    fn draw(&mut self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, request: RenderRequest) -> std::io::Result<RenderedPage> {
+    fn ask(&mut self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, question: &Question) -> std::io::Result<Answer> {
         for _ in 0..2 {
             if !self.holds(bytes, config) {
                 wire::write_request(&mut self.to, &Request::Open { config: config.clone(), bytes: bytes.clone() })?;
                 self.document = Some((Arc::downgrade(bytes), config.clone()));
             }
-            wire::write_request(&mut self.to, &Request::Draw(request))?;
+            wire::write_request(&mut self.to, &Request::Ask(question.clone()))?;
             match wire::read_answer(&mut self.from)? {
-                Answer::Page(page) if page.request == request => return Ok(*page),
-                Answer::Page(_) => return Err(std::io::Error::other("the answer to another question")),
                 // It let the document go meanwhile.
                 Answer::NoDocument => self.document = None,
+                answer => return Ok(answer),
             }
         }
         Err(std::io::Error::other("the helper doesn't keep the document"))
@@ -148,10 +178,30 @@ impl Drop for Helper {
     }
 }
 
-/// The helpers there are, for every document of the window.
-struct Helpers {
+/// The helpers there are, for every document.
+pub(super) struct Helpers {
     state: Mutex<State>,
     less: Condvar,
+}
+
+/// What a question is about: a page that ended a helper isn't tried again at another size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum About {
+    /// The file: it can't be read at all.
+    File,
+    Pixels(usize),
+    Text(usize),
+}
+
+impl From<&Question> for About {
+    fn from(question: &Question) -> Self {
+        match question {
+            Question::Draw(request) if request.kind == RequestKind::Text => Self::Text(request.page),
+            Question::Draw(RenderRequest { page, .. }) | Question::Svg(page) => Self::Pixels(*page),
+            Question::Text(page, _) => Self::Text(*page),
+            Question::Pages => Self::File,
+        }
+    }
 }
 
 struct State {
@@ -160,8 +210,8 @@ struct State {
     /// Least recently used first.
     idle: Vec<Helper>,
     busy: usize,
-    /// Pages that ended a helper twice.
-    ended: Vec<(Weak<Vec<u8>>, usize, RequestKind)>,
+    /// What ended a helper twice, and of which document.
+    ended: Vec<(Weak<Vec<u8>>, About)>,
 }
 
 impl Helpers {
@@ -169,16 +219,23 @@ impl Helpers {
         Self { state: Mutex::new(State { start: None, idle: Vec::new(), busy: 0, ended: Vec::new() }), less: Condvar::new() }
     }
 
+    /// The helpers of this program, once it has any.
+    pub(super) fn in_use() -> Option<&'static Self> {
+        lock(&HELPERS.state).start.is_some().then_some(&HELPERS)
+    }
+
     fn use_from_now(&self, start: Start) {
         lock(&self.state).start = Some(start);
     }
 
     /// A helper for a file of `size` bytes, best the one that `wants` its document, once one is free.
-    /// `None` when there are none to be had.
-    fn borrow(&self, size: usize, wants: Option<(&Arc<Vec<u8>>, &RenderConfig)>) -> Option<Helper> {
-        let most = (MAX_HELD_BYTES / size.max(1)).clamp(1, MAX_HELPERS);
+    /// `None` when there are none to be had. The window has one more than an export or a search, so its pages
+    /// don't wait for theirs, and the window's own thread never waits: it is one, so that is one helper more at most.
+    fn borrow(&self, size: usize, window: bool, wants: Option<(&Arc<Vec<u8>>, &RenderConfig)>) -> Option<Helper> {
+        let most = (MAX_HELD_BYTES / size.max(1)).clamp(1, most_helpers()) + usize::from(window);
         let mut state = lock(&self.state);
-        while state.start.is_some() && state.busy >= most {
+        let may_wait = std::thread::current().name() != Some("main");
+        while may_wait && state.start.is_some() && state.busy >= most {
             state = self.less.wait(state).unwrap_or_else(std::sync::PoisonError::into_inner);
         }
         let start = state.start.clone()?;
@@ -228,41 +285,74 @@ impl Helpers {
         self.less.notify_all();
     }
 
-    /// `None` when this process has to draw the page itself.
-    fn draw(&self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, request: RenderRequest) -> Option<RenderedPage> {
-        if lock(&self.state).refuses(bytes, request) {
-            return Some(stopped(request));
+    /// One page; `None` when this process has to draw it itself, here and below.
+    pub(super) fn draw(&self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, request: RenderRequest) -> Option<RenderedPage> {
+        Some(match self.ask(bytes, config, &Question::Draw(request))? {
+            Ok(Answer::Drawn(page)) if page.request == request => *page,
+            _ => stopped(request),
+        })
+    }
+
+    pub(super) fn pages(&self, bytes: &Arc<Vec<u8>>, config: &RenderConfig) -> Option<Result<usize, String>> {
+        Some(match self.ask(bytes, config, &Question::Pages)? {
+            Ok(Answer::Pages(count)) => count,
+            _ => Err("this file makes the program stop, so it isn't read".into()),
+        })
+    }
+
+    pub(super) fn text(&self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, page: usize, filter: &TextFilter) -> Option<Result<PageText, String>> {
+        Some(match self.ask(bytes, config, &Question::Text(page, filter.clone()))? {
+            Ok(Answer::Text(text)) => text,
+            _ => Err(format!("page {} makes the program stop, so it isn't read", page + 1)),
+        })
+    }
+
+    pub(super) fn svg(&self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, page: usize) -> Option<Result<(String, Vec<RenderWarning>), String>> {
+        Some(match self.ask(bytes, config, &Question::Svg(page))? {
+            Ok(Answer::Svg(drawing)) => drawing,
+            _ => Err(format!("page {} makes the program stop, so it isn't drawn", page + 1)),
+        })
+    }
+
+    /// `None` when there is no helper, and `Some(Err)` when the question ends each one.
+    fn ask(&self, bytes: &Arc<Vec<u8>>, config: &RenderConfig, question: &Question) -> Option<Result<Answer, Ended>> {
+        let about = About::from(question);
+        if lock(&self.state).refuses(bytes, about) {
+            return Some(Err(Ended));
         }
         // Twice: the system may have ended it, short of memory, or somebody did.
         for last in [false, true] {
-            let mut helper = self.borrow(bytes.len(), Some((bytes, config)))?;
-            match helper.draw(bytes, config, request) {
-                Ok(page) => {
+            let mut helper = self.borrow(bytes.len(), config.system_fonts, Some((bytes, config)))?;
+            match helper.ask(bytes, config, question) {
+                Ok(answer) => {
                     self.give_back(helper);
-                    return Some(page);
+                    return Some(Ok(answer));
                 }
                 Err(e) => {
                     let _ = helper.child.kill();
                     let how = helper.child.wait().map_or_else(|e| e.to_string(), |status| status.to_string());
-                    log::error!("page {} ended the helper that draws pages ({how}; {e})", request.page + 1);
+                    log::error!("{about:?} (pages from 0) ended the helper that reads documents ({how}; {e})");
                     drop(helper);
                     if last {
-                        lock(&self.state).ended.push((Arc::downgrade(bytes), request.page, request.kind));
+                        lock(&self.state).ended.push((Arc::downgrade(bytes), about));
                     }
                     self.one_less();
                 }
             }
         }
-        Some(stopped(request))
+        Some(Err(Ended))
     }
 }
 
+/// A question that ends the helper it is put to.
+struct Ended;
+
 impl State {
-    /// Whether `request` ended helpers before, at this size or another, or too many pages of its document did.
-    fn refuses(&mut self, bytes: &Arc<Vec<u8>>, request: RenderRequest) -> bool {
-        self.ended.retain(|(of, ..)| of.strong_count() > 0);
-        let of_this = || self.ended.iter().filter(|(of, ..)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(bytes)));
-        of_this().any(|(_, page, kind)| (*page, *kind) == (request.page, request.kind)) || of_this().count() >= MAX_ENDED
+    /// Whether what `about` names ended helpers before, or too much of its document did.
+    fn refuses(&mut self, bytes: &Arc<Vec<u8>>, about: About) -> bool {
+        self.ended.retain(|(of, _)| of.strong_count() > 0);
+        let of_this = || self.ended.iter().filter(|(of, _)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(bytes)));
+        of_this().any(|(_, what)| *what == about) || of_this().count() >= MAX_ENDED
     }
 }
 

@@ -11,11 +11,12 @@
 
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use crate::confine::{self, Watch};
 use crate::{OpenContext, Session};
 
 /// The argument that makes the program the helper.
@@ -35,7 +36,7 @@ static READY: AtomicBool = AtomicBool::new(false);
 
 /// What came of trying a file in the helper.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Trial {
+pub(crate) enum Trial {
     /// The helper got to the end. The file may still be refused: a wrong password, or no PDF.
     Passed,
     /// The file ended the helper: how, for the log.
@@ -48,11 +49,22 @@ pub enum Trial {
 /// gets. Started as a helper it tries the file on its standard input, or draws the pages it is asked
 /// for; started by the user it gets `None`.
 pub fn helper_main() -> Option<i32> {
-    let done = match std::env::args_os().nth(1)?.to_str() {
-        Some(FLAG) => answer(std::io::stdin().lock(), std::io::stdout()),
-        Some(DRAW) => pdfcraft_render::serve(std::io::stdin(), std::io::stdout()),
-        _ => return None,
-    };
+    let flag = std::env::args_os().nth(1)?;
+    if flag != FLAG && flag != DRAW {
+        return None;
+    }
+    // Asked of the system while it still answers.
+    let allowance = confine::allowance();
+    // Before any thread starts: those keep the rights they were started with.
+    #[cfg(target_os = "linux")]
+    confine::give_up_rights();
+    let done = Watch::start(allowance).and_then(|watch| {
+        if flag == FLAG {
+            answer(std::io::stdin().lock(), std::io::stdout(), &watch)
+        } else {
+            pdfcraft_render::serve(std::io::stdin(), std::io::stdout(), |work| watch.tell(work))
+        }
+    });
     Some(i32::from(done.is_err()))
 }
 
@@ -68,7 +80,7 @@ pub fn use_helpers() {
 }
 
 /// Try `bytes` in the helper, opened as `context` opens them. Returns early once `cancelled`.
-pub fn try_file(context: &OpenContext, bytes: &Arc<Vec<u8>>, password: Option<&str>, cancelled: impl Fn() -> bool) -> Trial {
+fn try_file(context: &OpenContext, bytes: &Arc<Vec<u8>>, password: Option<&str>, cancelled: impl Fn() -> bool) -> Trial {
     if !READY.load(Ordering::Relaxed) {
         return Trial::Unknown("this program has no helper".into());
     }
@@ -80,6 +92,41 @@ pub fn try_file(context: &OpenContext, bytes: &Arc<Vec<u8>>, password: Option<&s
         }
         Err(e) => Trial::Unknown(e.to_string()),
     }
+}
+
+/// The files tried last: Combine asks about one several times, and a file that ends the program does it each time.
+static TRIED: Mutex<Vec<(Weak<Vec<u8>>, bool)>> = Mutex::new(Vec::new());
+
+/// Why `bytes` must not be opened in this process, if they mustn't: they end the helper.
+pub(crate) fn check(context: &OpenContext, bytes: &Arc<Vec<u8>>, password: Option<&str>, cancelled: impl Fn() -> bool) -> Result<(), String> {
+    if !READY.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let refused = || "this file makes the program stop, so it was left closed. Your other documents aren't affected".to_owned();
+    let mut tried = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
+    tried.retain(|(of, _)| of.strong_count() > 0);
+    let before = tried.iter().find(|(of, _)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(bytes))).map(|(_, passed)| *passed);
+    drop(tried);
+    // A password may open what wasn't read before.
+    if before == Some(true) && password.is_none() {
+        return Ok(());
+    }
+    if before == Some(false) {
+        return Err(refused());
+    }
+    let passed = match try_file(context, bytes, password, cancelled) {
+        Trial::Passed => true,
+        Trial::Stopped(how) => {
+            log::error!("a file ended the helper it was tried in ({how})");
+            false
+        }
+        Trial::Unknown(why) => {
+            log::info!("a file opens without a trial: {why}");
+            return Ok(());
+        }
+    };
+    TRIED.lock().unwrap_or_else(PoisonError::into_inner).push((Arc::downgrade(bytes), passed));
+    if passed { Ok(()) } else { Err(refused()) }
 }
 
 /// Ends the helper however the wait for it ends.
@@ -157,7 +204,7 @@ fn head(context: &OpenContext, password: Option<&str>) -> Vec<u8> {
 }
 
 /// The helper's side: read the request, say so, open and draw the file, and say that it's done.
-fn answer(mut input: impl std::io::Read, mut output: impl std::io::Write) -> std::io::Result<()> {
+fn answer(mut input: impl std::io::Read, mut output: impl std::io::Write, watch: &Watch) -> std::io::Result<()> {
     let mut fixed = [0u8; 7];
     input.read_exact(&mut fixed)?;
     let [js_off, safe_view, has_password, length @ ..] = fixed;
@@ -166,6 +213,7 @@ fn answer(mut input: impl std::io::Read, mut output: impl std::io::Write) -> std
     let password = std::str::from_utf8(&password).map_err(std::io::Error::other)?;
     let mut bytes = Vec::new();
     input.read_to_end(&mut bytes)?;
+    watch.tell(pdfcraft_render::Work::On(bytes.len()));
     writeln!(output, "{BEGUN}")?;
     output.flush()?;
     let password = (has_password != 0).then_some(password);

@@ -92,14 +92,12 @@ pub fn search_pdf(bytes: Arc<Vec<u8>>, query: &FolderQuery, stop: &dyn Fn() -> b
         return Err("type what to search for".into());
     }
     guard(|| {
-        if matches!(pdfcraft_cos::Document::open_with_password(bytes.clone(), None), Err(pdfcraft_cos::CosError::NeedsPassword)) {
-            return Err("the file needs a password".to_owned());
-        }
         let mut renderer = PageRenderer::new(bytes, RenderConfig::default());
-        let pages = renderer.page_count();
-        if pages == 0 {
-            return Err("the file can't be read as a PDF".to_owned());
-        }
+        let pages = match renderer.pages() {
+            Ok(pages) if pages > 0 => pages,
+            Err(e) if e == pdfcraft_render::OpenError::NeedsPassword.to_string() => return Err("the file needs a password".to_owned()),
+            _ => return Err("the file can't be read as a PDF".to_owned()),
+        };
         let mut out = FileHits::default();
         for page in 0..pages {
             if stop() {

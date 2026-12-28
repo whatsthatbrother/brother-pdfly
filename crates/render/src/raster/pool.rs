@@ -4,7 +4,7 @@ use super::{
     panic_message, parse, render_page, take_warnings, warning_settings,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use super::{AtomicBool, Receiver, sync_channel};
+use super::{AtomicBool, Receiver, apart::Helpers, sync_channel};
 
 /// How long one page may render before the pool gives up on it (the watchdog).
 pub const STUCK_AFTER: std::time::Duration = std::time::Duration::from_secs(20);
@@ -518,6 +518,36 @@ pub(super) fn worker_settings(config: &RenderConfig, stop: &Arc<std::sync::atomi
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+enum InHelper {
+    Drawn,
+    /// The watchdog gave up on the page, or the pool is gone: so is this worker.
+    Retired,
+    /// There is none: the worker draws the page.
+    None,
+}
+
+/// Has a helper process read and draw `req`. The watchdog keeps the time as for a page drawn here.
+#[cfg(not(target_arch = "wasm32"))]
+fn draw_in_helper(
+    shared: &Shared,
+    id: usize,
+    bytes: &Arc<Vec<u8>>,
+    config: &RenderConfig,
+    req: RenderRequest,
+    request_valid: &Arc<AtomicBool>,
+) -> InHelper {
+    let Some(helpers) = Helpers::in_use() else { return InHelper::None };
+    if !set_busy_stage(shared, id, BusyStage::Private) {
+        return InHelper::Retired;
+    }
+    let Some(page) = helpers.draw(bytes, config, req) else {
+        return if set_busy_stage(shared, id, BusyStage::Parsing) { InHelper::None } else { InHelper::Retired };
+    };
+    let abandoned = lock(&shared.busy).get_mut(id).is_none_or(|slot| slot.take().is_none());
+    if abandoned || shared.queue.send_valid(page, Some(request_valid.clone())).is_err() { InHelper::Retired } else { InHelper::Drawn }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn worker(
     id: usize,
     bytes: Arc<Vec<u8>>,
@@ -593,6 +623,11 @@ pub(super) fn worker(
                         return;
                     }
                     continue;
+                }
+                match draw_in_helper(&shared, id, &bytes, &config, req, &request_valid) {
+                    InHelper::Drawn => continue,
+                    InHelper::Retired => return,
+                    InHelper::None => {}
                 }
                 #[cfg(all(test, not(target_arch = "wasm32")))]
                 lock(&shared.parser_stage_entries).push(req);

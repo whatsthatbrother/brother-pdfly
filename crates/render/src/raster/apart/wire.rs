@@ -5,19 +5,24 @@
 //! The app reads what a program that met a hostile file wrote, so it takes no length on trust: a
 //! buffer grows as its bytes arrive, and a raster is no larger than the renderer makes them.
 
+use std::collections::HashSet;
+use std::hash::Hash;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::sync::Arc;
 
 use crate::raster::{MAX_PIXELS, MAX_SIDE, Pixels, RenderConfig, RenderRequest, RenderWarning, RenderedPage, RequestKind, Tile};
+use crate::text::{MarkScope, TextFilter};
 use crate::{PageText, ReadingColors, ReadingParams, TextGlyph};
 
 /// The first thing a helper says. What comes before it is skipped, up to [`PREAMBLE`]: a library may greet.
 const BEGUN: [u8; 8] = *b"PAGES 1\n";
 const PREAMBLE: usize = 4096;
-const PAGE: u8 = 1;
-const NO_DOCUMENT: u8 = 2;
-const OPEN: u8 = 3;
-const DRAW: u8 = 4;
+const NO_DOCUMENT: u8 = 0;
+const DRAW: u8 = 1;
+const PAGES: u8 = 2;
+const TEXT: u8 = 3;
+const SVG: u8 = 4;
+const OPEN: u8 = 5;
 
 pub(super) enum Request {
     /// The document the pages asked for next are of. Not answered.
@@ -25,11 +30,26 @@ pub(super) enum Request {
         config: RenderConfig,
         bytes: Arc<Vec<u8>>,
     },
+    Ask(Question),
+}
+
+/// What is asked about the document.
+#[derive(Clone)]
+pub(super) enum Question {
     Draw(RenderRequest),
+    /// How many pages there are.
+    Pages,
+    /// [`PageRenderer::filtered_text`](crate::PageRenderer::filtered_text).
+    Text(usize, TextFilter),
+    /// [`PageRenderer::svg`](crate::PageRenderer::svg).
+    Svg(usize),
 }
 
 pub(super) enum Answer {
-    Page(Box<RenderedPage>),
+    Drawn(Box<RenderedPage>),
+    Pages(std::result::Result<usize, String>),
+    Text(std::result::Result<PageText, String>),
+    Svg(std::result::Result<(String, Vec<RenderWarning>), String>),
     /// The helper has none, or let it go.
     NoDocument,
 }
@@ -88,6 +108,29 @@ impl<T: Wire> Wire for Option<T> {
     }
 }
 
+impl<T: Wire, E: Wire> Wire for std::result::Result<T, E> {
+    fn put(&self, to: &mut impl Write) -> Result<()> {
+        self.is_ok().put(to)?;
+        match self {
+            Ok(value) => value.put(to),
+            Err(error) => error.put(to),
+        }
+    }
+    fn get(from: &mut impl Read) -> Result<Self> {
+        Ok(if bool::get(from)? { Ok(T::get(from)?) } else { Err(E::get(from)?) })
+    }
+}
+
+impl<T: Wire + Eq + Hash> Wire for HashSet<T> {
+    fn put(&self, to: &mut impl Write) -> Result<()> {
+        self.len().put(to)?;
+        self.iter().try_for_each(|item| item.put(to))
+    }
+    fn get(from: &mut impl Read) -> Result<Self> {
+        <Vec<T>>::get(from).map(|items| items.into_iter().collect())
+    }
+}
+
 impl<T: Wire> Wire for Vec<T> {
     fn put(&self, to: &mut impl Write) -> Result<()> {
         self.len().put(to)?;
@@ -130,6 +173,7 @@ macro_rules! tuple {
         }
     };
 }
+tuple!(A 0, B 1);
 tuple!(A 0, B 1, C 2);
 tuple!(A 0, B 1, C 2, D 3);
 
@@ -175,6 +219,7 @@ fields!(RenderRequest { page, kind, tile, scale, tag, preview });
 fields!(ReadingParams { text, background, only_black, line_art });
 fields!(ReadingColors { params });
 fields!(TextGlyph { text, rect, quad, direction });
+fields!(TextFilter { tables, code, images, painted, mcids });
 fields!(PageText { glyphs, line_of, space_before, truncated });
 
 impl Wire for RequestKind {
@@ -203,6 +248,24 @@ impl Wire for RenderWarning {
             2 => Self::MalformedIndexedImage,
             3 => Self::Type3WidthsMissing,
             _ => return Err(wrong("an unknown warning")),
+        })
+    }
+}
+
+impl Wire for MarkScope {
+    fn put(&self, to: &mut impl Write) -> Result<()> {
+        match self {
+            Self::Page => (0u8, 0i32),
+            Self::Form(parents) => (1, *parents),
+            Self::Unnumbered => (2, 0),
+        }
+        .put(to)
+    }
+    fn get(from: &mut impl Read) -> Result<Self> {
+        Ok(match <(u8, i32)>::get(from)? {
+            (0, _) => Self::Page,
+            (1, parents) => Self::Form(parents),
+            _ => Self::Unnumbered,
         })
     }
 }
@@ -316,10 +379,16 @@ pub(super) fn write_request(to: &mut impl Write, request: &Request) -> Result<()
             config.put(to)?;
             put_bytes(bytes, to)?;
         }
-        Request::Draw(request) => {
+        Request::Ask(Question::Draw(request)) => {
             DRAW.put(to)?;
             request.put(to)?;
         }
+        Request::Ask(Question::Pages) => PAGES.put(to)?,
+        Request::Ask(Question::Text(page, filter)) => {
+            (TEXT, *page).put(to)?;
+            filter.put(to)?;
+        }
+        Request::Ask(Question::Svg(page)) => (SVG, *page).put(to)?,
     }
     to.flush()
 }
@@ -327,7 +396,10 @@ pub(super) fn write_request(to: &mut impl Write, request: &Request) -> Result<()
 pub(super) fn read_request(from: &mut impl Read) -> Result<Request> {
     match u8::get(from)? {
         OPEN => Ok(Request::Open { config: Wire::get(from)?, bytes: Arc::new(get_bytes(from)?) }),
-        DRAW => Wire::get(from).map(Request::Draw),
+        DRAW => Ok(Request::Ask(Question::Draw(Wire::get(from)?))),
+        PAGES => Ok(Request::Ask(Question::Pages)),
+        TEXT => Ok(Request::Ask(Question::Text(Wire::get(from)?, Wire::get(from)?))),
+        SVG => Ok(Request::Ask(Question::Svg(Wire::get(from)?))),
         _ => Err(wrong("an unknown request")),
     }
 }
@@ -352,9 +424,21 @@ pub(super) fn read_begun(from: &mut impl Read) -> Result<()> {
 
 pub(super) fn write_answer(to: &mut impl Write, answer: &Answer) -> Result<()> {
     match answer {
-        Answer::Page(page) => {
-            PAGE.put(to)?;
+        Answer::Drawn(page) => {
+            DRAW.put(to)?;
             put_page(page, to)?;
+        }
+        Answer::Pages(count) => {
+            PAGES.put(to)?;
+            count.put(to)?;
+        }
+        Answer::Text(text) => {
+            TEXT.put(to)?;
+            text.put(to)?;
+        }
+        Answer::Svg(drawing) => {
+            SVG.put(to)?;
+            drawing.put(to)?;
         }
         Answer::NoDocument => NO_DOCUMENT.put(to)?,
     }
@@ -363,7 +447,10 @@ pub(super) fn write_answer(to: &mut impl Write, answer: &Answer) -> Result<()> {
 
 pub(super) fn read_answer(from: &mut impl Read) -> Result<Answer> {
     match u8::get(from)? {
-        PAGE => Ok(Answer::Page(Box::new(get_page(from)?))),
+        DRAW => Ok(Answer::Drawn(Box::new(get_page(from)?))),
+        PAGES => Wire::get(from).map(Answer::Pages),
+        TEXT => Wire::get(from).map(Answer::Text),
+        SVG => Wire::get(from).map(Answer::Svg),
         NO_DOCUMENT => Ok(Answer::NoDocument),
         _ => Err(wrong("an unknown answer")),
     }

@@ -214,21 +214,26 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Days 59 to 61 (2026-12-28), the rest of #7191, with tests:** whatever draws or reads a page goes through the helpers now, as `PageRenderer` and
+  `RenderPool` ask them: the window, previews, Combine's thumbnails, export, recognition, compare, statistics, folder search and print rasters.
+  Every file is tried before the app reads it: opened, loaded again, taken out of another, combined, compared or placed. A helper ends itself
+  when it takes more than half of the computer's memory (2 to 6 GiB) besides three times its file (`crates/engine/src/confine.rs`). On Linux it
+  can read only fonts and system files, write nothing, start nothing and open no TCP connection (Landlock).
+- **Limits of days 59 to 61:** editing, saving and printing a document that passed the trial still work on its structure in the app. Pictures and
+  Office files turned into PDFs aren't tried. On Windows and macOS a helper keeps the app's rights: taking them away needs `unsafe`, which the
+  workspace forbids; so there the helpers are against crashes, not against an attack. Landlock needs Linux 5.13, and 6.7 for the network; UDP stays
+  open. Memory is looked at 20 times a second, so a very fast growth is seen late. Up to as many helpers work at once as there are processors, at
+  most 8, and fewer for files above 64 MB, so exporting a very large file is slower than before. The CLI draws in its own process.
 - **Day 58 (2026-12-28), the second part of #7191, with tests:** the pages of the window and their text are drawn by helper processes that stay
   (`crates/render/src/raster/apart.rs`, `draw_page`). A page that ends one is tried once more and then named; the window goes on.
-- **Limits of day 58:** still drawn in the app itself, where a page can end it: thumbnails in Combine, the pictures shown while something is dragged
-  or typed, snapping, recognition, compare, folder search, export, printing and saving. The trial of a file no longer draws its first page. Up to
-  four helpers hold a copy of the file each (fewer above 64 MB), about 50 MB each on Linux besides the file; they let it go after 30 s without
-  work. The helpers have the same rights as the app, and no memory limit of their own.
+- **Limits of day 58:** two helpers stay while nothing is drawn, about 50 MB each on Linux; they let go of the file after 30 s without work.
   Measured on Linux with 190 public files, a page takes 0.4 ms longer for half of them and 4 ms at the 90th percentile; very detailed large pages up
   to 0.1 s.
 - **Day 57 (2026-12-28), the first part of #7191, with tests:** a PDF is opened first in a helper process (`crates/engine/src/trial.rs`, called from
   `platform/open_worker.rs`), so one that ends the program ends the helper. The app opens the file itself once the helper is through.
-- **Limits of day 57:** a file that takes over 20 s to open isn't waited for and goes on untried. Not covered: attachments and
-  files opened from memory, Combine, a file loaded again from disk, folder search, and the CLI. The helper has the same rights as the app: this is
-  against crashes, not against an attack. Nothing among 2,860 public test files ended the helper; the case is tested with a helper that aborts.
-  Measured on Linux with those files, the trial takes 5 ms for half of them and 133 ms at the 99th percentile.
-  On Windows a small file takes about 80 ms, nearly all of it starting the helper.
+- **Limits of day 57:** a file that takes over 20 s to open isn't waited for and goes on untried. Nothing among 2,860 public test files ended the
+  helper; the case is tested with a helper that aborts. Measured on Linux, the trial takes 5 ms for half of them and 133 ms at the 99th
+  percentile (with the first page drawn, which it no longer does). On Windows a small file takes about 80 ms, nearly all of it starting the helper.
 - **Day 56 (2026-12-27), PdfCraft's own fixes:** everything on its `main` from `edc23bddb` up to `e3bdf0c41` (101 merges), 102 places where both had
   changed the same code. Where both had fixed a report, theirs is kept if it goes further: links with several actions, Combine's tags, tables with a
   band, part of a paragraph in bold. Ours stays in each: a script anywhere in a link's chain, the blank cells of a table and a role two files use
