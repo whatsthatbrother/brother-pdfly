@@ -18,6 +18,8 @@ pub struct Details {
     /// The boxes the page fills and the lines it draws, with their colours (sRGB), in the order they are painted.
     pub areas: Vec<([f64; 4], [f64; 3])>,
     pub lines: Vec<([f64; 4], [f64; 3])>,
+    /// Where the page has links to the web, and their addresses.
+    pub links: Vec<([f64; 4], String)>,
 }
 
 pub(crate) enum What<'a, 't> {

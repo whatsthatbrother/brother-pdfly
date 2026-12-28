@@ -25,14 +25,14 @@ pub(crate) enum Marker {
 
 impl Marker {
     /// Items of one list share it.
-    pub(super) fn kind(&self) -> String {
+    pub(crate) fn kind(&self) -> String {
         match self {
             Self::Bullet(c) | Self::Dash(c) => c.to_string(),
             Self::Number { format, sign, .. } => format!("{format:?}{sign}"),
         }
     }
 
-    pub(super) fn value(&self) -> u32 {
+    pub(crate) fn value(&self) -> u32 {
         if let Self::Number { value, .. } = self { *value } else { 0 }
     }
 }

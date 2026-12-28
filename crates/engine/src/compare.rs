@@ -674,9 +674,26 @@ impl crate::Document {
                 block_fonts: if block_fonts.len() == page.blocks.len() { block_fonts } else { Vec::new() },
                 areas: seen(shades.areas),
                 lines: seen(shades.lines),
+                links: self.web_links(i, info),
             }
         };
         self.chosen_pages(chosen).into_iter().zip(pages).map(details).collect()
+    }
+
+    /// The boxes of page `page`'s links to web and mail addresses, one for each line a link has, with the address.
+    fn web_links(&self, page: usize, info: &pdfcraft_render::PageInfo) -> Vec<([f64; 4], String)> {
+        let mut out = Vec::new();
+        for link in self.info.links.iter().filter(|l| l.page == page) {
+            let pdfcraft_render::LinkTarget::Uri(raw) = &link.target else { continue };
+            let Ok(url) = crate::links::document_url(raw) else { continue };
+            let edge = |q: &[f32; 8], first: usize, pick: fn(f32, f32) -> f32| {
+                f64::from(q.iter().skip(first).step_by(2).copied().reduce(pick).unwrap_or_default())
+            };
+            let lines = link.quads.iter().map(|q| [edge(q, 0, f32::min), edge(q, 1, f32::min), edge(q, 0, f32::max), edge(q, 1, f32::max)]);
+            let whole = link.quads.is_empty().then(|| link.rect.map(f64::from));
+            out.extend(lines.chain(whole).map(|rect| (visible_rect(info, rect), url.clone())));
+        }
+        out
     }
 
     /// [`Self::export_pages_checked`], its pictures decoded within `image_work`, which is shared
@@ -799,8 +816,10 @@ impl crate::Document {
                 pdfcraft_export::xlsx_numbered(&pages, &numbers)
             }
             OfficeFormat::Pptx => pdfcraft_export::pptx_with_details(&pages, &self.page_details(chosen, &pages), &title),
-            OfficeFormat::Html => pdfcraft_export::html_with_language(&pages, &title, language.as_deref()).into_bytes(),
-            OfficeFormat::HtmlSimple => pdfcraft_export::html_simple_with_language(&pages, &title, language.as_deref()).into_bytes(),
+            OfficeFormat::Html | OfficeFormat::HtmlSimple => {
+                let simple = options.format == OfficeFormat::HtmlSimple;
+                pdfcraft_export::html_with_details(&pages, &self.page_details(chosen, &pages), &title, simple, language.as_deref()).into_bytes()
+            }
             OfficeFormat::Rtf => {
                 let (rtf, omitted) = pdfcraft_export::rtf_with_title_checked(&pages, &title);
                 truncated_pages.extend(omitted);
@@ -808,7 +827,7 @@ impl crate::Document {
                 truncated_pages.dedup();
                 rtf.into_bytes()
             }
-            OfficeFormat::Markdown => pdfcraft_export::markdown(&pages).into_bytes(),
+            OfficeFormat::Markdown => pdfcraft_export::markdown_with_details(&pages, &self.page_details(chosen, &pages)).into_bytes(),
         };
         OfficeExport { bytes, truncated_pages, ..OfficeExport::default() }
     }
