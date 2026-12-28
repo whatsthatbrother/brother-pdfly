@@ -80,7 +80,7 @@ features total).
 
 | Target | Acrobat | Brother Pdfly | Fidelity | Tests and evidence |
 |---|---|---|---|---|
-| Word (`.docx`) | yes, layout-preserving | flowing paragraphs and inferred tables (bordered only along the grid lines the page draws); positioned text/artwork only for pages with rotated text or text overlapping an image/watermark, with per-page sizes | **basic** (#773 synthetic invoice regression covered; exact fonts, vector rules and general layout fidelity remain incomplete) | `create.export-docx` partial |
+| Word (`.docx`) | yes, layout-preserving | the page's margins, columns, alignment, lists, heads, notes, tables with their colours and pictures with text around them, as text that flows; positioned text/artwork only for pages with rotated text or text overlapping an image/watermark, with per-page sizes; no line drawings | **partial** (#773 synthetic invoice regression covered; exact fonts, vector rules and general layout fidelity remain incomplete) | `create.export-docx` partial |
 | Word 97–2003 (`.doc`) | yes | no | none | |
 | Excel (`.xlsx`), XML Spreadsheet 2003 | yes | `.xlsx` only: tables with amounts and days as values, and the text around them, a sheet per page | partial | `create.export-xlsx` partial |
 | PowerPoint (`.pptx`) | yes | slides per page: title from largest text, body text, images, tables (no slide overflow reflow / normAutofit; first page sets presentation dimensions) | basic | `create.export-pptx` partial |

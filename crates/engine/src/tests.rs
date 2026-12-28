@@ -8819,14 +8819,18 @@ fn office_exports_take_the_documents_language() {
     let plain = s.open("plain.pdf", None, Arc::new(pdf("<< /Type /Catalog /Pages 2 0 R >>")), None).unwrap();
     let d = s.get(bg).unwrap();
     let docx = d.export_office(compare::OfficeFormat::Docx);
-    assert!(docx == pdfcraft_export::docx_with_language(&d.export_pages(), "lang", Some("bg-BG")), "Word names bg-BG");
-    assert!(docx != pdfcraft_export::docx(&d.export_pages(), "lang"), "Word names a language");
+    let word = |d: &crate::Document, title: &str, language: Option<&str>| {
+        let pages = d.export_pages();
+        pdfcraft_export::docx_with_details(&pages, &d.page_details(&pages), title, language)
+    };
+    assert!(docx == word(d, "lang", Some("bg-BG")), "Word names bg-BG");
+    assert!(docx != word(d, "lang", None), "Word names a language");
     for format in [compare::OfficeFormat::Html, compare::OfficeFormat::HtmlSimple] {
         let html = String::from_utf8(d.export_office(format)).unwrap();
         assert!(html.contains("<html lang=\"bg-BG\">"), "{html}");
     }
     let d = s.get(plain).unwrap();
-    assert!(d.export_office(compare::OfficeFormat::Docx) == pdfcraft_export::docx(&d.export_pages(), "plain"), "no language, as before");
+    assert!(d.export_office(compare::OfficeFormat::Docx) == word(d, "plain", None), "no language, as before");
     assert!(String::from_utf8(d.export_office(compare::OfficeFormat::Html)).unwrap().contains("<html>\n"));
     assert!(String::from_utf8(d.export_office(compare::OfficeFormat::HtmlSimple)).unwrap().contains("<html>\n"));
 }

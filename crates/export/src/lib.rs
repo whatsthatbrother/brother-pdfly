@@ -31,12 +31,13 @@ mod sheet_tables;
 #[cfg(test)]
 use as_docx::MAX_MEDIA;
 pub(crate) use as_docx::hex;
-pub use as_docx::{docx, docx_with_language};
+pub use as_docx::{docx, docx_with_details, docx_with_language};
 pub use as_html::{html, html_simple, html_simple_with_language, html_with_language};
 pub use as_markdown::markdown;
 #[cfg(test)]
 use as_markdown::{emphasis, paragraph};
 pub use as_rtf::{rtf, rtf_with_title, rtf_with_title_checked};
+pub use as_word::Details;
 pub use as_xlsx::xlsx;
 pub use clip::{ClipBuilder, ClipSpan, ClipStyle, ClipText, MAX_CLIP_HTML_BYTES, MAX_CLIP_SPANS, MAX_CLIP_TEXT_BYTES, clip_html, font_family};
 pub(crate) use craft_html::standalone::esc;

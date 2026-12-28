@@ -214,6 +214,17 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Days 64 to 66 (2026-12-28), Word export that keeps the page, with tests:** a page that flows is laid out from where its text stands
+  (`crates/export/src/as_word/placed.rs`, which gets the rows, fonts and colours as `Details`): margins, two to four text columns as a
+  section, things side by side as a table without lines, alignment, indents, line spacing and the lines a page ends early; pictures beside
+  text with the text running around them; bullets and numbers as Word lists (`lists.rs`); running heads with page number fields and notes as
+  footnotes (`heads.rs`); tables from the finder of day 62 with merged cells, line and cell colours, alignment and repeated headings. Fonts of
+  TeX, PostScript and Linux are named as their twins in Office. 949 public files were exported without a failure, and hold the letters the
+  Excel export does.
+- **Limits of days 64 to 66:** drawings made of lines (charts, diagrams) are still left out, only their words come; a page with text over
+  pictures, turned text or eight pictures or more is text boxes, as before; Roman numerals don't make a list; a list's inner items are lists of
+  their own; heads need two pages; a table is judged on one page only; text of a font without a Unicode map is missing, as it is for every
+  reader; a dense page can run a few lines longer than its original. Checked in LibreOffice, not in Word itself.
 - **Day 63 (2026-12-28), values in Excel, with tests:** amounts, percentages, currencies and days are values with the format that shows them
   as the page does (`crates/export/src/cell_value.rs`); where `1.234` or `03/04/2026` could be two things, the document's other tables decide,
   or it stays text. A table that goes on over the next page stays one, its repeated heading left out. A letter a subset font gave the code of
@@ -714,7 +725,7 @@ update the numbers.
 
 ### 8. Office export weak, Office import basic
 
-- **Missing:** Word export that keeps layout; Excel export with pictures and form values; creating PDFs from HTML,
+- **Missing:** Word export of drawings; Excel export with pictures and form values; creating PDFs from HTML,
   web pages and PostScript; SVG/XML/EPS/PS/JPEG 2000 export. Office documents open from File ▸ Open
   through an installed LibreOffice, but Insert pages, Combine files and Create ▸ Multiple files
   don't take them yet.

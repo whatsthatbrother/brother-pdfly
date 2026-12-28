@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Export to Word** keeps how a page looks: margins, columns, alignment, fonts, pictures with text around them, lists, page heads and numbers,
+  footnotes, and tables with their colours, lines and merged cells. Drawings made of lines are still left out.
 - **Export to Excel** (File ▸ Export): the tables of a PDF with their rows, columns, merged cells and lines, a sheet for each page, and the text
   around them. Amounts and dates are values Excel can count with, and a table over several pages is one. Pictures are left out.
 - **A damaged file closes less:** files are first tried, and their pages read and drawn, in separate processes: in the window, Combine, Compare,

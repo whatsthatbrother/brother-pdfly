@@ -12311,8 +12311,8 @@ fn standard_fonts_pdf(content: &str, fonts: &[(&str, Option<&str>)]) -> Vec<u8> 
     pdf
 }
 
-/// The text of each paragraph that holds any in `word/document.xml` of the .docx at `path`.
-fn word_paragraph_texts(path: &Path) -> Vec<String> {
+/// The `word/document.xml` of the .docx at `path`.
+fn word_xml(path: &Path) -> String {
     let zip = std::fs::read(path).unwrap();
     let mut at = 0;
     let mut xml = String::new();
@@ -12326,6 +12326,12 @@ fn word_paragraph_texts(path: &Path) -> Vec<String> {
         }
         at = data + size;
     }
+    xml
+}
+
+/// The text of each paragraph that holds any in the .docx at `path`.
+fn word_paragraph_texts(path: &Path) -> Vec<String> {
+    let xml = word_xml(path);
     xml.split("<w:p>")
         .skip(1)
         .map(|p| {
@@ -12377,12 +12383,14 @@ fn exporting_to_word_keeps_a_bulleted_list_as_paragraphs() {
         word_paragraph_texts(&dir.join("list.docx")),
         [
             "The tenant looks after:",
-            "\u{F0B7} the stairs and the landing;",
-            "\u{F0B7} the shared yard and its gate;",
-            "\u{F0B7} the bins, every week.",
+            "the stairs and the landing;",
+            "the shared yard and its gate;",
+            "the bins, every week.",
             "Rent is paid monthly in advance."
         ]
     );
+    // The bullets are the list's own.
+    assert_eq!(word_xml(&dir.join("list.docx")).matches("<w:numPr>").count(), 3);
 }
 
 /// Hundreds of calculations run on opening and again after a change through the tools. The

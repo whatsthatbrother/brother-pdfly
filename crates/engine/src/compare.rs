@@ -565,6 +565,23 @@ fn visible_rect(info: &pdfcraft_render::PageInfo, r: [f64; 4]) -> [f64; 4] {
     [a[0].min(b[0]) as f64, (info.height - a[1].max(b[1])) as f64, a[0].max(b[0]) as f64, (info.height - a[1].min(b[1])) as f64]
 }
 
+/// The family a font's name says (`ABCDEF+Cambria-Bold` is Cambria's), empty when it says none.
+fn family(base_font: &str) -> String {
+    let own = pdfcraft_export::font_family(base_font).into_iter().next().unwrap_or_default();
+    // The fonts of TeX, PostScript and Linux have twins as wide, or nearly, that office programs come with.
+    const TWINS: [(&str, &[&str]); 5] = [
+        ("Courier New", &["courier", "nimbusmon", "liberationmono", "cmtt", "lmmono", "sftt", "freemono"]),
+        ("Arial", &["helvetica", "nimbussan", "liberationsans", "arial", "cmss", "lmsans", "sfss", "freesans"]),
+        ("Times New Roman", &["times", "nimbusrom", "liberationserif", "cmr", "cmb", "cmti", "cmsl", "lmroman", "sfrm", "sfbx", "sfti", "freeserif"]),
+        ("Calibri", &["carlito"]),
+        ("Cambria", &["caladea"]),
+    ];
+    let plain: String = own.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let narrow = plain.contains("narrow") || plain.contains("condensed");
+    let twin = TWINS.iter().find(|(_, names)| !narrow && names.iter().any(|name| plain.starts_with(name)));
+    twin.map_or(own, |(name, _)| (*name).to_owned())
+}
+
 /// Displayed points per user-space unit on `info`'s page (`/UserUnit`), 1 when the page has no
 /// usable size.
 pub(crate) fn display_unit(info: &pdfcraft_render::PageInfo) -> f64 {
@@ -576,7 +593,10 @@ pub(crate) fn display_unit(info: &pdfcraft_render::PageInfo) -> f64 {
 /// Bold and italic as a font's name says them (`Arial-BoldItalicMT`).
 pub(crate) fn weight_and_slant(base_font: &str) -> (bool, bool) {
     let f = base_font.to_ascii_lowercase();
-    (f.contains("bold") || f.contains("black") || f.contains("heavy"), f.contains("italic") || f.contains("oblique"))
+    let has = |names: &[&str]| names.iter().any(|name| f.contains(name));
+    // Computer Modern and the PostScript fonts of Linux have names of their own for them.
+    let bold = has(&["bold", "black", "heavy", "cmbx", "sfbx", "-demi"]) || f.contains("-medi") && !f.contains("medium");
+    (bold, has(&["italic", "oblique", "cmti", "cmsl", "sfti", "reguital", "mediital"]))
 }
 
 impl crate::Document {
@@ -597,35 +617,63 @@ impl crate::Document {
     /// The pages for a spreadsheet: their text as it stands on its rows, not yet put into paragraphs, which run
     /// over the columns of a table. Pictures are left out.
     fn sheet_pages(&self) -> (Vec<pdfcraft_export::Page>, Vec<usize>) {
-        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return (Vec::new(), Vec::new()) };
         let mut truncated = Vec::new();
         let page = |(i, info): (usize, &pdfcraft_render::PageInfo)| {
-            let unit = display_unit(info);
-            let (pieces, unread) = pdfcraft_edit::shown_pieces(cos, i).unwrap_or_default();
+            let (blocks, _, unread) = self.page_pieces(i, info);
             if unread {
                 truncated.push(i);
             }
-            let block = |piece: pdfcraft_edit::TextPiece| {
-                let (bold, italic) = weight_and_slant(&piece.base_font);
-                pdfcraft_export::Block {
-                    text: piece.text,
-                    rect: visible_rect(info, piece.rect),
-                    size: piece.size * unit,
-                    bold,
-                    italic: piece.italic || italic,
-                    color: piece.color,
-                    rotation: piece.rotation - f64::from(info.rotation),
-                    space_around: piece.space_around,
-                    paragraph: None,
-                    heading: piece.heading,
-                }
-            };
-            let rules = pdfcraft_edit::page_rules(cos, i).unwrap_or_default().into_iter().map(|r| visible_rect(info, r)).collect();
-            let blocks = pieces.into_iter().map(block).collect();
+            let rules = self.editor.as_ref().and_then(|e| pdfcraft_edit::page_rules(&e.cos, i).ok()).unwrap_or_default();
+            let rules = rules.into_iter().map(|r| visible_rect(info, r)).collect();
             pdfcraft_export::Page { width: info.width as f64, height: info.height as f64, blocks, images: Vec::new(), background: None, rules }
         };
         let pages = self.info.pages.iter().enumerate().map(page).collect();
         (pages, truncated)
+    }
+
+    /// The text of a page as it stands on its rows, with the font family of each piece, and whether some was left unread.
+    fn page_pieces(&self, page: usize, info: &pdfcraft_render::PageInfo) -> (Vec<pdfcraft_export::Block>, Vec<String>, bool) {
+        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return Default::default() };
+        let unit = display_unit(info);
+        let (pieces, unread) = pdfcraft_edit::shown_pieces(cos, page).unwrap_or_default();
+        let fonts = pieces.iter().map(|piece| family(&piece.base_font)).collect();
+        let block = |piece: pdfcraft_edit::TextPiece| {
+            let (bold, italic) = weight_and_slant(&piece.base_font);
+            pdfcraft_export::Block {
+                text: piece.text,
+                rect: visible_rect(info, piece.rect),
+                size: piece.size * unit,
+                bold,
+                italic: piece.italic || italic,
+                color: piece.color,
+                rotation: piece.rotation - f64::from(info.rotation),
+                space_around: piece.space_around,
+                paragraph: None,
+                heading: piece.heading,
+            }
+        };
+        (pieces.into_iter().map(block).collect(), fonts, unread)
+    }
+
+    /// What the pages show besides the paragraphs and pictures of `pages` ([`Self::export_pages`]).
+    pub(crate) fn page_details(&self, pages: &[pdfcraft_export::Page]) -> Vec<pdfcraft_export::Details> {
+        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return Vec::new() };
+        let details = |((i, info), page): ((usize, &pdfcraft_render::PageInfo), &pdfcraft_export::Page)| {
+            let (pieces, piece_fonts, _) = self.page_pieces(i, info);
+            // The blocks of `page` come from the same reading, those without text left out.
+            let reading = pdfcraft_edit::shown_blocks_checked(cos, i).unwrap_or_default();
+            let block_fonts: Vec<String> = reading.blocks.iter().filter(|b| !b.text.trim().is_empty()).map(|b| family(&b.base_font)).collect();
+            let shades = pdfcraft_edit::page_shades(cos, i).unwrap_or_default();
+            let seen = |all: Vec<pdfcraft_edit::Shade>| all.into_iter().map(|s| (visible_rect(info, s.rect), s.color)).collect();
+            pdfcraft_export::Details {
+                pieces,
+                piece_fonts,
+                block_fonts: if block_fonts.len() == page.blocks.len() { block_fonts } else { Vec::new() },
+                areas: seen(shades.areas),
+                lines: seen(shades.lines),
+            }
+        };
+        self.info.pages.iter().enumerate().zip(pages).map(details).collect()
     }
 
     /// [`Self::export_pages_checked`], its pictures decoded within `image_work`, which is shared
@@ -731,7 +779,7 @@ impl crate::Document {
         // Word and HTML name the document's language (`/Lang`), so spelling is checked in it.
         let language = self.initial_view().language;
         let bytes = match format {
-            OfficeFormat::Docx => pdfcraft_export::docx_with_language(&pages, &title, language.as_deref()),
+            OfficeFormat::Docx => pdfcraft_export::docx_with_details(&pages, &self.page_details(&pages), &title, language.as_deref()),
             OfficeFormat::Xlsx => pdfcraft_export::xlsx(&pages),
             OfficeFormat::Pptx => pdfcraft_export::pptx(&pages, &title),
             OfficeFormat::Html => pdfcraft_export::html_with_language(&pages, &title, language.as_deref()).into_bytes(),

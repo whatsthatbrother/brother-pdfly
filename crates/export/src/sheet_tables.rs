@@ -14,6 +14,8 @@ use super::layout::{Block, MAX_COLS, Page, RULE_BUDGET, paragraphs};
 pub(crate) struct SheetCell {
     /// Its text and how that looks: the first piece's.
     pub(crate) block: Option<Block>,
+    /// The blocks of the page it is made of.
+    pub(crate) ids: Vec<usize>,
     pub(crate) row: usize,
     pub(crate) column: usize,
     /// How many rows and columns it covers.
@@ -126,7 +128,7 @@ fn size_of(b: &Block) -> f64 {
 }
 
 /// `ids` in rows from the top, each from the left.
-fn rows_of(blocks: &[Block], ids: Vec<usize>) -> Vec<Vec<usize>> {
+pub(crate) fn rows_of(blocks: &[Block], ids: Vec<usize>) -> Vec<Vec<usize>> {
     let mut found: Vec<(usize, [f64; 4])> = ids.into_iter().filter_map(|i| Some((i, blocks.get(i)?.rect))).collect();
     found.sort_by(|a, b| middle(b.1).total_cmp(&middle(a.1)));
     /// Blocks by their left edge, and the box of the first.
@@ -467,7 +469,7 @@ impl Grid {
             let split = splits.get(*row).map(Vec::as_slice).unwrap_or_default();
             if split.len() < 2 {
                 let span = [start(row + deep) - start(*row), *wide];
-                out.push(SheetCell { block: whole(blocks, ids), row: start(*row), column: *column, span, edges });
+                out.push(SheetCell { block: whole(blocks, ids), ids: ids.clone(), row: start(*row), column: *column, span, edges });
                 continue;
             }
             let mut parts: Vec<Vec<usize>> = vec![Vec::new(); split.len()];
@@ -479,7 +481,14 @@ impl Grid {
             let last = parts.len() - 1;
             for (part, ids) in parts.iter().enumerate() {
                 let edges = [edges[0] && part == 0, edges[1], edges[2] && part == last, edges[3]];
-                out.push(SheetCell { block: whole(blocks, ids), row: start(*row) + part, column: *column, span: [1, *wide], edges });
+                out.push(SheetCell {
+                    block: whole(blocks, ids),
+                    ids: ids.clone(),
+                    row: start(*row) + part,
+                    column: *column,
+                    span: [1, *wide],
+                    edges,
+                });
             }
         }
         for (row, line) in covered.iter().enumerate() {
@@ -488,7 +497,7 @@ impl Grid {
                 let count = start(row + 1) - start(row);
                 for part in 0..count {
                     let edges = [edges[0] && part == 0, edges[1], edges[2] && part + 1 == count, edges[3]];
-                    out.push(SheetCell { block: None, row: start(row) + part, column, span: [1, 1], edges });
+                    out.push(SheetCell { block: None, ids: Vec::new(), row: start(row) + part, column, span: [1, 1], edges });
                 }
             }
         }
@@ -768,6 +777,7 @@ fn table_of(blocks: &[Block], rows: &[Vec<Piece>]) -> Option<(SheetTable, usize)
     }
     let cell = |([row, from, to], ids): ([usize; 3], Vec<usize>)| SheetCell {
         block: whole(blocks, &ids),
+        ids,
         row,
         column: from,
         span: [1, to - from + 1],

@@ -48,6 +48,8 @@ mod layers;
 pub use background::page_background;
 mod rules;
 pub use rules::page_rules;
+mod shades;
+pub use shades::{Shade, Shades, page_shades};
 pub mod objects;
 pub use objects::{
     CopiedObjects, EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, copy_objects, editable_objects, move_objects, paste_objects,
