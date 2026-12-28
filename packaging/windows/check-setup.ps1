@@ -146,8 +146,8 @@ Check 'it is in the Start menu' ($null -ne $start)
 # ---- The app, opened from Setup's last step ------------------------------------------------------
 $launch = Find $w '^Launch' 10
 if ($launch) { Press $launch }
-$app = $null
-for ($i = 0; $i -lt 60 -and -not $app; $i++) { $app = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
+$app = $null # the first one started: the others are its helpers
+for ($i = 0; $i -lt 60 -and -not $app; $i++) { $app = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
 Check "Setup's Launch button starts the app" ($null -ne $app)
 if (-not $p.HasExited) { Stop-Process -Id $p.Id }
 if (-not $app) { $app = Start-Process (Join-Path $folder 'brother-pdfly.exe') -PassThru }
@@ -272,7 +272,7 @@ if ($offer) {
   $again = $null
   for ($i = 0; $i -lt 180 -and -not $again; $i++) {
     if ($i -eq 60) { Shot 'update-3-a-minute-later' }
-    if ($app.HasExited) { $again = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1 }
+    if ($app.HasExited) { $again = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Sort-Object StartTime | Select-Object -First 1 }
     Start-Sleep 1
   }
   Check "the app closes, installs it and starts again ($([math]::Round($clock.Elapsed.TotalSeconds)) s)" ($null -ne $again)

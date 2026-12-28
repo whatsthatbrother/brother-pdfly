@@ -100,7 +100,7 @@ Get-CimInstance Win32_Process -Filter "Name = 'brother-pdfly.exe'" | ForEach-Obj
 Check "a PDF opens in the window that is open ($title)" ([bool]$title -and $windows.Count -eq 1)
 
 [void][Opens]::File("$ids", $pdf, 'combine'); Start-Sleep 12; Shot 'store-3-combine'
-Check 'Combine files, from the menu of a PDF, goes to that window too' (@(Get-Process brother-pdfly -ErrorAction SilentlyContinue).Count -eq 1)
+Check 'Combine files, from the menu of a PDF, goes to that window too' (@(Get-CimInstance Win32_Process -Filter "Name='brother-pdfly.exe'" | Where-Object { $_.CommandLine -notmatch '--(draw-pages|try-file)' }).Count -eq 1)
 $ErrorActionPreference = 'Continue'
 $printed = powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-printing.ps1') -Cli $alias 2>&1 | Out-String
 Check 'it prints' ($LASTEXITCODE -eq 0)
