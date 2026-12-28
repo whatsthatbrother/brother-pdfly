@@ -647,7 +647,7 @@ fn tj_tracking(pieces: &[Object], metrics: &Metrics, size: f64, scale: f64, spac
     for piece in pieces {
         if let Object::String(s) = piece {
             for (code, len) in metrics.codes(&s.bytes) {
-                let blank = metrics.is_space(code, len) || metrics.text_of(code).is_some_and(|t| !t.is_empty() && t.chars().all(char::is_whitespace));
+                let blank = is_blank(metrics, code, len, metrics.text_of(code).as_deref());
                 if previous && !blank {
                     gaps.push(gap);
                 }
@@ -897,6 +897,15 @@ impl MarkedContent {
     }
 }
 
+/// Whether a code draws a space: what the font says it shows decides, as a subset can give code 32 to any letter
+/// (LibreOffice does), which the text's word spacing still goes by.
+fn is_blank(metrics: &Metrics, code: u32, len: usize, shown: Option<&str>) -> bool {
+    match shown.filter(|text| !text.is_empty()) {
+        Some(text) => text.chars().all(char::is_whitespace),
+        None => metrics.is_space(code, len),
+    }
+}
+
 struct TextRunState<'a> {
     ts: &'a mut Ts,
     tm: &'a mut Matrix,
@@ -984,7 +993,7 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
                         may_draw_outline |= m.past_allowance || m.codespaces_dropped || m.has_outline(code) != Some(false);
                     }
                     let shown = m.text_of(code);
-                    let blank = m.is_space(code, len) || shown.as_deref().is_some_and(|t| !t.is_empty() && t.chars().all(char::is_whitespace));
+                    let blank = is_blank(&m, code, len, shown.as_deref());
                     // A large gap inside TJ reads as a space, and so does `Tc` alone between two
                     // words of one string: letter-spaced small caps (TeX's `\textsc`, `[(As) 378
                     // (e) 378 (c)…] TJ` under a wide `Tc`) leave nothing else there.

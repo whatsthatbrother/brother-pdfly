@@ -27,6 +27,8 @@ pub(crate) struct SheetTable {
     pub(crate) rect: [f64; 4],
     /// The left edge of each column.
     pub(crate) columns: Vec<f64>,
+    /// Where the text of each column ends, or its line stands.
+    pub(crate) ends: Vec<f64>,
     pub(crate) rows: usize,
     pub(crate) cells: Vec<SheetCell>,
 }
@@ -492,7 +494,13 @@ impl Grid {
         }
         let side = |v: &[f64], last: bool| if last { v.last() } else { v.first() }.copied().unwrap_or_default();
         let rect = [side(&self.xs, false), side(&self.ys, true), side(&self.xs, true), side(&self.ys, false)];
-        SheetTable { rect, columns: self.xs.iter().take(columns).copied().collect(), rows: next, cells: out }
+        SheetTable {
+            rect,
+            columns: self.xs.iter().take(columns).copied().collect(),
+            ends: self.xs.iter().skip(1).copied().collect(),
+            rows: next,
+            cells: out,
+        }
     }
 }
 
@@ -693,8 +701,18 @@ fn cut_close(blocks: &[Block], rows: &mut [Vec<Piece>], columns: &[[f64; 2]]) ->
             }
         }
     }
-    for row in rows.iter_mut() {
-        for x in &cuts {
+    // Where the other rows show the columns, numbers that stand each in its own are cut in any row.
+    let mut own: Vec<Vec<f64>> = Vec::with_capacity(rows.len());
+    for row in rows.iter() {
+        let over = row.iter().filter(|piece| within(columns, piece.rect)[0] < within(columns, piece.rect)[1]);
+        let pairs = over.flat_map(|piece| piece.blocks.windows(2)).filter_map(|pair| Some((blocks.get(*pair.first()?)?, blocks.get(*pair.last()?)?)));
+        let bare = |a: &Block, b: &Block| !a.space_around[1] && !b.space_around[0] && is_value(&a.text) && is_value(&b.text);
+        let apart = |a: &Block, b: &Block| bare(a, b) && within(columns, a.rect)[1] < within(columns, b.rect)[0];
+        own.push(pairs.filter(|(a, b)| a.rect[2] < b.rect[0] && apart(a, b)).map(|(a, b)| (a.rect[2] + b.rect[0]) / 2.0).collect());
+    }
+    let any = !cuts.is_empty() || own.iter().any(|own| !own.is_empty());
+    for (row, own) in rows.iter_mut().zip(&own) {
+        for x in cuts.iter().chain(own) {
             let Some(at) = row.iter().position(|p| p.rect[0] < *x && *x < p.rect[2]) else { continue };
             let Some(piece) = row.get(at).filter(|piece| clear(piece, *x)).cloned() else { continue };
             let side = |right: bool| {
@@ -708,7 +726,7 @@ fn cut_close(blocks: &[Block], rows: &mut [Vec<Piece>], columns: &[[f64; 2]]) ->
             }
         }
     }
-    !cuts.is_empty()
+    any
 }
 
 /// `rows` as a table when they are one, and how many of them it takes.
@@ -757,5 +775,8 @@ fn table_of(blocks: &[Block], rows: &[Vec<Piece>]) -> Option<(SheetTable, usize)
     };
     let rect = rows.iter().map(|row| row_rect(row)).reduce(union)?;
     let cells = cells.into_iter().map(cell).collect();
-    Some((SheetTable { rect, columns: columns.iter().map(|c| c[0]).collect(), rows: count, cells }, rows.len()))
+    Some((
+        SheetTable { rect, columns: columns.iter().map(|c| c[0]).collect(), ends: columns.iter().map(|c| c[1]).collect(), rows: count, cells },
+        rows.len(),
+    ))
 }

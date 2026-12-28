@@ -23,6 +23,7 @@ craft-pptx.workspace = true
 craft-xlsx.workspace = true
 craft-xml.workspace = true
 craft-zip.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

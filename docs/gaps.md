@@ -214,12 +214,18 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 63 (2026-12-28), values in Excel, with tests:** amounts, percentages, currencies and days are values with the format that shows them
+  as the page does (`crates/export/src/cell_value.rs`); where `1.234` or `03/04/2026` could be two things, the document's other tables decide,
+  or it stays text. A table that goes on over the next page stays one, its repeated heading left out. A letter a subset font gave the code of
+  the space had no box of its own, for reading and for redaction's list of what a line covers.
+- **Limits of day 63:** times, two-digit years and month names other than English are text; formulas are never guessed; a column with a code
+  that starts with a zero stays text; a table goes on only from the foot of a page to the head of the next.
 - **Day 62 (2026-12-28), Export to Excel, with tests:** `export.xlsx` and `doc_export_office` with an `.xlsx` path write a sheet for each page
   that has text (`crates/export/src/as_xlsx.rs`). The tables Word export finds share left edges, which numbers set to the right don't, so a
   sheet has a finder of its own (`crates/export/src/sheet_tables.rs`): the grids the ruled lines draw, then rows of text that keep the same
   gaps free. It reads the text as it stands on its rows (`pdfcraft_edit::shown_pieces`), not as paragraphs, which run over columns. 949
   public files were exported without a failure.
-- **Limits of day 62:** numbers and dates are text, a table that goes on over pages is one table a page, pictures and the values of form
+- **Limits of day 62:** pictures and the values of form
   fields are left out; a table beside article text that fills its column is read as text, and words inside a figure may come out as a table;
   a scan needs text recognition first. Word, HTML and PowerPoint keep the older finder. The files were read back with LibreOffice and
   openpyxl, not opened in Excel itself.
@@ -708,7 +714,7 @@ update the numbers.
 
 ### 8. Office export weak, Office import basic
 
-- **Missing:** Word export that keeps layout; Excel export with numbers and dates as values; creating PDFs from HTML,
+- **Missing:** Word export that keeps layout; Excel export with pictures and form values; creating PDFs from HTML,
   web pages and PostScript; SVG/XML/EPS/PS/JPEG 2000 export. Office documents open from File ▸ Open
   through an installed LibreOffice, but Insert pages, Combine files and Create ▸ Multiple files
   don't take them yet.

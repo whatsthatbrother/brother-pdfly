@@ -15,6 +15,7 @@ fn texts(book: &Book, sheet: usize) -> Vec<String> {
     let rows = &book.worksheets[sheet].as_ref().unwrap().rows;
     let shown = |cell: &XCell| match cell.value.resolve(&book.shared_strings, false) {
         craft_xlsx::Value::Text(text) => Some(format!("{}={text}", cell.at.a1())),
+        craft_xlsx::Value::Number(number) => Some(format!("{}={number}", cell.at.a1())),
         _ => None,
     };
     rows.iter().flat_map(|row| &row.cells).filter_map(shown).collect()
@@ -37,7 +38,7 @@ fn a_table_keeps_its_rows_columns_and_spans_and_the_text_after_it_stands_apart()
     page.blocks.push(Block { text: "37.5".into(), rect: [470.0, 530.0, 492.0, 542.0], ..page.blocks[0].clone() });
     let book = read(&xlsx(&[page]));
     let texts = texts(&book, 0);
-    let cells = ["A1=Meter", "B1=Unit", "C1=Reading", "A2=A1", "B2=kWh", "C2=37414.00", "A3=A2", "B3=kW", "A4=Totals", "C4=37.5"];
+    let cells = ["A1=Meter", "B1=Unit", "C1=Reading", "A2=A1", "B2=kWh", "C2=37414", "A3=A2", "B3=kW", "A4=Totals", "C4=37.5"];
     assert_eq!(texts[..10], cells);
     // One empty row, so Excel doesn't take the text for a row of the table.
     assert!(texts[10].starts_with("A6=Notes follow"), "{texts:?}");
@@ -112,7 +113,7 @@ fn a_column_is_known_by_the_gaps_beside_it_and_not_by_its_left_edge() {
     }
     let cells = texts(&read(&xlsx(&[page_of(blocks, Vec::new())])), 0);
     let heads = ["A1=Item", "B1=Price", "C1=Count"];
-    assert_eq!(cells, [heads, ["A2=Cable", "B2=1", "C2=2"], ["A3=Switch", "B3=1", "C3=149.90"], ["A4=Rack", "B4=1", "C4=8"]].concat());
+    assert_eq!(cells, [heads, ["A2=Cable", "B2=1", "C2=2"], ["A3=Switch", "B3=1", "C3=149.9"], ["A4=Rack", "B4=1", "C4=8"]].concat());
 }
 
 /// A cell's text that wraps stays one cell, and rows with no line between them stay rows.
@@ -152,13 +153,17 @@ fn texts_that_nearly_touch_are_cut_where_every_row_has_them_apart() {
         };
         texts(&read(&xlsx(&[page_of((0..4).flat_map(row).collect(), Vec::new())])), 0)
     };
-    assert_eq!(rows(false)[..3], ["A1=2026-12-01", "B1=Person", "C1=12"]);
+    assert_eq!(rows(false)[..3], ["A1=46357", "B1=Person", "C1=12"]);
     // A heading that has them further apart shows the columns, and the rows under it are cut all the same.
     let mut blocks: Vec<Block> =
         (0..4).flat_map(|at| [[30.0, 90.0], [93.0, 130.0]].map(|x| piece("text", x, 700.0 - 16.0 * f64::from(at)))).collect();
     blocks.extend([piece("Date", [30.0, 50.0], 716.0), piece("Name", [93.0, 120.0], 716.0)]);
     blocks.extend((0..5).map(|at| piece("8", [180.0, 186.0], 716.0 - 16.0 * f64::from(at))));
+    // A long number that nearly touches the one before it is still in its own column.
+    blocks.extend([piece("Oil", [93.0, 110.0], 636.0), piece("8", [180.0, 186.0], 636.0), piece("9", [220.0, 226.0], 636.0)]);
+    blocks.extend([piece("Tar", [93.0, 110.0], 620.0), piece("8", [180.0, 186.0], 620.0), piece("1112.5", [189.0, 226.0], 620.0)]);
     let cells = texts(&read(&xlsx(&[page_of(blocks, Vec::new())])), 0);
+    assert_eq!(cells[cells.len() - 3..], ["B7=Tar", "C7=8", "D7=1112.5"]);
     assert_eq!(cells[..6], ["A1=Date", "B1=Name", "C1=8", "A2=text", "B2=text", "C2=8"]);
     assert_eq!(rows(true)[..2], ["A1=2026-12-01 Person", "B1=12"]);
 }
@@ -175,4 +180,49 @@ fn a_page_of_very_many_texts_and_lines_is_written_whole() {
     let frame = [[20.0, -1e6, 20.0, 1e3], [55.0, -1e6, 55.0, 1e3], [20.0, 700.0, 90.0, 700.0]];
     assert_eq!(count((0..n).map(down).collect(), frame.into()), n);
     assert_eq!(count((0..n).map(down).collect(), (0..n).map(rule).collect()), n);
+}
+
+/// The format of the cell at `at`.
+fn format(book: &Book, at: &str) -> String {
+    let at = CellRef::parse(at).unwrap();
+    let cell = book.worksheets[0].as_ref().unwrap().rows.iter().flat_map(|row| &row.cells).find(|cell| cell.at == at).unwrap();
+    let styles = book.styles.as_ref().unwrap();
+    let id = styles.cell_xfs[cell.style as usize].num_fmt_id;
+    styles.num_fmts.iter().find(|f| f.0 == id).map_or_else(|| id.to_string(), |f| f.1.clone())
+}
+
+#[test]
+fn amounts_and_days_are_values_and_a_column_of_codes_is_text() {
+    let row = |cells: [&str; 4], y: f64| {
+        cells.into_iter().zip([30.0, 130.0, 230.0, 330.0]).map(move |(text, x)| piece(text, [x, x + 50.0], y)).collect::<Vec<_>>()
+    };
+    let rows = [["Code", "Day", "Sum", "Share"], ["0071", "24.12.2026", "1.250,50", "5%"], ["1200", "25.12.2026", "1.250", "10%"]];
+    let blocks = rows.into_iter().zip([700.0, 684.0, 668.0]).flat_map(|(cells, y)| row(cells, y)).collect();
+    let book = read(&xlsx(&[page_of(blocks, Vec::new())]));
+    assert_eq!(texts(&book, 0)[4..], ["A2=0071", "B2=46380", "C2=1250.5", "D2=0.05", "A3=1200", "B3=46381", "C3=1250", "D3=0.1"]);
+    assert_eq!(["B2", "C2", "C3", "D2"].map(|at| format(&book, at)), ["dd\\.mm\\.yyyy", "#,##0.00", "#,##0", "0%"]);
+}
+
+/// A table over two pages is one, its heading said once, and the page numbers between the two stand after it.
+#[test]
+fn a_table_that_goes_on_over_the_next_page_stays_one() {
+    let page = |first: u8, top: f64, foot: &str| {
+        let row = |cells: [String; 3], y: f64| {
+            cells.into_iter().zip([30.0, 230.0, 430.0]).map(move |(text, x)| piece(&text, [x, x + 60.0], y)).collect::<Vec<_>>()
+        };
+        let mut blocks = row(["Item", "Count", "Place"].map(String::from), top);
+        blocks.extend((0..38).flat_map(|at| row([format!("Part {}", first + at), "7".into(), "Shelf".into()], top - 16.0 * f64::from(at + 1))));
+        blocks.push(piece(foot, [300.0, 320.0], 20.0));
+        page_of(blocks, Vec::new())
+    };
+    let book = read(&xlsx(&[page(0, 700.0, "1"), page(38, 700.0, "2")]));
+    assert_eq!(book.workbook.sheets.len(), 1);
+    assert_eq!(book.workbook.sheets[0].name, "Pages 1-2");
+    let cells = texts(&book, 0);
+    assert_eq!(cells.iter().filter(|cell| cell.ends_with("=Item")).count(), 1);
+    assert!(cells.contains(&"A39=Part 37".into()) && cells.contains(&"A40=Part 38".into()), "{cells:?}");
+    assert_eq!(cells[cells.len() - 2..], ["A79=1", "A80=2"]);
+    // One that starts in the middle of the next page is another table.
+    let book = read(&xlsx(&[page(0, 700.0, "1"), page(38, 500.0, "2")]));
+    assert_eq!(book.workbook.sheets.len(), 2);
 }

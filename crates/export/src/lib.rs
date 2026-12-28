@@ -22,6 +22,7 @@ mod as_markdown;
 mod as_rtf;
 mod as_word;
 mod as_xlsx;
+mod cell_value;
 mod clip;
 mod flow;
 mod layout;
