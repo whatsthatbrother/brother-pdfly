@@ -109,6 +109,7 @@ impl Path {
             b"h" => {
                 if let Some(part) = self.parts.last_mut()
                     && let Some(first) = part.first().copied()
+                    && part.last() != Some(&first)
                 {
                     part.push(first);
                 }
@@ -206,8 +207,11 @@ mod tests {
 
     #[test]
     fn boxes_and_lines_have_the_colour_they_are_painted_in() {
-        let found = shades("q 2 0 0 2 0 0 cm 1 0 0 rg 10 10 50 20 re f Q 0 0 1 RG 10 300 m 200 300 l S 0.5 g 10 400 100 1 re f");
-        assert_eq!(found.areas, [Shade { rect: [20.0, 20.0, 120.0, 60.0], color: [1.0, 0.0, 0.0] }]);
+        let found = shades(
+            "q 2 0 0 2 0 0 cm 1 0 0 rg 10 10 50 20 re f Q 0 0 1 RG 10 300 m 200 300 l S 0.5 g 10 400 100 1 re f 1 0 0 rg 0 0 m 9 0 l 9 9 l 0 9 l 0 0 l h f",
+        );
+        let areas = [[20.0, 20.0, 120.0, 60.0], [0.0, 0.0, 9.0, 9.0]];
+        assert_eq!(found.areas, areas.map(|rect| Shade { rect, color: [1.0, 0.0, 0.0] }));
         let lines = [([10.0, 300.0, 200.0, 300.0], [0.0, 0.0, 1.0]), ([10.0, 400.0, 110.0, 401.0], [0.5; 3])];
         assert_eq!(found.lines, lines.map(|(rect, color)| Shade { rect, color }));
     }

@@ -11,7 +11,7 @@ use crate::flow::{BULLETS, DASHES};
 
 /// What an item starts with.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Marker {
+pub(crate) enum Marker {
     Bullet(char),
     /// Punctuation unless another item has one too.
     Dash(char),
@@ -38,7 +38,7 @@ impl Marker {
 }
 
 /// The mark `text` starts with and how many characters it takes with the space after it, when there is more after that.
-pub(super) fn marker_of(text: &str) -> Option<(Marker, usize)> {
+pub(crate) fn marker_of(text: &str) -> Option<(Marker, usize)> {
     let start = text.chars().take_while(|c| c.is_whitespace()).count();
     let chars: Vec<char> = text.chars().skip(start).take(8).collect();
     let first = *chars.first()?;

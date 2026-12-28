@@ -1,7 +1,7 @@
 //! A page in Word's own terms: margins, columns, alignment, indents, lists, notes and tables, read from where its text
 //! stands. A reader who edits the document moves text and not boxes, and it still looks like the page.
 //!
-//! [`super::super::layout`] says which text is one paragraph; [`Details`] says where each of its rows stands, which font
+//! [`crate::page_parts`] says which text is one paragraph; [`Details`] says where each of its rows stands, which font
 //! it is in and what is painted behind it.
 
 use std::collections::{HashMap, HashSet};
@@ -16,22 +16,10 @@ use craft_wordmodel::{Block as Placed, CharProps, InlineObject, ParaProps, Parag
 use super::heads::Heads;
 use super::lists::{Marker, marker_of};
 use super::{Builder, chr, exact_1pt, picture, positioned, push_text, section};
-use crate::as_docx::rgb8;
-use crate::layout::{Block, Image, Page, Run, Table, flowing_paragraphs, para_level, reading_order, runs_right_to_left, tables};
-use crate::sheet_tables::{SheetCell, SheetTable, find, rows_of};
-
-/// What a page shows besides its paragraphs. Empty for a page only its paragraphs are known of.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Details {
-    /// The page's text as it stands on its rows, not yet put into paragraphs.
-    pub pieces: Vec<Block>,
-    /// The font family of each piece, and of each of the page's blocks; empty where it isn't known.
-    pub piece_fonts: Vec<String>,
-    pub block_fonts: Vec<String>,
-    /// The boxes the page fills and the lines it draws, with their colours (sRGB), in the order they are painted.
-    pub areas: Vec<([f64; 4], [f64; 3])>,
-    pub lines: Vec<([f64; 4], [f64; 3])>,
-}
+use crate::grid_look::{GridLook, behind, cell_runs, line_color};
+use crate::layout::{Block, Image, Page, Run, reading_order, runs_right_to_left};
+use crate::page_parts::{Details, Part, Row, What, breaks, centre, letters, parts_of, take, union};
+use crate::sheet_tables::{SheetCell, SheetTable};
 
 /// The least space, in points, between two columns.
 const GUTTER: f64 = 8.0;
@@ -49,32 +37,6 @@ pub(super) const MANY_PICTURES: usize = 8;
 /// The most cells of a page's side-by-side parts.
 const MAX_SIDE: usize = 400;
 
-enum What<'a, 't> {
-    Text {
-        runs: Vec<Run<'t>>,
-        level: u8,
-    },
-    Grid(SheetTable),
-    /// Found by the paragraphs alone.
-    Table(Table),
-    Picture(&'a Image),
-}
-
-struct Part<'a, 't> {
-    rect: [f64; 4],
-    /// Its rows of text, from the top.
-    rows: Vec<Row>,
-    what: What<'a, 't>,
-}
-
-#[derive(Clone, Debug)]
-struct Row {
-    rect: [f64; 4],
-    /// Its letters, without spaces, and the width its first word takes.
-    letters: usize,
-    first_word: f64,
-}
-
 /// Parts that stand under each other over the same columns.
 struct Band<'a, 't> {
     columns: Vec<[f64; 2]>,
@@ -85,158 +47,14 @@ struct Band<'a, 't> {
     text: bool,
 }
 
-fn letters(text: &str) -> usize {
-    text.chars().filter(|c| !c.is_whitespace()).count()
-}
-
-fn union(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
-    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
-}
-
-fn holds(r: [f64; 4], p: [f64; 2], give: f64) -> bool {
-    r[0] - give <= p[0] && p[0] <= r[2] + give && r[1] - give <= p[1] && p[1] <= r[3] + give
-}
-
-fn centre(r: [f64; 4]) -> [f64; 2] {
-    [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0]
-}
-
-/// A page's text taken apart: its tables, the blocks that are in none, and their fonts.
-struct Taken {
-    grids: Vec<SheetTable>,
-    blocks: Vec<Block>,
-    fonts: Vec<String>,
-}
-
-/// The tables of the page's pieces, and its paragraphs without them. A paragraph that runs into a table gives it the
-/// pieces that are the table's; where the two don't hold the same letters, the table is left to the paragraphs.
-fn take(page: &Page, details: &Details, skip: &HashSet<usize>) -> Taken {
-    // The paragraph each piece is part of: the least one around it.
-    let mut by_top: Vec<usize> = (0..page.blocks.len()).collect();
-    by_top.sort_by(|a, b| {
-        let top = |i: &usize| page.blocks.get(*i).map_or(0.0, |b| b.rect[3]);
-        top(b).total_cmp(&top(a))
-    });
-    let area = |b: &Block| (b.rect[2] - b.rect[0]) * (b.rect[3] - b.rect[1]);
-    let mut budget = 8_000_000usize;
-    let mut owner: Vec<Option<usize>> = Vec::with_capacity(details.pieces.len());
-    for piece in &details.pieces {
-        let at = centre(piece.rect);
-        let above = by_top.iter().take_while(|i| page.blocks.get(**i).is_some_and(|b| b.rect[3] >= at[1] - 1.0));
-        let mut best: Option<usize> = None;
-        for &i in above {
-            budget = budget.saturating_sub(1);
-            let Some(b) = page.blocks.get(i).filter(|b| holds(b.rect, at, 1.0)) else { continue };
-            if best.and_then(|i| page.blocks.get(i)).is_none_or(|old| area(b) < area(old)) {
-                best = Some(i);
-            }
-        }
-        owner.push(best);
-    }
-    let whole = || Taken {
-        grids: Vec::new(),
-        blocks: page.blocks.iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, b)| b.clone()).collect(),
-        fonts: (0..page.blocks.len()).filter(|i| !skip.contains(i)).map(|i| details.block_fonts.get(i).cloned().unwrap_or_default()).collect(),
-    };
-    if budget == 0 {
-        return whole();
-    }
-    let mut own: Vec<Vec<usize>> = vec![Vec::new(); page.blocks.len()];
-    for (piece, block) in owner.iter().enumerate() {
-        if let Some(list) = block.and_then(|b| own.get_mut(b)) {
-            list.push(piece);
-        }
-    }
-    let count = |ids: &[usize]| ids.iter().filter_map(|i| details.pieces.get(*i)).map(|p| letters(&p.text)).sum::<usize>();
-    let sound: Vec<bool> = page.blocks.iter().zip(&own).map(|(b, ids)| letters(&b.text) == count(ids)).collect();
-    // The tables of the pieces the heads don't have.
-    let kept: Vec<usize> = (0..details.pieces.len()).filter(|i| !owner.get(*i).copied().flatten().is_some_and(|b| skip.contains(&b))).collect();
-    let blocks = kept.iter().filter_map(|i| details.pieces.get(*i).cloned()).collect();
-    let (found, _) = find(&Page { blocks, rules: page.rules.clone(), images: Vec::new(), ..page.clone() });
-    let mut taken = vec![false; details.pieces.len()];
-    let mut grids = Vec::new();
-    for mut grid in found {
-        for cell in &mut grid.cells {
-            cell.ids = cell.ids.iter().filter_map(|i| kept.get(*i).copied()).collect();
-        }
-        let ids: Vec<usize> = grid.cells.iter().flat_map(|c| c.ids.iter().copied()).collect();
-        // A table without lines that takes the middle out of a paragraph beside it is none.
-        let ruled = grid.cells.iter().any(|c| c.edges.contains(&true));
-        let mut of: HashMap<usize, usize> = HashMap::new();
-        for i in &ids {
-            if let (Some(b), Some(piece)) = (owner.get(*i).copied().flatten(), details.pieces.get(*i)) {
-                *of.entry(b).or_default() += letters(&piece.text);
-            }
-        }
-        let torn = of.iter().any(|(b, inside)| {
-            let all = page.blocks.get(*b).map_or(0, |b| letters(&b.text));
-            all.saturating_sub(*inside) > 40.max(*inside)
-        });
-        if !is_list(&grid) && (ruled || !torn) && ids.iter().all(|i| owner.get(*i).copied().flatten().is_some_and(|b| sound.get(b) == Some(&true))) {
-            ids.iter().for_each(|i| {
-                taken.get_mut(*i).into_iter().for_each(|t| *t = true);
-            });
-            grids.push(grid);
-        }
-    }
-    let mut out = Taken { grids, blocks: Vec::new(), fonts: Vec::new() };
-    for (i, block) in page.blocks.iter().enumerate().filter(|(i, _)| !skip.contains(i)) {
-        let ids = own.get(i).map(Vec::as_slice).unwrap_or_default();
-        let left: Vec<usize> = ids.iter().copied().filter(|p| taken.get(*p) != Some(&true)).collect();
-        if left.len() == ids.len() {
-            out.blocks.push(block.clone());
-            out.fonts.push(details.block_fonts.get(i).cloned().unwrap_or_default());
-            continue;
-        }
-        for piece in rows_of(&details.pieces, left).into_iter().flatten() {
-            if let Some(b) = details.pieces.get(piece) {
-                out.blocks.push(Block { paragraph: None, ..b.clone() });
-                out.fonts.push(details.piece_fonts.get(piece).cloned().unwrap_or_default());
-            }
-        }
-    }
-    out
-}
-
-/// Whether a table without lines is but a list, its numbers or bullets in the first of two columns.
-fn is_list(grid: &SheetTable) -> bool {
-    let marks = grid.cells.iter().filter(|c| c.column == 0).filter_map(|c| c.block.as_ref());
-    let mark = |text: &str| marker_of(&format!("{} x", text.trim())).is_some_and(|(_, cut)| cut == text.trim().chars().count() + 1);
-    grid.columns.len() == 2 && !grid.cells.iter().any(|c| c.edges.contains(&true)) && marks.into_iter().all(|b| mark(&b.text))
-}
-
-/// The rows of the pieces that stand in `rect`.
-fn rows_in(details: &Details, by_height: &[(f64, usize)], rect: [f64; 4]) -> Vec<Row> {
-    let from = by_height.partition_point(|(y, _)| *y < rect[1] - 1.0);
-    let ids = by_height.iter().skip(from).take_while(|(y, _)| *y <= rect[3] + 1.0).map(|(_, i)| *i);
-    let ids = ids.filter(|i| details.pieces.get(*i).is_some_and(|p| holds(rect, centre(p.rect), 1.0))).collect();
-    rows_of(&details.pieces, ids).iter().filter_map(|row| row_of(&details.pieces, row)).collect()
-}
-
-fn row_of(pieces: &[Block], ids: &[usize]) -> Option<Row> {
-    let own = || ids.iter().filter_map(|i| pieces.get(*i));
-    let first = own().next()?;
-    let (all, word) = (first.text.chars().count().max(1), first.text.split_whitespace().next().map_or(0, |w| w.chars().count()));
-    Some(Row {
-        rect: own().map(|p| p.rect).reduce(union)?,
-        letters: own().map(|p| letters(&p.text)).sum(),
-        first_word: (first.rect[2] - first.rect[0]) * word as f64 / all as f64,
-    })
-}
-
-/// Whether the text could have gone on in `row`, up to `right`, but the page starts the next one: a line that ends there.
-fn breaks(row: &Row, next: &Row, width: f64, size: f64) -> bool {
-    row.rect[2] - row.rect[0] + next.first_word + size * 0.8 < width
-}
-
 /// How a paragraph of `rows` stands between `frame`'s edges.
-struct Stand {
-    align: Option<Align>,
-    left: f64,
-    first: f64,
+pub(crate) struct Stand {
+    pub(crate) align: Option<Align>,
+    pub(crate) left: f64,
+    pub(crate) first: f64,
 }
 
-fn stand(rows: &[Row], frame: [f64; 2]) -> Stand {
+pub(crate) fn stand(rows: &[Row], frame: [f64; 2]) -> Stand {
     let none = Stand { align: None, left: 0.0, first: 0.0 };
     let Some(first) = rows.first() else { return none };
     let width = frame[1] - frame[0];
@@ -259,62 +77,6 @@ fn stand(rows: &[Row], frame: [f64; 2]) -> Stand {
         && near(&mut rows.iter().skip(1).map(|r| r.rect[0]), left, 1.0);
     let small = |v: f64| if v.abs() <= NEAR { 0.0 } else { v };
     Stand { align: straight.then_some(Align::Justify), left: small(left - frame[0]).max(0.0), first: small(first.rect[0] - left) }
-}
-
-/// The parts of a page's body, apart from its heads.
-fn parts_of<'a, 't>(page: &'a Page, details: &Details, taken: &'t Taken, grids: Vec<SheetTable>, body: f64) -> Vec<Part<'a, 't>> {
-    let mut by_height: Vec<(f64, usize)> = details.pieces.iter().enumerate().map(|(i, p)| (centre(p.rect)[1], i)).collect();
-    by_height.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (old, consumed) = tables(&taken.blocks, &page.rules);
-    let mut parts: Vec<Part> = grids.into_iter().map(|grid| Part { rect: grid.rect, rows: Vec::new(), what: What::Grid(grid) }).collect();
-    parts.extend(old.into_iter().map(|table| Part { rect: table.rect, rows: Vec::new(), what: What::Table(table) }));
-    for runs in flowing_paragraphs(&taken.blocks, &consumed, body) {
-        let Some(rect) = runs.iter().map(|run| run.block.rect).reduce(union) else { continue };
-        let mut rows = rows_in(details, &by_height, rect);
-        if rows.is_empty() {
-            rows.push(Row { rect, letters: 0, first_word: 0.0 });
-        }
-        let level = para_level(&runs, body);
-        parts.push(Part { rect, rows, what: What::Text { runs, level } });
-    }
-    parts = run_on(parts);
-    parts.extend(page.images.iter().filter(|im| !im.bytes.is_empty()).map(|im| Part { rect: im.rect, rows: Vec::new(), what: What::Picture(im) }));
-    parts
-}
-
-/// Text that goes on in another look from the middle of a paragraph's last line is the rest of that paragraph.
-fn run_on<'a, 't>(parts: Vec<Part<'a, 't>>) -> Vec<Part<'a, 't>> {
-    let mut out: Vec<Part> = Vec::with_capacity(parts.len());
-    for part in parts {
-        let What::Text { runs, level: 0 } = &part.what else {
-            out.push(part);
-            continue;
-        };
-        let (Some(size), Some(row)) = (runs.first().map(|r| r.block.size), part.rows.first()) else {
-            out.push(part);
-            continue;
-        };
-        let start = [row.rect[0], centre(row.rect)[1]];
-        let before = out.iter_mut().rev().take(12).find(|q| {
-            let What::Text { runs, level: 0 } = &q.what else { return false };
-            let alike = runs.last().is_some_and(|r| (r.block.size - size).abs() <= 0.6);
-            let last = q.rows.last().map(|r| r.rect).unwrap_or_default();
-            alike && q.rows.len() > 1 && last[1] <= start[1] && start[1] <= last[3] && q.rect[0] + size < start[0] && start[0] <= q.rect[2] + size
-        });
-        let Some(before) = before else {
-            out.push(part);
-            continue;
-        };
-        if let (What::Text { runs: all, .. }, What::Text { runs, .. }) = (&mut before.what, part.what) {
-            if let Some(end) = all.last_mut().filter(|r| !r.text.ends_with(char::is_whitespace)) {
-                end.text.push(' ');
-            }
-            all.extend(runs);
-        }
-        before.rect = union(before.rect, part.rect);
-        before.rows.extend(part.rows.into_iter().skip(1));
-    }
-    out
 }
 
 /// The stretches of `spans` that touch or overlap, from the left.
@@ -464,14 +226,6 @@ impl<'a> Writer<'_, 'a> {
         }
     }
 
-    /// The colour painted behind `rect`, unless it is the page's own.
-    fn behind(&self, rect: [f64; 4]) -> Option<Rgb> {
-        let at = centre(rect);
-        let own = self.page.background.map_or([255; 3], rgb8);
-        let color = self.details.areas.iter().rev().find(|(area, _)| holds(*area, at, 0.0)).map(|(_, color)| rgb8(*color))?;
-        (color != own && color != [255; 3]).then_some(Rgb(color[0], color[1], color[2]))
-    }
-
     fn text(&mut self, runs: &[Run<'_>], level: u8, rows: &[Row], frame: [f64; 2], gap: f64) -> Paragraph {
         let mut p = Paragraph::new();
         if matches!(level, 1..=6) {
@@ -500,7 +254,7 @@ impl<'a> Writer<'_, 'a> {
         p.props.space_before = Some(over.clamp(0.0, 400.0) as f32);
         p.props.space_after = Some(0.0);
         let around = rows.iter().map(|r| r.rect).reduce(union).unwrap_or_default();
-        p.props.shading = self.behind(around);
+        p.props.shading = behind(self.page, self.details, around).map(rgb);
         // Where the page ends a line, one ends here, if the rows hold the same letters.
         let known: usize = rows.iter().map(|r| r.letters).sum();
         let mut ends = Vec::new();
@@ -617,60 +371,18 @@ impl<'a> Writer<'_, 'a> {
         }
     }
 
-    /// The colour most of the lines in `rect` have.
-    fn line_color(&self, rect: [f64; 4]) -> Option<Rgb> {
-        let mut found: HashMap<[u8; 3], usize> = HashMap::new();
-        for (line, color) in self.details.lines.iter().filter(|(line, _)| holds(rect, centre(*line), 2.0)) {
-            *found.entry(rgb8(*color)).or_default() += ((line[2] - line[0]).max(line[3] - line[1])) as usize + 1;
-        }
-        let (color, _) = found.into_iter().max_by_key(|(color, long)| (*long, *color))?;
-        (color != [0; 3]).then_some(Rgb(color[0], color[1], color[2]))
-    }
-
-    /// How the text of each cell stands. One that fills its column stands as the others in it do.
-    fn aligned(&self, grid: &SheetTable, room: &dyn Fn(usize, usize) -> [f64; 2]) -> Vec<Option<Align>> {
-        let mut out = Vec::with_capacity(grid.cells.len());
-        let mut votes: HashMap<(usize, Option<Align>), usize> = HashMap::new();
-        for cell in &grid.cells {
-            let rows: Vec<Row> = rows_of(&self.details.pieces, cell.ids.clone()).iter().filter_map(|row| row_of(&self.details.pieces, row)).collect();
-            let room = room(cell.column, cell.span[1].max(1));
-            let fills = matches!(rows.as_slice(), [row] if (row.rect[2] - row.rect[0]) >= (room[1] - room[0]) - 4.0);
-            let align = in_cell(&rows, room);
-            if !rows.is_empty() && !fills && cell.span[1] <= 1 {
-                *votes.entry((cell.column, align)).or_default() += 1;
-            }
-            out.push((cell.column, align, fills));
-        }
-        let count = |column: usize, align: Option<Align>| votes.get(&(column, align)).copied().unwrap_or(0);
-        let most = |column: usize| [Some(Align::Right), Some(Align::Center), None].into_iter().max_by_key(|a| count(column, *a)).flatten();
-        out.into_iter().map(|(column, align, fills)| if fills { most(column) } else { align }).collect()
-    }
-
     /// The text of a cell between `room`'s edges.
     fn cell_text(&mut self, cell: &SheetCell, room: [f64; 2], align: Option<Align>) -> Paragraph {
         let details = self.details;
-        let ids = rows_of(&details.pieces, cell.ids.clone());
-        let rows: Vec<Row> = ids.iter().filter_map(|row| row_of(&details.pieces, row)).collect();
         let mut p = Paragraph::new();
         p.props.space_after = Some(0.0);
         p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
         p.props.align = align;
-        let mut last: Option<&Block> = None;
-        for (at, row) in ids.iter().enumerate() {
-            let above = at.checked_sub(1).and_then(|i| rows.get(i)).zip(rows.get(at));
-            for (n, i) in row.iter().enumerate() {
-                let Some(b) = details.pieces.get(*i) else { continue };
-                let start = match last {
-                    Some(_) if n == 0 && above.is_some_and(|(a, r)| breaks(a, r, room[1] - room[0], b.size)) => "\n",
-                    Some(before) if n == 0 && !before.text.ends_with('-') => " ",
-                    Some(before) if n > 0 && (before.space_around[1] || b.space_around[0] || b.rect[0] - before.rect[2] > b.size * 0.12) => " ",
-                    _ => "",
-                };
-                let mut props = chr(b.size, b.bold, b.italic, b.color);
-                props.font = details.piece_fonts.get(*i).filter(|f| !f.is_empty()).cloned();
-                push_text(&mut p, &format!("{start}{}", b.text), props);
-                last = Some(b);
-            }
+        for (text, i) in cell_runs(details, cell, room) {
+            let Some(b) = details.pieces.get(i) else { continue };
+            let mut props = chr(b.size, b.bold, b.italic, b.color);
+            props.font = details.piece_fonts.get(i).filter(|f| !f.is_empty()).cloned();
+            push_text(&mut p, &text, props);
         }
         p.props.bidi = cell.block.as_ref().is_some_and(|b| runs_right_to_left([b.text.as_str()])).then_some(true);
         p
@@ -679,15 +391,11 @@ impl<'a> Writer<'_, 'a> {
     fn grid(&mut self, grid: &SheetTable, frame: [f64; 2]) -> craft_wordmodel::Table {
         let width = |a: f64, b: f64| (((b - a).max(8.0) * 20.0).round().clamp(60.0, 31680.0) / 20.0) as f32;
         let count = grid.columns.len();
-        let ruled = grid.cells.iter().any(|c| c.edges.contains(&true));
-        // Without lines, a column ends in the middle of the space before the next.
-        let right = |c: usize| match grid.columns.get(c) {
-            Some(left) if ruled || c == 0 => *left,
-            Some(left) => (left + grid.ends.get(c - 1).copied().unwrap_or(*left).min(*left)) / 2.0,
-            None => grid.rect[2],
-        };
+        let look = GridLook::of(grid, self.details);
+        let ruled = look.ruled;
+        let right = |c: usize| look.bounds.get(c).copied().unwrap_or(grid.rect[2]);
         let widths: Vec<f32> = (0..count).map(|c| width(right(c), right(c + 1))).collect();
-        let color = self.line_color(grid.rect);
+        let color = line_color(self.details, grid.rect).map(rgb);
         // What stands at each place: a cell, the rest of one above it, or nothing.
         let mut places: Vec<Vec<Option<(usize, bool)>>> = vec![vec![None; count]; grid.rows];
         for (i, cell) in grid.cells.iter().enumerate() {
@@ -697,19 +405,7 @@ impl<'a> Writer<'_, 'a> {
                 }
             }
         }
-        let room = |column: usize, span: usize| {
-            let end = grid.ends.get(column + span - 1).copied().unwrap_or(grid.rect[2]);
-            if ruled { [right(column), right(column + span)] } else { [grid.columns.get(column).copied().unwrap_or(grid.rect[0]), end] }
-        };
-        let aligned = self.aligned(grid, &room);
-        // How far down the page the text of each row starts.
-        let mut tops: Vec<Option<f64>> = vec![None; grid.rows + 1];
-        for cell in &grid.cells {
-            if let (Some(b), Some(top)) = (&cell.block, tops.get_mut(cell.row)) {
-                *top = Some(top.map_or(b.rect[3], |t| t.max(b.rect[3])));
-            }
-        }
-        let shade = |w: &Self, cell: &SheetCell| cell.block.as_ref().and_then(|b| w.behind(b.rect));
+        let shade = |w: &Self, cell: &SheetCell| cell.block.as_ref().and_then(|b| behind(w.page, w.details, b.rect).map(rgb));
         let mut rows = Vec::with_capacity(places.len());
         for row in places {
             let own: Vec<&SheetCell> = row.iter().flatten().filter_map(|(i, _)| grid.cells.get(*i)).collect();
@@ -745,8 +441,8 @@ impl<'a> Writer<'_, 'a> {
                 };
                 let text = match found {
                     Some((cell, false)) if !cell.ids.is_empty() => {
-                        let room = room(column, span);
-                        let align = row.get(column).copied().flatten().and_then(|(i, _)| aligned.get(i).copied().flatten());
+                        let room = look.room(grid, column, span);
+                        let align = row.get(column).copied().flatten().and_then(|(i, _)| look.align.get(i).copied().flatten());
                         let mut p = self.cell_text(cell, room, align);
                         if !ruled {
                             let at = |space: f64| Some(space as f32).filter(|x| *x > 0.5);
@@ -761,7 +457,7 @@ impl<'a> Writer<'_, 'a> {
                 column += span;
             }
             let at = rows.len();
-            let high = tops.get(at).copied().flatten().zip(tops.get(at + 1).copied().flatten()).map(|(a, b)| (a - b) as f32);
+            let high = look.tops.get(at).copied().flatten().zip(look.tops.get(at + 1).copied().flatten()).map(|(a, b)| (a - b) as f32);
             let height = high.filter(|h| (6.0..300.0).contains(h));
             rows.push(craft_wordmodel::Row {
                 props: RowProps { header: head, height, height_rule: HeightRule::AtLeast, ..RowProps::default() },
@@ -810,24 +506,8 @@ impl<'a> Writer<'_, 'a> {
     }
 }
 
-/// Where the text of a cell stands between `room`'s edges.
-fn in_cell(rows: &[Row], room: [f64; 2]) -> Option<Align> {
-    let space = |r: &Row| [(r.rect[0] - room[0]).max(0.0), (room[1] - r.rect[2]).max(0.0)];
-    if rows.is_empty() {
-        return None;
-    }
-    let all = |is: &dyn Fn([f64; 2]) -> bool| rows.iter().map(space).all(is);
-    if all(&|[a, b]| (a - b).abs() <= 3.0) && rows.iter().map(space).any(|[a, _]| a > 6.0) {
-        Some(Align::Center)
-    } else if all(&|[a, b]| b <= 8.0 && a > b + 3.0) {
-        Some(Align::Right)
-    } else {
-        None
-    }
-}
-
 /// Whether `b` is set above or below the line of `by`, and the size its text has there.
-fn raised(b: &Block, by: &Block) -> Option<(VertAlign, f32)> {
+pub(crate) fn raised(b: &Block, by: &Block) -> Option<(VertAlign, f32)> {
     if b.size > by.size * 0.85 || !(b.size > 0.0 && by.size.is_finite()) || b.text.trim().chars().count() > 6 {
         return None;
     }
@@ -842,6 +522,10 @@ fn raised(b: &Block, by: &Block) -> Option<(VertAlign, f32)> {
         return None;
     };
     Some((side, by.size as f32))
+}
+
+fn rgb([r, g, b]: [u8; 3]) -> Rgb {
+    Rgb(r, g, b)
 }
 
 /// Tables that touch become one table: a paragraph keeps them apart, and the space above one is its own.
@@ -948,7 +632,7 @@ pub(super) fn place<'a>(b: &mut Builder<'a>, page: &'a Page, details: &Details, 
     let body = crate::layout::body_size(std::slice::from_ref(page));
     let fonts = taken.blocks.iter().map(std::ptr::from_ref).zip(taken.fonts.iter().map(String::as_str)).collect();
     // The text lives as long as this call: the pictures, which the document keeps, are the page's.
-    let mut parts = parts_of(page, details, &taken, grids, body);
+    let mut parts = parts_of(page, details, &taken, grids, body, true);
     let found = notes_of(&mut parts, page, body);
     let numbered = listed(&parts);
     let mut beside = beside(&mut parts);

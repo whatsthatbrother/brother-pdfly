@@ -6,6 +6,8 @@
 
 - **Export to Word** keeps how a page looks: margins, columns, alignment, fonts, pictures with text around them, lists, page heads and numbers,
   footnotes, and tables with their colours, lines and merged cells. Drawings made of lines are still left out.
+- **Export to PowerPoint** makes slides that look like the pages: every text, picture and table where it stands, with its colours, to be moved
+  and edited on its own.
 - **Export to Excel** (File ▸ Export): the tables of a PDF with their rows, columns, merged cells and lines, a sheet for each page, and the text
   around them. Amounts and dates are values Excel can count with, and a table over several pages is one. Pictures are left out.
 - **A damaged file closes less:** files are first tried, and their pages read and drawn, in separate processes: in the window, Combine, Compare,

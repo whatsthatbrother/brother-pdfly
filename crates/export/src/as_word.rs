@@ -9,11 +9,13 @@ mod lists;
 mod pictures;
 mod placed;
 
-pub use placed::Details;
+pub(crate) use lists::{Marker, marker_of};
+pub(crate) use placed::{raised, stand};
 
 use super::as_docx::{rgb8, room_for};
 use super::as_html::{allowed, language_tag};
 use super::layout::{Image, Item, Page, Table, body_size, items, reading_order, runs_right_to_left};
+use super::page_parts::Details;
 use craft_wordmodel::para::{Anchor, Float, ShapeKind, Wrap};
 use craft_wordmodel::props::{Border, BorderStyle, Borders, CellProps, LineSpacing, TableProps};
 use craft_wordmodel::{Block, CharProps, Document, InlineObject, ParaProps, Paragraph, PartKind, Rgb, SectionProps, Style, StyleSheet, TextColor};

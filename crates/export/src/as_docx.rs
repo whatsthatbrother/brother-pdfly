@@ -2,8 +2,9 @@
 //! `craft_wordmodel::Document` ([`super::as_word`]); pages that can't flow keep their layout as
 //! positioned text boxes and pictures.
 
-use super::as_word::{Details, Meta, word_doc};
+use super::as_word::{Meta, word_doc};
 use super::layout::{Image, Page};
+use super::page_parts::Details;
 pub(crate) fn image_mime(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
         "png" => "image/png",

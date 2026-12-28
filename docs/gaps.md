@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 67 (2026-12-28), PowerPoint export that looks like the pages, with tests:** each paragraph is a text box where it stands, those under
+  each other in one box, with fonts, alignment, line spacing, bullets and raised text; tables with their cells' colours and lines, pictures
+  where they are, the page's background, and the plain boxes and lines it paints (`crates/export/src/pptx/placed.rs`). 949 public files were
+  exported without a failure, hold the text the Word export does, and open in python-pptx.
+- **Limits of day 67:** all slides have the first page's size, others are fitted into it; curved and slanted shapes are left out, and so are
+  shadings; the largest text of the upper half is only named the title, it is no title placeholder; numbers of a list are text; every slide is
+  built on a blank layout. Checked in LibreOffice, not in PowerPoint itself.
 - **Days 64 to 66 (2026-12-28), Word export that keeps the page, with tests:** a page that flows is laid out from where its text stands
   (`crates/export/src/as_word/placed.rs`, which gets the rows, fonts and colours as `Details`): margins, two to four text columns as a
   section, things side by side as a table without lines, alignment, indents, line spacing and the lines a page ends early; pictures beside

@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use craft_wordmodel::props::{Align, LineSpacing, TabAlign, TabStop};
 use craft_wordmodel::{Block as Placed, CharProps, InlineObject, ParaProps, Paragraph, PartKind, SectionProps};
 
-use super::placed::Details;
 use super::{Builder, chr, push_text};
 use crate::layout::{Block, Page};
+use crate::page_parts::Details;
 use crate::sheet_tables::rows_of;
 
 /// The part of a page's height at its top and foot that they stand in.

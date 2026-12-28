@@ -1,17 +1,43 @@
 //! PowerPoint presentation (.pptx, Office Open XML PresentationML): slides per page,
 //! largest text as slide title, remaining paragraphs as body text, images and tables between them.
 
+mod placed;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::as_docx::{image_mime, room_for};
-use crate::{Image, Page, Run, Table, hex};
+use crate::{Details, Image, Page, Run, Table, hex};
 use craft_pptx::table::{Cell, Table as DmlTable};
 use craft_pptx::text::{Align, ParaProps, Paragraph, Run as DmlRun, RunKind, RunProps, TextBody};
 use craft_pptx::{
     ColorBase, ColorRef, Fill, Geom, Line, MediaId, MediaItem, Plain, Presentation, Rgba, Shape, ShapeId, ShapeKind, Size, Slide, SlideId, Xfrm,
     style::PictureFill,
 };
+
+/// The pictures of the presentation: each is held once, however often it is drawn.
+#[derive(Default)]
+struct Media<'a> {
+    all: Vec<(String, &'a Image)>,
+    // Shared picture bytes remain alive throughout export; only admitted media enter this map.
+    of: HashMap<*const u8, u32>,
+}
+
+impl<'a> Media<'a> {
+    /// The number of `im`, `None` past the limits of a package.
+    fn id(&mut self, im: &'a Image) -> Option<u32> {
+        if let Some(id) = self.of.get(&im.bytes.as_ptr()) {
+            return Some(*id);
+        }
+        if !room_for(&self.all, im) {
+            return None;
+        }
+        let id = self.all.len() as u32 + 1;
+        self.all.push((format!("image{id}.{}", im.ext), im));
+        self.of.insert(im.bytes.as_ptr(), id);
+        Some(id)
+    }
+}
 
 /// Items on a slide in reading order.
 enum SlideBodyItem<'a> {
@@ -129,6 +155,12 @@ fn pptx_table(shape_id: u32, t: &Table, x: f64, y: f64, content_w: f64) -> (Shap
 /// When `pages` is empty, produces a presentation with a single blank slide so the resulting
 /// `.pptx` file is a valid OpenXML package that PowerPoint can open without repair warnings.
 pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
+    pptx_with_details(pages, &[], title)
+}
+
+/// [`pptx`] with what each page shows besides its paragraphs: then each slide looks like its page, its texts, pictures and
+/// tables where they stand, to be moved and edited one by one ([`placed`]).
+pub fn pptx_with_details(pages: &[Page], details: &[Details], title: &str) -> Vec<u8> {
     let dummy = [Page::default()];
     let pages = if pages.is_empty() { &dummy[..] } else { pages };
 
@@ -137,13 +169,16 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
     let my = (sh / 16.0).clamp(360000.0 / 12700.0, 72.0);
     let content_w = sw - 2.0 * mx;
 
-    let mut global_media: Vec<(String, &Image)> = Vec::new();
-    // Shared picture bytes remain alive throughout export; only admitted media enter this map.
-    let mut media_of: HashMap<*const u8, usize> = HashMap::new();
+    let mut media = Media::default();
     let mut slides: Vec<Arc<Slide>> = Vec::new();
     let body = crate::layout::body_size(pages);
 
     for (slide_idx, p) in pages.iter().enumerate() {
+        let own = details.get(slide_idx).filter(|_| details.len() == pages.len());
+        if let Some(slide) = own.and_then(|own| placed::slide(p, own, [sw, sh], &mut media)) {
+            slides.push(Arc::new(Slide { id: SlideId(256 + slide_idx as u32), ..slide }));
+            continue;
+        }
         let (tables, consumed) = crate::tables(&p.blocks, &p.rules);
         let title_idx = p
             .blocks
@@ -226,20 +261,10 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
                     current_y = (current_y + box_h + 12.0).min(MAX_ITEM_PT);
                 }
                 SlideBodyItem::Img(im) => {
-                    let global_img_idx = match media_of.get(&im.bytes.as_ptr()) {
-                        Some(&idx) => idx,
-                        None if room_for(&global_media, im) => {
-                            let n = global_media.len() + 1;
-                            global_media.push((format!("image{n}.{}", im.ext), *im));
-                            media_of.insert(im.bytes.as_ptr(), n);
-                            n
-                        }
-                        None => {
-                            i += 1;
-                            continue;
-                        }
+                    let Some(id) = media.id(im) else {
+                        i += 1;
+                        continue;
                     };
-
                     let (w, h) = ((im.rect[2] - im.rect[0]).max(1.0), (im.rect[3] - im.rect[1]).max(1.0));
                     let k = (content_w / w).min(1.0);
                     let cx = height_pt(w * k).min(content_w);
@@ -251,7 +276,7 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
                         id: ShapeId(shape_id),
                         name: format!("Picture {shape_id}"),
                         xfrm: Some(Xfrm { x, y, w: cx, h: cy, ..Default::default() }),
-                        kind: ShapeKind::Picture { fill: PictureFill { media: MediaId(global_img_idx as u32), ..Default::default() } },
+                        kind: ShapeKind::Picture { fill: PictureFill { media: MediaId(id), ..Default::default() } },
                         geom: Geom::Preset { name: "rect".into(), adj: Vec::new() },
                         ..Default::default()
                     });
@@ -272,7 +297,8 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
         slides.push(Arc::new(Slide { id: SlideId(256 + slide_idx as u32), shapes, ..Default::default() }));
     }
 
-    let media: Vec<MediaItem> = global_media
+    let media: Vec<MediaItem> = media
+        .all
         .into_iter()
         .enumerate()
         .map(|(idx, (name, im))| MediaItem {

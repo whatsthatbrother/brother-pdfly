@@ -7418,7 +7418,8 @@ milestone = "M10"
 status = "partial"
 commands = ["export.pptx"]
 tools = ["doc_export_office"]
-evidence = ["crates/export/src/tests.rs::table_spans_do_not_consume_text_they_do_not_emit",
+evidence = ["crates/export/src/pptx/placed/tests.rs::texts_and_pictures_stand_where_the_page_has_them", "crates/export/src/pptx/placed/tests.rs::a_slide_keeps_its_colours_and_its_table",
+    "crates/export/src/tests.rs::table_spans_do_not_consume_text_they_do_not_emit",
     "crates/export/src/pptx/tests.rs::pptx_is_a_presentationml_package",
     "crates/export/src/pptx/tests.rs::pptx_slide_has_title_body_and_images_in_order",
     "crates/export/src/pptx/tests.rs::pptx_text_colour_and_formatting",
@@ -7437,7 +7438,7 @@ evidence = ["crates/export/src/tests.rs::table_spans_do_not_consume_text_they_do
     "crates/export/src/tests.rs::a_sentence_that_wraps_after_a_style_change_is_one_paragraph",
     "crates/export/src/tests.rs::a_bulleted_list_is_paragraphs_not_a_table",
 ]
-notes = "Text in slots covered by a preceding table-cell span remains in paragraph flow instead of being discarded. PowerPoint presentation: each page becomes a slide, with the largest non-table text as slide title, remaining paragraphs as body text (a paragraph that wraps onto the next line after a style change stays one paragraph, with the same rules and limits as Word export, #4158; a list whose bullets are blocks of their own is a paragraph per item, not a table), images and detected tables in reading order; DrawingML formatting (font size, bold, italic, text fill colour, cell borders); wired into engine command export.pptx, automation tool doc_export_office, and Export dialog. Missing: content past the slide bottom is not paginated or shrunk across multiple slides (no normAutofit), all slides use the first page's dimensions, title is determined by largest font size rather than semantic structure, and there is no layout-preserving mode (Acrobat keeps positions). Not yet verified in PowerPoint or Keynote: pptx_opens_in_libreoffice only converts the file when LibreOffice is installed and passes silently otherwise (CI has none), so the package structure is checked by pptx_package_parts_are_complete_and_consistent instead."
+notes = "From the app and the tools a slide looks like its page: text boxes, tables, pictures, background and plain coloured boxes and lines where they stand (day 67). Not yet: curved shapes, title placeholders. What follows holds for pages known only by their paragraphs. Text in slots covered by a preceding table-cell span remains in paragraph flow instead of being discarded. PowerPoint presentation: each page becomes a slide, with the largest non-table text as slide title, remaining paragraphs as body text (a paragraph that wraps onto the next line after a style change stays one paragraph, with the same rules and limits as Word export, #4158; a list whose bullets are blocks of their own is a paragraph per item, not a table), images and detected tables in reading order; DrawingML formatting (font size, bold, italic, text fill colour, cell borders); wired into engine command export.pptx, automation tool doc_export_office, and Export dialog. Missing: content past the slide bottom is not paginated or shrunk across multiple slides (no normAutofit), all slides use the first page's dimensions, title is determined by largest font size rather than semantic structure, and there is no layout-preserving mode (Acrobat keeps positions). Not yet verified in PowerPoint or Keynote: pptx_opens_in_libreoffice only converts the file when LibreOffice is installed and passes silently otherwise (CI has none), so the package structure is checked by pptx_package_parts_are_complete_and_consistent instead."
 
 [[feature]]
 id = "create.export-png"

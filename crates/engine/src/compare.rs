@@ -781,7 +781,7 @@ impl crate::Document {
         let bytes = match format {
             OfficeFormat::Docx => pdfcraft_export::docx_with_details(&pages, &self.page_details(&pages), &title, language.as_deref()),
             OfficeFormat::Xlsx => pdfcraft_export::xlsx(&pages),
-            OfficeFormat::Pptx => pdfcraft_export::pptx(&pages, &title),
+            OfficeFormat::Pptx => pdfcraft_export::pptx_with_details(&pages, &self.page_details(&pages), &title),
             OfficeFormat::Html => pdfcraft_export::html_with_language(&pages, &title, language.as_deref()).into_bytes(),
             OfficeFormat::HtmlSimple => pdfcraft_export::html_simple_with_language(&pages, &title, language.as_deref()).into_bytes(),
             OfficeFormat::Rtf => {
