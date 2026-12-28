@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Export to Excel** (File ▸ Export): the tables of a PDF with their rows, columns, merged cells and lines, a sheet for each page, and the text
+  around them. Numbers are still written as text, and pictures are left out.
 - **A damaged file closes less:** files are first tried, and their pages read and drawn, in separate processes: in the window, Combine, Compare,
   export, text recognition and the folder search. A file or a page that makes the program stop, or takes too much memory, ends only that
   process: the app says which one it was, and your documents stay open.

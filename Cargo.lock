@@ -2294,6 +2294,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-sheet"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7c33613bb36839aa0d4a471174e29d14babd4b26#7c33613bb36839aa0d4a471174e29d14babd4b26"
+
+[[package]]
 name = "craft-stream-codecs"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=7c33613bb36839aa0d4a471174e29d14babd4b26#7c33613bb36839aa0d4a471174e29d14babd4b26"
@@ -2709,6 +2714,18 @@ name = "craft-xfdf"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=7c33613bb36839aa0d4a471174e29d14babd4b26#7c33613bb36839aa0d4a471174e29d14babd4b26"
 dependencies = [
+ "craft-xml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-xlsx"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=7c33613bb36839aa0d4a471174e29d14babd4b26#7c33613bb36839aa0d4a471174e29d14babd4b26"
+dependencies = [
+ "craft-drawingml",
+ "craft-opc",
+ "craft-sheet",
  "craft-xml",
  "thiserror 2.0.21",
 ]
@@ -6682,6 +6699,7 @@ dependencies = [
  "craft-pptx",
  "craft-rtf",
  "craft-wordmodel",
+ "craft-xlsx",
  "craft-xml",
  "craft-zip",
  "flate2",
