@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 57 (2026-12-28), the first part of #7191, with tests:** a PDF is opened first in a helper process (`crates/engine/src/trial.rs`, called from
+  `platform/open_worker.rs`), so one that ends the program ends the helper. The app opens the file itself once the helper is through.
+- **Limits of day 57:** the helper opens the file and draws its first page; the other pages are drawn in the app, and one of them can still end it.
+  A first page that takes over 0.4 s, or a file that takes over 20 s to open, isn't waited for and goes on untried. Not covered: attachments and
+  files opened from memory, Combine, a file loaded again from disk, folder search, and the CLI. The helper has the same rights as the app: this is
+  against crashes, not against an attack. Nothing among 2,860 public test files ended the helper; the case is tested with a helper that aborts.
+  Measured on Linux with those files, the trial takes 5 ms for half of them and 133 ms at the 99th percentile.
 - **Day 56 (2026-12-27), PdfCraft's own fixes:** everything on its `main` from `edc23bddb` up to `e3bdf0c41` (101 merges), 102 places where both had
   changed the same code. Where both had fixed a report, theirs is kept if it goes further: links with several actions, Combine's tags, tables with a
   band, part of a paragraph in bold. Ours stays in each: a script anywhere in a link's chain, the blank cells of a table and a role two files use

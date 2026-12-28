@@ -80,6 +80,8 @@ pub mod text_links;
 mod text_preview;
 pub mod text_script;
 pub mod text_style_bookmarks;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trial;
 pub mod word_count;
 pub mod xfa;
 mod xfa_form;

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A damaged file closes less:** a PDF is first opened in a separate process. If the file, or its first page, makes the program stop, only that process
+  ends, and the app says so. Later pages are still drawn in the app itself.
+
 ## Brother Pdfly 0.26.0 (2026-12-28)
 
 ### Added

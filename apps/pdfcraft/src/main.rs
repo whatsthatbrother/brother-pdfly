@@ -301,6 +301,11 @@ fn main() -> eframe::Result {
     }
     // aws-lc detects the CPU's features here, where it used to before `main` (`init_crypto`).
     pdfcraft_engine::sign::init_crypto();
+    // Started again to try one file, so a file that stops the program ends this helper and not the
+    // app. After the two above, which every use of aws-lc needs; before a log, a profile or a window.
+    if let Some(code) = pdfcraft_engine::trial::helper_main() {
+        std::process::exit(code);
+    }
     let Some(raw_args) = prepare_launch() else { return Ok(()) };
     // Windows: the update helper is a copy of this program started with `--finish-update`.
     #[cfg(windows)]
