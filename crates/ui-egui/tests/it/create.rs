@@ -255,12 +255,14 @@ fn separate_batch_creates_one_pdf_per_source_without_replacing_existing_files() 
     let dir = PathBuf::from("/batch");
     let files = Arc::new(ScriptedFiles::answering([Picked::Paths(vec![dir.clone()])]).with_file(dir.join("notes.pdf"), b"keep this file".to_vec()));
     let jobs = Arc::new(ManualJobs::new());
-    let mut h = scripted(files.clone(), jobs, egui::vec2(1000.0, 720.0), |_| {});
+    let mut h = scripted(files.clone(), jobs.clone(), egui::vec2(1000.0, 720.0), |_| {});
     h.run_steps(2);
     let mut sources = mixed_files(h.state());
     sources.push(("notes.txt".into(), b"another text file".to_vec()));
     let ctx_h = h.ctx.clone();
     h.state_mut().use_files(&ctx_h, FilePurpose::CreateMultipleSeparate, sources);
+    h.run_steps(1);
+    jobs.run_all();
     h.run_steps(3);
 
     assert_eq!(files.file(&dir.join("notes.pdf")).unwrap(), b"keep this file");
@@ -295,10 +297,12 @@ fn multiple_files_open_as_one_document_in_the_page_grid() {
     let path = PathBuf::from("/saved/combined.pdf");
     let files = Arc::new(ScriptedFiles::answering([Picked::Saved { path: path.clone(), file_type: None }]));
     let jobs = Arc::new(ManualJobs::new());
-    let mut h = scripted(files.clone(), jobs, egui::vec2(1000.0, 720.0), |app| {
+    let mut h = scripted(files.clone(), jobs.clone(), egui::vec2(1000.0, 720.0), |app| {
         let sources = mixed_files(app);
         app.use_files(&egui::Context::default(), pdfcraft_ui_egui::FilePurpose::CreateMultiple, sources);
     });
+    h.run_steps(1);
+    jobs.run_all();
     h.run_steps(4);
     {
         let app = h.state();
@@ -310,7 +314,7 @@ fn multiple_files_open_as_one_document_in_the_page_grid() {
         assert_eq!(doc.info.pages.len(), 3, "the Word file can't be converted and is left out");
         assert_eq!(doc.info.outline.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["notes", "a", "photo"]);
     }
-    h.get_by_label_contains("left out: report.docx");
+    h.get_by_label_contains("Left out: report.docx (");
     h.get_by_label("Insert a file before page 2");
     if let Ok(path) = std::env::var("PDFCRAFT_CREATE_MULTIPLE_SHOT") {
         let _gpu = crate::gpu();
@@ -334,10 +338,12 @@ fn multiple_files_open_as_one_document_in_the_page_grid() {
 fn multiple_files_that_cannot_be_converted_open_nothing() {
     let files = Arc::new(ScriptedFiles::new());
     let jobs = Arc::new(ManualJobs::new());
-    let mut h = scripted(files, jobs, egui::vec2(1000.0, 720.0), |_| {});
+    let mut h = scripted(files, jobs.clone(), egui::vec2(1000.0, 720.0), |_| {});
     h.run_steps(2);
     let ctx_h = h.ctx.clone();
     h.state_mut().use_files(&ctx_h, pdfcraft_ui_egui::FilePurpose::CreateMultiple, vec![("report.docx".into(), b"PK\x03\x04".to_vec())]);
+    h.run_steps(1);
+    jobs.run_all();
     h.run_steps(3);
     assert!(h.state().views.is_empty());
     // PLAN: assumed `support::shown_notice(&Harness<PdfCraftApp>) -> Option<String>` (pdf-chrome-w9)

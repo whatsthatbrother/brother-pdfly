@@ -200,6 +200,7 @@ use workflows::ocr_verify;
 #[cfg(target_arch = "wasm32")]
 use workflows::ocr_web;
 use workflows::office_export_ui;
+use workflows::office_import;
 use workflows::optimize_ui;
 use workflows::print_paper;
 use workflows::print_ui;
@@ -794,6 +795,10 @@ pub struct PdfCraftApp {
     pub office_export_draft: office_export_ui::OfficeExportDraft,
     pub office_export_run: Option<office_export_ui::OfficeExportRun>,
     pub(crate) office_exports: office_export_ui::OfficeExportJobs,
+    pub(crate) office_imports: office_import::OfficeImports,
+    pub(crate) office_importing: Vec<office_import::OfficeImport>,
+    pub(crate) office_imports_made: u64,
+    pub(crate) office_converter: office_import::Converter,
     pub(crate) scan_cleans: Queue<DocId, Result<pdfcraft_engine::scan_clean::ScanCleaned, pdfcraft_engine::EditError>>,
     /// Pages copied or cut in Organize Pages, ready to paste (into any document).
     pub page_clipboard: Option<PageClip>,

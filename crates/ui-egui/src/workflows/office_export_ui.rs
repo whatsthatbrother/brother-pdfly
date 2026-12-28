@@ -256,6 +256,9 @@ impl PdfCraftApp {
 
     /// Shows progress, and writes the file once it is made.
     pub(crate) fn poll_office_export(&mut self) {
+        // Without lanes the owner runs the job, one per pass.
+        #[cfg(target_arch = "wasm32")]
+        self.office_exports.run_inline(1);
         let Some(run) = self.office_export_run.as_ref() else { return };
         let progress = run.progress.clone();
         let Some(finished) = self.office_exports.try_recv() else {

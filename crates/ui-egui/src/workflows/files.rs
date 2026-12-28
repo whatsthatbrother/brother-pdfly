@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use super::office_import::{ReadFile, office_name};
 use craft::docpath::names::{is_plain_file_name, safe_file_stem};
 use craft::host::{PickRequest, Picked, WriteIntent};
 use craft::ui::contract::OsFile;
@@ -104,6 +105,12 @@ fn picker_request(purpose: FilePurpose, multiple: bool) -> PickRequest {
         FilePurpose::RedactWords => request.filter(tl!("Text"), &["txt"]),
         FilePurpose::CreateMultiple | FilePurpose::CreateMultipleSeparate | FilePurpose::InsertPages | FilePurpose::Combine => {
             let all: Vec<&str> = std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).collect();
+            // LibreOffice converts Office documents, in the desktop app.
+            #[cfg(not(target_arch = "wasm32"))]
+            let request = {
+                let every: Vec<&str> = all.iter().chain(pdfcraft_engine::OFFICE_EXTENSIONS).copied().collect();
+                request.filter(tl!("PDF, images, text and Office documents"), &every)
+            };
             request.filter(tl!("PDF, images and text"), &all).filter("PDF", &["pdf"])
         }
         _ => request.filter("PDF", &["pdf"]),
@@ -248,16 +255,22 @@ impl PdfCraftApp {
         }
         let paths = &in_page_order(purpose, paths, cfg!(windows))[..];
         if purpose == FilePurpose::CreateMultiple {
-            // Each file is read when its turn comes, so the selection's bytes are not all held at once.
-            if !paths.is_empty() {
-                let host = self.host.clone();
+            let host = self.host.clone();
+            if paths.iter().any(|p| office_name(&name_of(p))) {
+                let files = paths.iter().map(|p| read_named(&host, p)).collect();
+                self.with_office_converted(ctx, files, |app, _, files| app.stage_create_multiple(files));
+            } else if !paths.is_empty() {
+                // Each file is read when its turn comes, so the selection's bytes are not all held at once.
                 self.stage_create_multiple(paths.iter().map(|p| read_named(&host, p)));
             }
             return;
         }
         if purpose == FilePurpose::CreateMultipleSeparate {
-            if !paths.is_empty() {
-                let host = self.host.clone();
+            let host = self.host.clone();
+            if paths.iter().any(|p| office_name(&name_of(p))) {
+                let files = paths.iter().map(|p| read_named(&host, p)).collect();
+                self.with_office_converted(ctx, files, |app, _, files| app.ask_separate_folder(files));
+            } else if !paths.is_empty() {
                 // The reads run once the folder is chosen, so the iterator owns the paths.
                 #[allow(clippy::unnecessary_to_owned)]
                 self.ask_separate_folder(paths.to_vec().into_iter().map(move |p| read_named(&host, &p)));
@@ -299,7 +312,14 @@ impl PdfCraftApp {
             let incoming = files
                 .into_iter()
                 .zip(modified)
-                .map(|((name, bytes), modified)| crate::combine_ui::Incoming { name, bytes: Arc::new(bytes), modified, note: None, open_doc: None })
+                .map(|((name, bytes), modified)| crate::combine_ui::Incoming {
+                    name,
+                    bytes: Arc::new(bytes),
+                    modified,
+                    converted: None,
+                    note: None,
+                    open_doc: None,
+                })
                 .collect();
             self.stage_combine_with(incoming);
         } else {
@@ -440,8 +460,12 @@ impl PdfCraftApp {
                 }
             }
             FilePurpose::Ocr => self.ocr_files(ctx, files),
-            FilePurpose::CreateMultiple => self.stage_create_multiple(files.into_iter().map(Ok)),
-            FilePurpose::CreateMultipleSeparate => self.ask_separate_folder(files.into_iter().map(Ok)),
+            FilePurpose::CreateMultiple => {
+                self.with_office_converted(ctx, files.into_iter().map(Ok).collect(), |app, _, files| app.stage_create_multiple(files));
+            }
+            FilePurpose::CreateMultipleSeparate => {
+                self.with_office_converted(ctx, files.into_iter().map(Ok).collect(), |app, _, files| app.ask_separate_folder(files));
+            }
             FilePurpose::RedactWords => {
                 let Some((name, bytes)) = files.into_iter().next() else { return };
                 if bytes.len() > crate::redact_ui::MAX_WORD_LIST_BYTES {
@@ -464,10 +488,21 @@ impl PdfCraftApp {
         self.pick_files(FilePurpose::ReplacePages, false);
     }
 
-    /// Insert the pages of `files` (PDFs, images, text), in order, at the gap a "+" in the page
+    /// Insert the pages of `files` (PDFs, images, text, Office documents), in order, at the gap a "+" in the page
     /// grid chose, or else after the selection (or the current page); then select them.
     pub fn insert_files(&mut self, ctx: &egui::Context, files: Vec<(String, Vec<u8>)>) {
-        self.insert_each(ctx, files.into_iter().map(Ok));
+        self.insert_read(ctx, files.into_iter().map(Ok).collect());
+    }
+
+    /// [`Self::insert_files`] for files already read. Office documents are converted first; the pages go in only if the
+    /// document is still the one they were chosen for.
+    pub(crate) fn insert_read(&mut self, ctx: &egui::Context, files: Vec<ReadFile>) {
+        let target = self.pick_target(self.active_ids().map(|(_, id)| id));
+        self.with_office_converted(ctx, files, move |app, ctx, files| {
+            if app.still_pick_target(target) {
+                app.insert_each(ctx, files);
+            }
+        });
     }
 
     /// [`Self::insert_files`] for files read as their turn comes: one that can't be read is skipped

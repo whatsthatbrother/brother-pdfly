@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 69 (2026-12-28), Office files where pages are put together, with tests:** Word, Excel, PowerPoint, OpenDocument and RTF files can be
+  picked and dropped in Insert pages, Combine files and Create ▸ Multiple files, not only opened (`create.from-office`). The installed
+  LibreOffice converts them in the background, with a progress card and Cancel (`crates/ui-egui/src/workflows/office_import.rs`); the files
+  keep their order, one that can't be converted is named with why, and pages go in only if the document was not edited meanwhile.
+- **Limits of day 69:** it needs LibreOffice, which Brother Pdfly does not bring along; without it the app says so. How a file looks is up to
+  LibreOffice and the fonts there are. A folder added to Combine gives its Office files only where LibreOffice is found. Not on the web, and
+  not in the right-click menu of the file manager.
 - **Day 68 (2026-12-28), scans are read on their way out, with tests:** an export to Word, Excel, PowerPoint, HTML, RTF or Markdown first
   recognizes the text of pages that are only a picture of one, on a copy of the document (`crates/engine/src/office_export.rs`). In the window it
   runs in the background with a progress card and Cancel. The words of a line get one size, one baseline and written spaces, and bullets read

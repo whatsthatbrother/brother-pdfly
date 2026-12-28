@@ -97,7 +97,7 @@ impl Default for CombineTab {
 }
 
 impl CombineTab {
-    fn duplicate_warnings(&mut self, files: &[CombineFile]) -> Arc<[bool]> {
+    pub(crate) fn duplicate_warnings(&mut self, files: &[CombineFile]) -> Arc<[bool]> {
         if let Some((revision, flags)) = &self.duplicates
             && *revision == self.revision
         {

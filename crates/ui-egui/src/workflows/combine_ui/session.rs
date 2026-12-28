@@ -1,4 +1,3 @@
-#[cfg(not(target_arch = "wasm32"))]
 use super::MAX_FOLDER_FILES;
 use super::files::{AssessError, Assessed, CombineFile, CombineKey, CombineList, Incoming, SortKey, UnlockAsk, assess};
 #[cfg(not(target_arch = "wasm32"))]
@@ -6,6 +5,8 @@ use super::parts::combinable_in;
 use super::parts::{Part, items_of, moved_order, parts_of, range_of, takes, title_of};
 use super::{Arc, BTreeSet, CombineTab};
 use crate::PdfCraftApp;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::workflows::office_import::is_office;
 use craft::behavior::edit_history::Step;
 use craft::behavior::selection::Selection;
 use craft::behavior::value::{EditEvent, Mixed};
@@ -301,7 +302,7 @@ impl PdfCraftApp {
         let (taken, refused): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| takes(&f.name, &f.bytes));
         if !refused.is_empty() {
             let names: Vec<&str> = refused.iter().map(|f| f.name.as_str()).collect();
-            self.notify_fmt("Not added: {names}. Combine takes PDFs, images and text files.", &[("names", &names.join(", "))]);
+            self.notify_fmt("Not added: {names}. Combine takes PDFs, images, text and Office files.", &[("names", &names.join(", "))]);
         }
         if !taken.is_empty() {
             self.stage_combine_with(taken);
@@ -319,9 +320,21 @@ impl PdfCraftApp {
         self.stage_combine_list(files, true);
     }
 
-    fn stage_combine_list(&mut self, files: Vec<Incoming>, clear_sort: bool) {
+    fn stage_combine_list(&mut self, mut files: Vec<Incoming>, clear_sort: bool) {
+        // Office documents become PDFs in the background; the files join the list together, in their order.
+        let waits = |f: &Incoming| f.converted.is_none() && is_office(&f.name, &f.bytes);
+        let offices: Vec<(String, Arc<Vec<u8>>)> = files.iter().filter(|f| waits(f)).map(|f| (f.name.clone(), f.bytes.clone())).collect();
+        if !offices.is_empty() {
+            self.convert_office(offices, move |app, _, made| {
+                for (file, made) in files.iter_mut().filter(|f| waits(f)).zip(made) {
+                    file.converted = Some(made);
+                }
+                app.stage_combine_list(files, clear_sort);
+            });
+            return self.open_combine_tab();
+        }
         let mut added = Vec::new();
-        for Incoming { name, bytes, modified, note, open_doc } in files {
+        for Incoming { name, bytes, modified, converted, note, open_doc } in files {
             // Images and text files become PDFs as they join the list (#569): from then on they
             // are ordinary files, with pages, thumbnails and page ranges.
             // A file that can't be read joins the list all the same, with why (the Warnings
@@ -334,7 +347,11 @@ impl PdfCraftApp {
                 notes: Vec::new(),
             };
             let source = bytes.clone();
-            let (bytes, assessed) = match self.session.as_pdf_inline(&name, &bytes) {
+            let pdf = match converted {
+                Some(made) => made.map_err(pdfcraft_engine::EditError::Source),
+                None => self.session.as_pdf_inline(&name, &bytes),
+            };
+            let (bytes, assessed) = match pdf {
                 Ok(pdf) => {
                     let assessed = assess(&pdf, None);
                     (pdf, assessed)
@@ -497,7 +514,7 @@ impl PdfCraftApp {
             match std::fs::read(path) {
                 Ok(bytes) => {
                     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-                    incoming.push(Incoming { name, bytes: Arc::new(bytes), modified, note: None, open_doc: None });
+                    incoming.push(Incoming { name, bytes: Arc::new(bytes), modified, converted: None, note: None, open_doc: None });
                 }
                 Err(e) => self.notify_fmt("Couldn't read {name}: {e}", &[("name", &name), ("e", &e.to_string())]),
             }
@@ -541,7 +558,7 @@ impl PdfCraftApp {
             let modified = None;
             let note = doc.dirty.then(|| tl!("Includes unsaved changes").to_string());
             let name = if doc.name.to_ascii_lowercase().ends_with(".pdf") { doc.name.clone() } else { format!("{}.pdf", doc.name) };
-            incoming.push(Incoming { name, bytes: doc.bytes.clone(), modified, note, open_doc: Some(doc.id) });
+            incoming.push(Incoming { name, bytes: doc.bytes.clone(), modified, converted: None, note, open_doc: Some(doc.id) });
         }
         self.stage_combine_with(incoming);
     }
