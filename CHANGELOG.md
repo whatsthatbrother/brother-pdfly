@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Brother Pdfly 0.26.0 (2026-12-28)
 
 ### Added
 
@@ -18,7 +18,6 @@
   in them; it always changed to metres.
 - **Forms** whose scripts look for a plug-in go on, told there is none. The script used to stop there.
 - **Snap to grid and guides** lines up shapes, text boxes, form fields, comments and the objects moved in Edit. Hold Ctrl to drag freely.
-
 - **Extract pages** takes odd or even pages only.
 - **Links** with Go back, Print and Save as actions work. A press on a link that also ends typing in a field goes no further when the field refuses it.
 - **Combine files in Brother Pdfly** is on the right-click menu of pictures in Windows too, and of Dolphin, Nemo and PCManFM on Linux.
@@ -31,7 +30,7 @@
 - **Forms** made with LiveCycle: times and dates in the format of their field, tooltips, page breaks that don't apply, spaces in rich text, and
   typeface styles.
 - **Editing text:** letters with marks in fonts that lack them, words in fonts coded for the Mac, and bold or italic for a part of a paragraph
-  that keeps the rest of its look.
+  that keeps the rest of its look. Joined letters such as ff and ffi are read right in more fonts.
 - **Tables** in Word and HTML no longer take in a paragraph well away from them.
 - **Extract pages with Delete** doesn't replace a file it wrote before.
 - **Text typed in a box** isn't added to another document that a form's script opened meanwhile.
