@@ -506,7 +506,7 @@ pub(crate) fn word_doc(pages: &[Page], details: &[Details], meta: &Meta) -> Docu
         let mut sec = section(page);
         if let Some(own) = details.get(i).filter(|_| known).and_then(|details| placed::place(&mut b, page, details, &heads)) {
             sec = own;
-        } else if positioned(page) || (known && page.images.len() >= placed::MANY_PICTURES) {
+        } else if positioned(page) || (known && page.blocks.is_empty()) || (known && page.images.len() >= placed::MANY_PICTURES) {
             positioned_page(&mut b, page, details.get(i).filter(|_| known).map(|d| d.block_fonts.as_slice()).unwrap_or_default());
         } else {
             for it in items(std::slice::from_ref(page)) {

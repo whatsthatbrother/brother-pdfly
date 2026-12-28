@@ -500,8 +500,41 @@ fn split_extract_and_office_export_include_the_text_box_still_being_typed() {
     type_text_box(&mut h, 0);
     h.state_mut().export_office_dialog(&ctx, pdfcraft_engine::compare::OfficeFormat::Html);
     h.answer(Picked::Paths(vec!["/out/doc0.html".into()]));
-    let html = h.files.file(std::path::Path::new("/out/doc0.html")).expect("the HTML is written");
-    assert!(String::from_utf8_lossy(&html).contains("Typed"), "HTML");
+    let html = exported(&mut h, "/out/doc0.html");
+    assert!(html.contains("Typed"), "HTML");
+}
+
+/// What the export in the background writes to `path`.
+fn exported(h: &mut Rig, path: &str) -> String {
+    settle(h, "the export", |app| app.office_export_run.is_none());
+    String::from_utf8_lossy(&h.files.file(std::path::Path::new(path)).expect("the file is written")).into_owned()
+}
+
+/// Export with options takes the format and the pages; an export from the menu has all pages again.
+#[test]
+fn export_with_options_exports_the_chosen_pages() {
+    use craft::pages::ui::PageRangeOptions;
+    use craft::pages::{PageRange, PageScope};
+    use craft::ui::dialog::dialog_id;
+    use craft::ui::patterns::form_dialogs::HostedParamDialog;
+    let mut h = harness(&[3]);
+    let ctx = h.ctx.clone();
+    assert!(h.execute("export.options"));
+    h.steps(2);
+    let two = PageRange { scope: PageScope::Range, from: 2, to: Some(2), ..PageRange::default() };
+    for (field, value) in [("format", serde_json::json!("md")), ("pages", serde_json::to_value(PageRangeOptions::field_value(&two)).unwrap())] {
+        h.state_mut().dialogs.set_json_field(&ctx, dialog_id("export.options"), field, value).unwrap();
+    }
+    h.steps(1);
+    assert!(h.state_mut().dialogs.confirm::<HostedParamDialog>(&ctx));
+    h.steps(2);
+    h.answer(Picked::Paths(vec!["/out/one.md".into()]));
+    let text = exported(&mut h, "/out/one.md");
+    assert!(text.contains("Page 2") && !text.contains("Page 1") && !text.contains("Page 3"), "{text}");
+    assert!(h.execute("export.markdown"));
+    h.answer(Picked::Paths(vec!["/out/all.md".into()]));
+    let text = exported(&mut h, "/out/all.md");
+    assert!((1..=3).all(|n| text.contains(&format!("Page {n}"))), "{text}");
 }
 
 /// Text the document refuses stops Split before it asks for a folder, and stays in its box.

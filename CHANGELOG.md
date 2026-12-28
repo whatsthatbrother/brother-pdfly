@@ -8,6 +8,10 @@
   footnotes, and tables with their colours, lines and merged cells. Drawings made of lines are still left out.
 - **Export to PowerPoint** makes slides that look like the pages: every text, picture and table where it stands, with its colours, to be moved
   and edited on its own.
+- **Scanned pages** are exported as text: their text is recognized first, in the background, and the PDF stays as it is. The app says which
+  pages were read, and which could not be. Pictures inside a scanned page are left out.
+- **Export with options** (File ▸ Export): the format, the pages, whether pictures come along, and whether scans are read and in which language.
+  Export to Markdown is in the menu too.
 - **Export to Excel** (File ▸ Export): the tables of a PDF with their rows, columns, merged cells and lines, a sheet for each page, and the text
   around them. Amounts and dates are values Excel can count with, and a table over several pages is one. Pictures are left out.
 - **A damaged file closes less:** files are first tried, and their pages read and drawn, in separate processes: in the window, Combine, Compare,

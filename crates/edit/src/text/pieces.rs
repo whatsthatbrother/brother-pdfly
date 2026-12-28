@@ -20,6 +20,8 @@ pub struct TextPiece {
     pub space_around: [bool; 2],
     /// The heading level (1 to 6) its tag gives it.
     pub heading: Option<u8>,
+    /// It is not drawn: the text recognized on a scan stands unseen over its picture.
+    pub hidden: bool,
 }
 
 /// A gap in a run wider than this, in font sizes, sets what follows apart: no space between two words is as wide.
@@ -58,6 +60,7 @@ fn of_run(line: &TextLine, text: &str, ink: &[[f64; 4]], out: &mut Vec<TextPiece
         rotation: line.rotation(),
         space_around,
         heading: line.heading,
+        hidden: line.hides,
     };
     let around = [text.starts_with(char::is_whitespace), text.ends_with(char::is_whitespace)];
     let words: Vec<&str> = text.split_whitespace().collect();

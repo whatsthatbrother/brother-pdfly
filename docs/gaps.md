@@ -214,6 +214,15 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 68 (2026-12-28), scans are read on their way out, with tests:** an export to Word, Excel, PowerPoint, HTML, RTF or Markdown first
+  recognizes the text of pages that are only a picture of one, on a copy of the document (`crates/engine/src/office_export.rs`). In the window it
+  runs in the background with a progress card and Cancel. The words of a line get one size, one baseline and written spaces, and bullets read
+  as letters are bullets again (`crates/engine/src/ocr/even.rs`), so paragraphs, columns and tables are found as on a typed page. Without the
+  built-in models an installed Tesseract reads; without either, the export goes on and names the pages whose text is missing.
+- **Limits of day 68:** a picture inside a scanned page is left out with the scan, which the app says; so are a table's lines and colours, and
+  the font is Arial whatever the paper shows; a page scanned sideways or upside down is only turned when that is on in Recognize text; a
+  page that mixes typed text with a scanned part is not read; wrong letters stay wrong. Tried with Tesseract on a page set printed and
+  scanned by program, not on paper scans.
 - **Day 67 (2026-12-28), PowerPoint export that looks like the pages, with tests:** each paragraph is a text box where it stands, those under
   each other in one box, with fonts, alignment, line spacing, bullets and raised text; tables with their cells' colours and lines, pictures
   where they are, the page's background, and the plain boxes and lines it paints (`crates/export/src/pptx/placed.rs`). 949 public files were

@@ -1,29 +1,56 @@
 use super::{Args, Automation, Result, ToolError, Value, child, failed, json, with_warnings, write_atomic};
 
 impl Automation {
-    pub(crate) fn doc_export_office(&self, a: &Args) -> Result<Value> {
-        let path = self.resolve(a.str("path")?, true)?;
+    /// The format `path` and `html_mode` name.
+    fn office_format(path: &std::path::Path, a: &Args) -> Result<pdfcraft_engine::compare::OfficeFormat> {
         let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
         let format = pdfcraft_engine::compare::OfficeFormat::from_extension(&ext)
             .ok_or_else(|| ToolError::InvalidArgs(format!("unsupported extension {ext:?} (docx, xlsx, pptx, html, rtf or md)")))?;
         let html_mode = a.opt_str("html_mode")?.unwrap_or("rich");
-        let format = match (format, html_mode) {
-            (pdfcraft_engine::compare::OfficeFormat::Html, "rich") => pdfcraft_engine::compare::OfficeFormat::Html,
-            (pdfcraft_engine::compare::OfficeFormat::Html, "simple") => pdfcraft_engine::compare::OfficeFormat::HtmlSimple,
-            (_, "rich") => format,
-            (_, _) => return Err(ToolError::InvalidArgs("html_mode is only available for HTML exports (rich or simple)".into())),
+        match (format, html_mode) {
+            (pdfcraft_engine::compare::OfficeFormat::Html, "simple") => Ok(pdfcraft_engine::compare::OfficeFormat::HtmlSimple),
+            (_, "rich") => Ok(format),
+            (_, _) => Err(ToolError::InvalidArgs("html_mode is only available for HTML exports (rich or simple)".into())),
+        }
+    }
+
+    pub(crate) fn doc_export_office(&self, a: &Args) -> Result<Value> {
+        let path = self.resolve(a.str("path")?, true)?;
+        let format = Self::office_format(&path, a)?;
+        let doc = self.doc_to_copy(a)?;
+        let mut options = pdfcraft_engine::office_export::OfficeOptions::new(format);
+        if a.get("pages").is_some() {
+            options.pages = self.pages(a, "pages")?;
+        }
+        options.pictures = a.opt_bool("pictures")?.unwrap_or(true);
+        options.recognize = a.opt_bool("recognize")?.unwrap_or(true);
+        self.ocr_engine_args(a, &mut options.ocr)?;
+        let job = self.session.office_job(doc.id, options).ok_or_else(|| failed("the document could not be read"))?;
+        let read = job.scans().len();
+        let recognizers = |settings: &pdfcraft_engine::ocr::OcrSettings| {
+            pdfcraft_engine::ocr::recognizers_within(settings, Some(&self.addon_roots().0), &|p| self.readable(p))
         };
-        let export = self.doc_to_copy(a)?.export_office_checked(format);
+        let export = job.run(recognizers, |_, _| true).map_err(failed)?;
         write_atomic(&path, &export.bytes)?;
         // Text left out to keep a hostile page bounded is said, not silent (#3120).
         let truncated: Vec<usize> = export.truncated_pages.iter().map(|p| p.saturating_add(1)).collect();
         let mut out = json!({ "path": path.to_string_lossy(), "bytes": export.bytes.len(), "format": format.extension(),
-            "truncated": !truncated.is_empty(), "truncated_pages": truncated });
+            "truncated": !truncated.is_empty(), "truncated_pages": truncated,
+            "recognized_pages": read - export.unread_scans.len().min(read) });
+        let mut warnings = Vec::new();
         if !export.truncated_pages.is_empty() {
             use pdfcraft_engine::compare::{MAX_FORM_DEPTH, MAX_FORM_VISITS};
-            out["warnings"] = json!([format!(
+            warnings.push(format!(
                 "pictures past what one export may hold or decode, or forms nested more than {MAX_FORM_DEPTH} deep, or past the first {MAX_FORM_VISITS} forms of a page (forms the page draws itself count too), were left out on the pages in truncated_pages: their text and images are missing from the export, although the viewer may still show them"
-            )]);
+            ));
+        }
+        if let Some(why) = &export.unread_reason {
+            let pages: Vec<usize> = export.unread_scans.iter().map(|p| p + 1).collect();
+            out["unread_scans"] = json!(pages);
+            warnings.push(format!("the text of the scanned pages in unread_scans could not be read, so it is missing: {why}"));
+        }
+        if !warnings.is_empty() {
+            out["warnings"] = json!(warnings);
         }
         Ok(out)
     }

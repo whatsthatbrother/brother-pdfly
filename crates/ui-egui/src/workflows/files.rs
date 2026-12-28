@@ -951,46 +951,6 @@ impl PdfCraftApp {
         }
     }
 
-    /// Export a PDF ▸ Word, HTML or RTF: ask where, then write.
-    pub fn export_office_dialog(&mut self, ctx: &egui::Context, format: pdfcraft_engine::compare::OfficeFormat) {
-        let Some((_, id)) = self.active_ids() else { return };
-        // What's typed in a form field or open text box is part of the document (#166).
-        if !self.commit_typing_in(ctx, id) {
-            return;
-        }
-        if !self.may_copy(id) {
-            return;
-        }
-        let Some(doc) = self.session.get(id) else { return };
-        let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
-        let ext = format.extension();
-        let doc_path = doc.path.as_deref().map(std::path::PathBuf::from);
-        let pdfcraft_engine::compare::OfficeExport { bytes, truncated_pages } = doc.export_office_checked(format);
-        let fallback = self.host.files().last_folder("export.office");
-        let mut request =
-            PickRequest::save("export.office").title(tl!("Export")).filter(ext.to_uppercase(), &[ext]).file_name(format!("{stem}.{ext}"));
-        if let Some(folder) = crate::export_ui::export_start_folder(doc_path.as_deref(), &self.export_folders, fallback.as_deref()) {
-            request = request.directory(folder);
-        }
-        self.pick_file(request, None, move |app, _, picked| {
-            let Some(path) = picked.first_path() else { return };
-            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                app.remember_export_folder_of(id, doc_path, dir.to_path_buf());
-            }
-            match app.host.files().write(&path, &bytes, WriteIntent::SaveAs) {
-                Ok(_) if !truncated_pages.is_empty() => {
-                    let pages = pdfcraft_engine::page_runs(&truncated_pages);
-                    app.notify_fmt(
-                        "Exported to {path}, without some of the content of page {pages}: it is nested too deep, or its pictures are too large.",
-                        &[("path", &path.display().to_string()), ("pages", &pages)],
-                    );
-                }
-                Ok(_) => app.notify_fmt("Exported to {path}", &[("path", &path.display().to_string())]),
-                Err(e) => app.notify_fmt("Couldn't write {name}: {e}", &[("name", &path.display().to_string()), ("e", &e.to_string())]),
-            }
-        });
-    }
-
     /// Forms ▸ Merge data files into spreadsheet: choose data files (FDF, XFDF or filled-in PDF
     /// forms), then where to save the CSV.
     pub fn merge_data_dialog(&mut self) {

@@ -54,6 +54,7 @@ mod mark_picture;
 pub mod model3d;
 mod object_clip;
 pub mod ocr;
+pub mod office_export;
 mod open;
 pub mod open_parameters;
 pub mod optimizer;

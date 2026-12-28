@@ -394,6 +394,12 @@ fn go_on(parts: &mut Vec<Part>, page: &Page, next: Vec<Part>, next_page: &Page) 
 /// blocks of a page do best as pieces of rows, since paragraphs may run over columns. A document without text gives
 /// one empty sheet, as a workbook has to have one.
 pub fn xlsx(pages: &[Page]) -> Vec<u8> {
+    xlsx_numbered(pages, &[])
+}
+
+/// [`xlsx`] of pages that are only some of a document's, with their `numbers` in it for the names of the sheets.
+pub fn xlsx_numbered(pages: &[Page], numbers: &[usize]) -> Vec<u8> {
+    let number = |at: usize| numbers.get(at).copied().unwrap_or(at + 1);
     let body = body_size(pages);
     // Each with its first and last page.
     let mut groups: Vec<(usize, usize, Vec<Part>)> = Vec::with_capacity(pages.len().max(1));
@@ -424,7 +430,7 @@ pub fn xlsx(pages: &[Page]) -> Vec<u8> {
                 Part::Table(table) => sheet.table(&mut book, &table),
             }
         }
-        let name = if first == last { format!("Page {}", first + 1) } else { format!("Pages {}-{}", first + 1, last + 1) };
+        let name = if first == last { format!("Page {}", number(first)) } else { format!("Pages {}-{}", number(first), number(last)) };
         if !sheet.rows.is_empty() {
             sheets.push((name, sheet));
         }

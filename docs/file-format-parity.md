@@ -83,7 +83,7 @@ features total).
 | Word (`.docx`) | yes, layout-preserving | the page's margins, columns, alignment, lists, heads, notes, tables with their colours and pictures with text around them, as text that flows; positioned text/artwork only for pages with rotated text or text overlapping an image/watermark, with per-page sizes; no line drawings | **partial** (#773 synthetic invoice regression covered; exact fonts, vector rules and general layout fidelity remain incomplete) | `create.export-docx` partial |
 | Word 97–2003 (`.doc`) | yes | no | none | |
 | Excel (`.xlsx`), XML Spreadsheet 2003 | yes | `.xlsx` only: tables with amounts and days as values, and the text around them, a sheet per page | partial | `create.export-xlsx` partial |
-| PowerPoint (`.pptx`) | yes | slides per page: title from largest text, body text, images, tables (no slide overflow reflow / normAutofit; first page sets presentation dimensions) | basic | `create.export-pptx` partial |
+| PowerPoint (`.pptx`) | yes | a slide per page with every text, picture, table and plain coloured box where it stands; first page sets presentation dimensions; no curved shapes or title placeholders | partial | `create.export-pptx` partial |
 | RTF | yes | yes | basic | `create.export-rtf` |
 | HTML (single page, multiple pages) | yes | single file with headings, paragraphs, images, tables | basic | `create.export-html` partial |
 | Markdown | no | CommonMark with pipe tables: headings, bold and italic, tables, page rules; no menu item, images, lists or links | basic | `create.export-markdown` partial (not an Acrobat export; #1595, #5208) |

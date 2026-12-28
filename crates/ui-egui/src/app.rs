@@ -305,6 +305,7 @@ impl PdfCraftApp {
             space_audit_jobs: queue(&host, &wake, "pdfcraft-space-audit"),
             folder_search: crate::panels::folder_search_ui::FolderSearch::new(queue(&host, &wake, "pdfcraft-folder-search")),
             optimize_jobs: queue(&host, &wake, "pdfcraft-optimize"),
+            office_exports: queue(&host, &wake, "pdfcraft-office-export"),
             scan_cleans: queue(&host, &wake, "pdfcraft-scan-clean"),
             compares: queue(&host, &wake, "pdfcraft-compare"),
             redact_searches: queue(&host, &wake, "pdfcraft-redact-search"),
@@ -566,6 +567,8 @@ impl PdfCraftApp {
             reduce_target: None,
             scan_clean_draft: scan_clean_ui::ScanCleanDraft::default(),
             scan_clean_run: None,
+            office_export_draft: Default::default(),
+            office_export_run: None,
             page_clipboard: None,
             comment_clipboard: None,
             object_clipboard: None,
@@ -1022,6 +1025,7 @@ impl PdfCraftApp {
         self.poll_optimize();
         self.poll_folder_search();
         self.poll_scan_clean();
+        self.poll_office_export();
         self.poll_compare(ctx);
         self.poll_redact_search(ctx);
         self.poll_action();

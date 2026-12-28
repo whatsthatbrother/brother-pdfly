@@ -550,6 +550,9 @@ pub struct OfficeExport {
     /// couldn't bake in; their other content is kept. A picture no format can encode (a JPX image,
     /// say) is left out of every format without being listed.
     pub truncated_pages: Vec<usize>,
+    /// Scanned pages (0-based) whose text could not be read, so they are in the file as pictures or not at all, and why.
+    pub unread_scans: Vec<usize>,
+    pub unread_reason: Option<String>,
 }
 
 /// An image object prepared for Office export: its file extension and encoded bytes, or why it is
@@ -603,20 +606,20 @@ impl crate::Document {
     /// The pages as paragraphs and images (for Word, HTML and RTF export), including what
     /// form XObjects draw.
     pub fn export_pages(&self) -> Vec<pdfcraft_export::Page> {
-        self.export_pages_checked(true, MAX_EXPORT_IMAGE_BYTES).0
+        self.export_pages_checked(&[], true, MAX_EXPORT_IMAGE_BYTES).0
     }
 
     /// [`Self::export_pages`], and the pages whose forms were left partly unread or whose
     /// pictures went past `image_budget` bytes ([`OfficeExport::truncated_pages`]). Without
     /// `images` no picture is prepared.
-    pub(crate) fn export_pages_checked(&self, images: bool, image_budget: usize) -> (Vec<pdfcraft_export::Page>, Vec<usize>) {
+    pub(crate) fn export_pages_checked(&self, chosen: &[usize], images: bool, image_budget: usize) -> (Vec<pdfcraft_export::Page>, Vec<usize>) {
         let Some(editor) = self.editor.as_ref() else { return (Vec::new(), Vec::new()) };
-        self.export_pages_within(images, image_budget, &mut pdfcraft_cos::ImageBudget::new(&editor.cos))
+        self.export_pages_within(chosen, images, image_budget, &mut pdfcraft_cos::ImageBudget::new(&editor.cos))
     }
 
     /// The pages for a spreadsheet: their text as it stands on its rows, not yet put into paragraphs, which run
     /// over the columns of a table. Pictures are left out.
-    fn sheet_pages(&self) -> (Vec<pdfcraft_export::Page>, Vec<usize>) {
+    fn sheet_pages(&self, chosen: &[usize]) -> (Vec<pdfcraft_export::Page>, Vec<usize>) {
         let mut truncated = Vec::new();
         let page = |(i, info): (usize, &pdfcraft_render::PageInfo)| {
             let (blocks, _, unread) = self.page_pieces(i, info);
@@ -627,7 +630,7 @@ impl crate::Document {
             let rules = rules.into_iter().map(|r| visible_rect(info, r)).collect();
             pdfcraft_export::Page { width: info.width as f64, height: info.height as f64, blocks, images: Vec::new(), background: None, rules }
         };
-        let pages = self.info.pages.iter().enumerate().map(page).collect();
+        let pages = self.chosen_pages(chosen).into_iter().map(page).collect();
         (pages, truncated)
     }
 
@@ -656,7 +659,7 @@ impl crate::Document {
     }
 
     /// What the pages show besides the paragraphs and pictures of `pages` ([`Self::export_pages`]).
-    pub(crate) fn page_details(&self, pages: &[pdfcraft_export::Page]) -> Vec<pdfcraft_export::Details> {
+    pub(crate) fn page_details(&self, chosen: &[usize], pages: &[pdfcraft_export::Page]) -> Vec<pdfcraft_export::Details> {
         let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return Vec::new() };
         let details = |((i, info), page): ((usize, &pdfcraft_render::PageInfo), &pdfcraft_export::Page)| {
             let (pieces, piece_fonts, _) = self.page_pieces(i, info);
@@ -673,13 +676,14 @@ impl crate::Document {
                 lines: seen(shades.lines),
             }
         };
-        self.info.pages.iter().enumerate().zip(pages).map(details).collect()
+        self.chosen_pages(chosen).into_iter().zip(pages).map(details).collect()
     }
 
     /// [`Self::export_pages_checked`], its pictures decoded within `image_work`, which is shared
     /// by the whole export: a picture past it is left out like one past `image_budget`.
     pub(crate) fn export_pages_within(
         &self,
+        chosen: &[usize],
         images: bool,
         image_budget: usize,
         image_work: &mut pdfcraft_cos::ImageBudget,
@@ -691,10 +695,8 @@ impl crate::Document {
         let mut masks = pdfcraft_create::Masks::default();
         let mut image_bytes = image_budget;
         let pages = self
-            .info
-            .pages
-            .iter()
-            .enumerate()
+            .chosen_pages(chosen)
+            .into_iter()
             .map(|(i, info)| {
                 let visible_rect = |r: [f64; 4]| visible_rect(info, r);
                 let unit = display_unit(info);
@@ -725,7 +727,12 @@ impl crate::Document {
                         }
                     })
                     .collect();
-                let placed = if images { pdfcraft_edit::shown_images(cos, i).unwrap_or_default() } else { Vec::new() };
+                let mut placed = if images { pdfcraft_edit::shown_images(cos, i).unwrap_or_default() } else { Vec::new() };
+                // The picture of a scan whose text was read says the same once more.
+                let whole = |r: [f64; 4]| (r[2] - r[0]) * (r[3] - r[1]) >= f64::from(info.width * info.height) * 0.5;
+                if placed.iter().any(|im| whole(visible_rect(im.rect))) && self.is_read_scan(i) {
+                    placed.retain(|im| !whole(visible_rect(im.rect)));
+                }
                 let mut over_budget = false;
                 let images = placed
                     .iter()
@@ -770,18 +777,28 @@ impl crate::Document {
     /// [`Self::export_office`], and the pages whose text it had to leave out
     /// ([`OfficeExport::truncated_pages`]).
     pub fn export_office_checked(&self, format: OfficeFormat) -> OfficeExport {
+        self.export_office_with(&crate::office_export::OfficeOptions::new(format))
+    }
+
+    /// [`Self::export_office_checked`] of the pages `options` choose, with or without their pictures. Scans are not read
+    /// here: [`crate::office_export::OfficeJob`] does it.
+    pub fn export_office_with(&self, options: &crate::office_export::OfficeOptions) -> OfficeExport {
+        let chosen = options.pages.as_slice();
         // Markdown and Excel leave pictures out.
-        let (pages, mut truncated_pages) = match format {
-            OfficeFormat::Xlsx => self.sheet_pages(),
-            _ => self.export_pages_checked(!matches!(format, OfficeFormat::Markdown), MAX_EXPORT_IMAGE_BYTES),
+        let (pages, mut truncated_pages) = match options.format {
+            OfficeFormat::Xlsx => self.sheet_pages(chosen),
+            format => self.export_pages_checked(chosen, options.pictures && format != OfficeFormat::Markdown, MAX_EXPORT_IMAGE_BYTES),
         };
         let title = self.info.title.clone().unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
         // Word and HTML name the document's language (`/Lang`), so spelling is checked in it.
         let language = self.initial_view().language;
-        let bytes = match format {
-            OfficeFormat::Docx => pdfcraft_export::docx_with_details(&pages, &self.page_details(&pages), &title, language.as_deref()),
-            OfficeFormat::Xlsx => pdfcraft_export::xlsx(&pages),
-            OfficeFormat::Pptx => pdfcraft_export::pptx_with_details(&pages, &self.page_details(&pages), &title),
+        let bytes = match options.format {
+            OfficeFormat::Docx => pdfcraft_export::docx_with_details(&pages, &self.page_details(chosen, &pages), &title, language.as_deref()),
+            OfficeFormat::Xlsx => {
+                let numbers: Vec<usize> = self.chosen_pages(chosen).iter().map(|(i, _)| i + 1).collect();
+                pdfcraft_export::xlsx_numbered(&pages, &numbers)
+            }
+            OfficeFormat::Pptx => pdfcraft_export::pptx_with_details(&pages, &self.page_details(chosen, &pages), &title),
             OfficeFormat::Html => pdfcraft_export::html_with_language(&pages, &title, language.as_deref()).into_bytes(),
             OfficeFormat::HtmlSimple => pdfcraft_export::html_simple_with_language(&pages, &title, language.as_deref()).into_bytes(),
             OfficeFormat::Rtf => {
@@ -793,7 +810,7 @@ impl crate::Document {
             }
             OfficeFormat::Markdown => pdfcraft_export::markdown(&pages).into_bytes(),
         };
-        OfficeExport { bytes, truncated_pages }
+        OfficeExport { bytes, truncated_pages, ..OfficeExport::default() }
     }
 }
 

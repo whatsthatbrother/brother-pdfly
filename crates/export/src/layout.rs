@@ -369,6 +369,17 @@ fn is_cell_like(b: &Block) -> bool {
     (b.rect[3] - b.rect[1]) <= b.size * 5.0 && !b.text.trim().is_empty()
 }
 
+/// Whether two texts beside each other are the lines of an article's columns: both are sentences, line after line.
+fn is_prose(blocks: &[Block], rows: &[Vec<(usize, usize)>]) -> bool {
+    let mut words: HashMap<usize, (usize, usize)> = HashMap::new();
+    for (column, block) in rows.iter().flatten() {
+        let (texts, count) = words.entry(*column).or_default();
+        *texts += 1;
+        *count += blocks.get(*block).map_or(0, |b| b.text.split_whitespace().count());
+    }
+    words.len() == 2 && words.values().all(|(texts, count)| *count >= texts * 6)
+}
+
 /// Whether upright rules stand on both sides of a block, near its start: a cell, however many lines it has.
 fn in_cell(b: &Block, rules: &[[f64; 4]]) -> bool {
     let beside = |r: &&[f64; 4]| r[2] - r[0] <= RULE_THICK && r[1] <= b.rect[1] + b.size && r[3] >= b.rect[3] - b.size;
@@ -616,7 +627,8 @@ fn tables_of(blocks: &[Block], rules: &[[f64; 4]]) -> (Vec<Table>, Vec<bool>) {
         } else {
             None
         };
-        let ok = (ncols >= 3 || (ncols == 2 && (run.len() + shared >= 3 || frame.is_some()))) && ncols <= MAX_COLS;
+        let prose = ncols == 2 && frame.is_none() && is_prose(blocks, run);
+        let ok = (ncols >= 3 || (ncols == 2 && (run.len() + shared >= 3 || frame.is_some()))) && ncols <= MAX_COLS && !prose;
         if !ok {
             run.clear();
             return;
