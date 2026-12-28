@@ -221,6 +221,7 @@ update the numbers.
   files opened from memory, Combine, a file loaded again from disk, folder search, and the CLI. The helper has the same rights as the app: this is
   against crashes, not against an attack. Nothing among 2,860 public test files ended the helper; the case is tested with a helper that aborts.
   Measured on Linux with those files, the trial takes 5 ms for half of them and 133 ms at the 99th percentile.
+  On Windows a small file takes about 80 ms, nearly all of it starting the helper.
 - **Day 56 (2026-12-27), PdfCraft's own fixes:** everything on its `main` from `edc23bddb` up to `e3bdf0c41` (101 merges), 102 places where both had
   changed the same code. Where both had fixed a report, theirs is kept if it goes further: links with several actions, Combine's tags, tables with a
   band, part of a paragraph in bold. Ours stays in each: a script anywhere in a link's chain, the blank cells of a table and a role two files use
