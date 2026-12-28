@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use craft::host::queue::{Cancel, JobQueue, QueueOptions, QueueOrder};
 use craft::host::{Host, Wake};
+use pdfcraft_engine::trial::{self, Trial};
 use pdfcraft_engine::{OpenContext, PreparedDocument, SourceKind};
 use pdfcraft_render::OpenError;
 
@@ -92,6 +93,17 @@ fn prepare(job: Job, cancel: &Cancel) -> ResultKind {
         Some(SourceKind::Pdf) | None => {}
     }
     let password = job.password.as_deref().map(String::as_str);
+    match trial::try_file(&job.context, &bytes, password, || cancel.is_cancelled()) {
+        Trial::Passed => {}
+        Trial::Stopped(how) => {
+            log::error!("{} stopped the helper it was tried in ({how})", job.name);
+            return ResultKind::Failed("this file makes the program stop, so it was left closed. Your other documents aren't affected".into());
+        }
+        Trial::Unknown(why) => log::info!("{} opens without a trial: {why}", job.name),
+    }
+    if cancel.is_cancelled() {
+        return ResultKind::Failed("the open was cancelled".into());
+    }
     let result = job.context.prepare_open(job.name, job.path, bytes.clone(), password);
     let named = job
         .named

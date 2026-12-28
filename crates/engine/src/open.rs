@@ -60,6 +60,12 @@ impl OpenContext {
         self
     }
 
+    /// What decides which of a document's scripts run when it opens: JavaScript off, and safe view.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn trial_flags(&self) -> (bool, bool) {
+        (self.js_off, self.safe_view)
+    }
+
     /// Prepare a document without mutating the session that supplied this context.
     pub fn prepare_open(
         &self,

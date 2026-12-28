@@ -209,6 +209,31 @@ if ($file) {
 
 foreach ($shot in 'setup-1-choose', 'setup-3-done', 'app-1-home', 'app-2-menu', 'app-3-hover', 'app-4-plain') { if (Test-Path (Join-Path $Out "$shot.png")) { Picture $shot } }
 
+# ---- A file is tried in a process of its own before it opens (#7191) ------------------------------
+# The program started again as the helper: one PDF on its input, an answer on its output, no window. The times are
+# what a reader waits longer for a file.
+# Release 0.26.0, tested by its online setup, has no helper yet and would open its window instead.
+if ($Setup -notmatch '-online' -or [version]$entry.DisplayVersion -gt [version]'0.26.0') {
+  $objects = '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>'
+  $pdf = "%PDF-1.7`n"; $at = @()
+  foreach ($o in $objects) { $at += $pdf.Length; $pdf += "$($at.Count) 0 obj`n$o`nendobj`n" }
+  $xref = $pdf.Length; $pdf += "xref`n0 4`n0000000000 65535 f `n"
+  foreach ($a in $at) { $pdf += "{0:D10} 00000 n `n" -f $a }
+  $pdf += "trailer`n<< /Size 4 /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n"
+  $request = [byte[]]::new(7) + [System.Text.Encoding]::ASCII.GetBytes($pdf)
+  $times = @(); $answer = ''
+  foreach ($i in 1..5) {
+    $how = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $folder 'brother-pdfly.exe'), '--try-file')
+    $how.UseShellExecute = $false; $how.RedirectStandardInput = $true; $how.RedirectStandardOutput = $true
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $helper = [System.Diagnostics.Process]::Start($how)
+    $helper.StandardInput.BaseStream.Write($request, 0, $request.Length); $helper.StandardInput.Close()
+    if (-not $helper.WaitForExit(20000)) { $helper.Kill(); $answer = 'none in 20 s'; break }
+    $times += $clock.ElapsedMilliseconds; $answer = ($helper.StandardOutput.ReadToEnd() -split "`r?`n" | Where-Object { $_ }) -join ', '
+  }
+  Check "the helper tries a file ($answer)" ($answer -eq 'trial: begun, trial: opened, trial: done')
+  Note "trying a small file takes $($times -join ', ') ms"
+}
+
 # ---- Update --------------------------------------------------------------------------------------
 # The app told it is 0.1.0 must find the newest release on GitHub, install it over itself once it has closed, for the
 # same person and in the same folder, and start again.
