@@ -3,11 +3,11 @@
 //!
 //! `catch_unwind` holds back a panic. It doesn't hold back what ends the whole process: a stack
 //! that overflows, memory that can't be had, or a fault in a decoder that uses `unsafe`. The
-//! helper is this program started again with [`FLAG`]. It opens the file as the app will, draws
-//! the first page and reads its text; if it gets to the end, the app opens the file itself.
+//! helper is this program started again with [`FLAG`]. It opens the file as the app will; if it
+//! gets to the end, the app opens the file itself. The pages are drawn by another helper, which
+//! stays (`pdfcraft_render::draw_apart`).
 //!
-//! What it doesn't cover: the pages after the first, and what happens to a document once it is
-//! open. Those still run in the app.
+//! What neither covers: editing, saving, exporting and printing. Those still run in the app.
 
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::process::{Child, Command, Stdio};
@@ -16,26 +16,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use pdfcraft_render::{PageRenderer, RenderRequest, RequestKind};
-
-use crate::{OpenContext, Session, display_config};
+use crate::{OpenContext, Session};
 
 /// The argument that makes the program the helper.
 const FLAG: &str = "--try-file";
+/// The argument that makes it the helper that draws pages for the screen ([`pdfcraft_render::draw_apart`]).
+const DRAW: &str = "--draw-pages";
 /// The helper has the file and starts on it. If it ends after this and before [`DONE`], the file ended it.
 const BEGUN: &str = "trial: begun";
-/// The file is open; its first page is still to be drawn.
-const OPENED: &str = "trial: opened";
 const DONE: &str = "trial: done";
 /// How long the app waits for the helper. A file that takes longer is slow, which stops nothing:
 /// the app then opens it without waiting for the answer.
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
-/// How long the app waits for the first page once the file is open. Drawing takes most of the time a heavy page
-/// needs, and the reader would wait for it twice; a page that takes longer than this is drawn untried.
-const DRAWING: Duration = Duration::from_millis(400);
-
-/// Whether this program answers as its own helper ([`helper_main`]). A test binary, or another
+/// Whether this program answers as its own helper ([`use_helpers`]). A test binary, or another
 /// program built on this crate, doesn't, and must not be started again in the belief that it does.
 static READY: AtomicBool = AtomicBool::new(false);
 
@@ -51,17 +45,26 @@ pub enum Trial {
 }
 
 /// The app calls this in `main`, before a log, a profile or a window, and exits with the code it
-/// gets. Started as the helper it tries the file on its standard input; started by the user it
-/// gets `None`, and [`try_file`] works from then on.
+/// gets. Started as a helper it tries the file on its standard input, or draws the pages it is asked
+/// for; started by the user it gets `None`.
 pub fn helper_main() -> Option<i32> {
-    if std::env::args_os().nth(1).is_some_and(|a| a == FLAG) {
-        return Some(match answer(std::io::stdin().lock(), std::io::stdout()) {
-            Ok(()) => 0,
-            Err(_) => 1,
-        });
-    }
+    let done = match std::env::args_os().nth(1)?.to_str() {
+        Some(FLAG) => answer(std::io::stdin().lock(), std::io::stdout()),
+        Some(DRAW) => pdfcraft_render::serve(std::io::stdin(), std::io::stdout()),
+        _ => return None,
+    };
+    Some(i32::from(done.is_err()))
+}
+
+/// Use helpers from now on: the app, once it knows that it stays (`--version` and a launch handed to a
+/// running Brother Pdfly don't).
+pub fn use_helpers() {
     READY.store(true, Ordering::Relaxed);
-    None
+    pdfcraft_render::draw_apart(|| {
+        let mut command = Command::new(std::env::current_exe()?);
+        command.arg(DRAW);
+        Ok(command)
+    });
 }
 
 /// Try `bytes` in the helper, opened as `context` opens them. Returns early once `cancelled`.
@@ -124,17 +127,12 @@ fn try_with(
     }
     let start = Instant::now();
     let mut begun = false;
-    let mut opened: Option<Instant> = None;
     loop {
         match rx.recv_timeout(Duration::from_millis(20)) {
             Ok(line) if line.ends_with(BEGUN) => begun = true,
-            Ok(line) if line.ends_with(OPENED) => opened = Some(Instant::now()),
             Ok(line) if line.ends_with(DONE) => return Trial::Passed,
             Ok(_) => {}
             Err(RecvTimeoutError::Timeout) if cancelled() => return Trial::Unknown("the open was cancelled".into()),
-            Err(RecvTimeoutError::Timeout) if opened.is_some_and(|at| at.elapsed() > DRAWING) => {
-                return Trial::Unknown("it opened, but its first page takes long to draw".into());
-            }
             Err(RecvTimeoutError::Timeout) if start.elapsed() > patience => {
                 return Trial::Unknown(format!("the helper took longer than {} s", patience.as_secs()));
             }
@@ -159,7 +157,7 @@ fn head(context: &OpenContext, password: Option<&str>) -> Vec<u8> {
 }
 
 /// The helper's side: read the request, say so, open and draw the file, and say that it's done.
-fn answer(mut input: impl std::io::Read, mut output: impl std::io::Write + Send) -> std::io::Result<()> {
+fn answer(mut input: impl std::io::Read, mut output: impl std::io::Write) -> std::io::Result<()> {
     let mut fixed = [0u8; 7];
     input.read_exact(&mut fixed)?;
     let [js_off, safe_view, has_password, length @ ..] = fixed;
@@ -171,40 +169,23 @@ fn answer(mut input: impl std::io::Read, mut output: impl std::io::Write + Send)
     writeln!(output, "{BEGUN}")?;
     output.flush()?;
     let password = (has_password != 0).then_some(password);
-    // On a thread of the size the app opens and draws files on: the main thread's stack is smaller
+    // On a thread of the size the app opens files on: the main thread's stack is smaller
     // on Windows and larger elsewhere, and a file that nests deeply would do well here and not there.
     std::thread::scope(|scope| {
-        let work =
-            std::thread::Builder::new().spawn_scoped(scope, || open_and_draw(js_off != 0, safe_view != 0, password, Arc::new(bytes), &mut output))?;
-        work.join().map_err(|_| std::io::Error::other("trying the file failed"))?
+        let work = std::thread::Builder::new().spawn_scoped(scope, || open(js_off != 0, safe_view != 0, password, Arc::new(bytes)))?;
+        work.join().map_err(|_| std::io::Error::other("trying the file failed"))
     })?;
     writeln!(output, "{DONE}")?;
     output.flush()
 }
 
-/// What the app does with a file until its first page is on the screen. A file that is refused, or a panic, is the
-/// app's to report: it meets the same one.
-fn open_and_draw(
-    js_off: bool,
-    safe_view: bool,
-    password: Option<&str>,
-    bytes: Arc<Vec<u8>>,
-    output: &mut (impl std::io::Write + Send),
-) -> std::io::Result<()> {
-    let renderer = crate::guard(|| {
+/// What the app does to open a file. One that is refused, or a panic, is the app's to report: it meets the same.
+fn open(js_off: bool, safe_view: bool, password: Option<&str>, bytes: Arc<Vec<u8>>) {
+    let _ = crate::guard(|| {
         let mut session = Session::default();
         session.set_javascript(!js_off);
-        let opened = if safe_view { session.open_safe_view("", None, bytes, password) } else { session.open("", None, bytes, password) };
-        let document = session.get(opened.ok()?)?;
-        Some(PageRenderer::new(document.display.clone(), display_config(&document.config)))
+        if safe_view { session.open_safe_view("", None, bytes, password) } else { session.open("", None, bytes, password) }.is_ok()
     });
-    let Ok(Some(mut renderer)) = renderer else { return Ok(()) };
-    writeln!(output, "{OPENED}")?;
-    output.flush()?;
-    for kind in [RequestKind::Pixels, RequestKind::Text] {
-        drop(renderer.render(RenderRequest { kind, scale: 1.0, ..RenderRequest::default() }));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

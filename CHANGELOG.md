@@ -4,8 +4,8 @@
 
 ### Added
 
-- **A damaged file closes less:** a PDF is first opened in a separate process. If the file, or its first page, makes the program stop, only that process
-  ends, and the app says so. Later pages are still drawn in the app itself.
+- **A damaged file closes less:** files are first opened, and the pages of the window drawn, in separate processes. A file or a page that makes the
+  program stop ends only that process: the app says which one it was, and your documents stay open.
 
 ## Brother Pdfly 0.26.0 (2026-12-28)
 

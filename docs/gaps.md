@@ -214,10 +214,17 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 58 (2026-12-28), the second part of #7191, with tests:** the pages of the window and their text are drawn by helper processes that stay
+  (`crates/render/src/raster/apart.rs`, `draw_page`). A page that ends one is tried once more and then named; the window goes on.
+- **Limits of day 58:** still drawn in the app itself, where a page can end it: thumbnails in Combine, the pictures shown while something is dragged
+  or typed, snapping, recognition, compare, folder search, export, printing and saving. The trial of a file no longer draws its first page. Up to
+  four helpers hold a copy of the file each (fewer above 64 MB), about 50 MB each on Linux besides the file; they let it go after 30 s without
+  work. The helpers have the same rights as the app, and no memory limit of their own.
+  Measured on Linux with 190 public files, a page takes 0.4 ms longer for half of them and 4 ms at the 90th percentile; very detailed large pages up
+  to 0.1 s.
 - **Day 57 (2026-12-28), the first part of #7191, with tests:** a PDF is opened first in a helper process (`crates/engine/src/trial.rs`, called from
   `platform/open_worker.rs`), so one that ends the program ends the helper. The app opens the file itself once the helper is through.
-- **Limits of day 57:** the helper opens the file and draws its first page; the other pages are drawn in the app, and one of them can still end it.
-  A first page that takes over 0.4 s, or a file that takes over 20 s to open, isn't waited for and goes on untried. Not covered: attachments and
+- **Limits of day 57:** a file that takes over 20 s to open isn't waited for and goes on untried. Not covered: attachments and
   files opened from memory, Combine, a file loaded again from disk, folder search, and the CLI. The helper has the same rights as the app: this is
   against crashes, not against an attack. Nothing among 2,860 public test files ended the helper; the case is tested with a helper that aborts.
   Measured on Linux with those files, the trial takes 5 ms for half of them and 133 ms at the 99th percentile.

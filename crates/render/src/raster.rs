@@ -35,14 +35,24 @@ use hayro::{RenderSettings, render_into};
 
 use crate::{Pixels, ReadingColors};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod apart;
 mod comment_layers;
 mod overprint;
 mod pool;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use apart::{draw_apart, draw_page, serve};
 use pool::lock;
 #[cfg(test)]
 use pool::{BusyPublishGate, ParseGate, ParserState, PoolParser, RenderGate, Shared, same_request, worker, worker_settings};
 pub use pool::{RenderPool, Retiring};
+
+/// The web has no other process: the page is drawn here.
+#[cfg(target_arch = "wasm32")]
+pub fn draw_page(bytes: &Arc<Vec<u8>>, config: &RenderConfig, request: RenderRequest) -> RenderedPage {
+    PageRenderer::new(bytes.clone(), config.clone()).render(request)
+}
 
 /// Monotonic-ish timer that is safe on wasm32 (where `std::time::Instant` panics).
 #[derive(Clone, Copy)]

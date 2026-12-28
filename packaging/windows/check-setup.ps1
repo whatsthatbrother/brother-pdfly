@@ -230,9 +230,27 @@ if ($Setup -notmatch '-online' -or [version]$entry.DisplayVersion -gt [version]'
     if (-not $helper.WaitForExit(20000)) { $helper.Kill(); $answer = 'none in 20 s'; break }
     $times += $clock.ElapsedMilliseconds; $answer = ($helper.StandardOutput.ReadToEnd() -split "`r?`n" | Where-Object { $_ }) -join ', '
   }
-  Check "the helper tries a file ($answer)" ($answer -eq 'trial: begun, trial: opened, trial: done')
+  Check "the helper tries a file ($answer)" ($answer -eq 'trial: begun, trial: done')
   Note "trying a small file takes $($times -join ', ') ms"
+
+  # Pages are drawn by a helper that stays. When it ends, the window goes on and another one draws.
+  function Drawing { @(Get-CimInstance Win32_Process -Filter "Name='brother-pdfly.exe'" | Where-Object { $_.CommandLine -match '--draw-pages' } | ForEach-Object { $_.ProcessId }) }
+  Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+  Check 'the helpers end with the app' ((Drawing).Count -eq 0)
+  $page = Join-Path ([System.IO.Path]::GetTempPath()) 'helper-check.pdf'; [System.IO.File]::WriteAllText($page, $pdf)
+  $reader = Start-Process (Join-Path $folder 'brother-pdfly.exe') -ArgumentList "`"$page`"" -PassThru
+  $rw = Window $reader.Id 90; Start-Sleep 8
+  $first = Drawing; Check "a helper draws the pages ($($first.Count))" ($first.Count -ge 1)
+  $first | ForEach-Object { Stop-Process -Id $_ -Force }; Start-Sleep 2
+  if ($rw) { [void][Mouse]::SetForegroundWindow([IntPtr]$rw.Current.NativeWindowHandle) }
+  [System.Windows.Forms.SendKeys]::SendWait('^{+}'); Start-Sleep 5; Shot 'app-5-helper-ended'
+  $second = Drawing | Where-Object { $first -notcontains $_ }
+  Check 'the window stays when that helper ends' (-not $reader.HasExited)
+  Check 'and another helper draws' (@($second).Count -ge 1)
+  Stop-Process -Id $reader.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 }
+
+if (Test-Path (Join-Path $Out 'app-5-helper-ended.png')) { Picture 'app-5-helper-ended' }
 
 # ---- Update --------------------------------------------------------------------------------------
 # The app told it is 0.1.0 must find the newest release on GitHub, install it over itself once it has closed, for the
