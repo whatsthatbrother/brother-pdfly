@@ -10,7 +10,7 @@ use craft::ui::primitives::textures::{LoadFailure, LoadedPicture, Revision, Thum
 use egui::{Color32, ColorImage, Rect};
 use pdfcraft_engine::{DocId, Session};
 use pdfcraft_render::DocInfo;
-use pdfcraft_render::{PRINT_TAG, RenderConfig, RenderRequest, RenderWarning, RequestKind, Tile, draw_page};
+use pdfcraft_render::{PRINT_TAG, PageRenderer, RenderConfig, RenderRequest, RenderWarning, RequestKind, Tile};
 
 use super::cache::{grayscale, texture_image};
 
@@ -219,7 +219,8 @@ impl<'a> DocPages<'a> {
             if cancel.is_cancelled() {
                 return Err(LoadFailure::Missing);
             }
-            let out = draw_page(&bytes, &config, RenderRequest { page, kind: RequestKind::Pixels, tile, scale, tag, preview: false });
+            let mut renderer = PageRenderer::new(bytes, config);
+            let out = renderer.render(RenderRequest { page, kind: RequestKind::Pixels, tile, scale, tag, preview: false });
             if cancel.is_cancelled() {
                 return Err(LoadFailure::Missing);
             }

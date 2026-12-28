@@ -9,7 +9,7 @@ fn stand_in_helper() {
     match std::env::var(STAND_IN).as_deref() {
         Err(_) => {}
         Ok("dies at once") => std::process::exit(3),
-        Ok(_) => serve(std::io::stdin(), std::io::stdout()).unwrap(),
+        Ok(_) => serve(std::io::stdin(), std::io::stdout(), |_| {}).unwrap(),
     }
 }
 
@@ -105,8 +105,8 @@ fn a_page_that_ends_the_helper_is_named_and_the_others_are_drawn() {
     });
     assert_eq!(drawn, [true, true, true, false, true, true]);
     // It isn't tried again at another size.
-    assert!(lock(&helpers.state).refuses(&pdf, RenderRequest { scale: 2.0, ..request(3, RequestKind::Pixels) }));
-    assert!(!lock(&helpers.state).refuses(&pdf, request(2, RequestKind::Pixels)));
+    assert!(lock(&helpers.state).refuses(&pdf, About::from(&Question::Draw(RenderRequest { scale: 2.0, ..request(3, RequestKind::Pixels) }))));
+    assert!(!lock(&helpers.state).refuses(&pdf, About::Pixels(2)));
     assert_eq!(lock(&helpers.state).busy, 0);
 }
 
@@ -135,9 +135,9 @@ fn a_page_with_more_or_fewer_pixels_than_it_says_is_refused() {
     for same in [0, 20, 64] {
         let page = RenderedPage { width: 8, height: 8, rgba: Pixels::from(words(same)), error: None, ..stopped(request(0, RequestKind::Pixels)) };
         let mut sent = Vec::new();
-        wire::write_answer(&mut sent, &Answer::Page(Box::new(page))).unwrap();
+        wire::write_answer(&mut sent, &Answer::Drawn(Box::new(page))).unwrap();
         let read = |bytes: &[u8]| match wire::read_answer(&mut &bytes[..]) {
-            Ok(Answer::Page(page)) => Some(page.rgba),
+            Ok(Answer::Drawn(page)) => Some(page.rgba),
             _ => None,
         };
         assert_eq!(read(&sent), Some(Pixels::from(words(same))));
@@ -147,4 +147,19 @@ fn a_page_with_more_or_fewer_pixels_than_it_says_is_refused() {
         sent[height] = 7;
         assert_eq!(read(&sent), None, "{same}");
     }
+}
+
+/// What export, statistics and the folder search ask is answered as it is here.
+#[test]
+fn page_counts_filtered_text_and_drawings_are_the_ones_read_here() {
+    let (helpers, pdf) = (helpers("draws"), pdf());
+    let mut here = PageRenderer::new(pdf.clone(), screen());
+    assert_eq!(helpers.pages(&pdf, &screen()).unwrap(), Ok(6));
+    assert_eq!(helpers.svg(&pdf, &screen(), 2).unwrap(), here.svg(2));
+    let filter = TextFilter { painted: true, mcids: [(crate::text::MarkScope::Form(4), 7)].into(), ..TextFilter::default() };
+    assert_eq!(helpers.text(&pdf, &screen(), 1, &filter).unwrap(), here.filtered_text(1, filter));
+    // Why a file can't be read comes back too.
+    let (broken, broken_here) = (Arc::new(b"no PDF".to_vec()), PageRenderer::new(Arc::new(b"no PDF".to_vec()), screen()));
+    assert_eq!(helpers.pages(&broken, &screen()).unwrap(), broken_here.pages());
+    assert!(broken_here.pages().is_err());
 }

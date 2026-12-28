@@ -198,7 +198,7 @@ impl DocView {
                 let request = RenderRequest { page, kind: RequestKind::Text, scale: 1.0, ..Default::default() };
                 let out = match shared {
                     Some(shared) => shared.render(bytes, config, request),
-                    None => pdfcraft_render::draw_page(&bytes, &config, request),
+                    None => pdfcraft_render::PageRenderer::new(bytes, config).render(request),
                 };
                 TextOutcome { cut: out.warnings.contains(&pdfcraft_render::RenderWarning::ContentTruncated), text: out.text, error: out.error }
             });

@@ -14,7 +14,7 @@ fn stand_in(does: &str) -> Command {
 fn stand_in_helper() {
     let Some(does) = std::env::var_os(STAND_IN) else { return };
     match does.to_str().unwrap() {
-        "answers" => answer(std::io::stdin().lock(), std::io::stdout()).unwrap(),
+        "answers" => answer(std::io::stdin().lock(), std::io::stdout(), &Watch::start(4 << 30).unwrap()).unwrap(),
         "ends before it has the file" => std::process::exit(3),
         does => {
             std::io::stdin().lock().read_exact(&mut [0u8; 7]).unwrap();

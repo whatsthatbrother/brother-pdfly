@@ -42,17 +42,11 @@ mod overprint;
 mod pool;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use apart::{draw_apart, draw_page, serve};
+pub use apart::{Work, draw_apart, serve};
 use pool::lock;
 #[cfg(test)]
 use pool::{BusyPublishGate, ParseGate, ParserState, PoolParser, RenderGate, Shared, same_request, worker, worker_settings};
 pub use pool::{RenderPool, Retiring};
-
-/// The web has no other process: the page is drawn here.
-#[cfg(target_arch = "wasm32")]
-pub fn draw_page(bytes: &Arc<Vec<u8>>, config: &RenderConfig, request: RenderRequest) -> RenderedPage {
-    PageRenderer::new(bytes.clone(), config.clone()).render(request)
-}
 
 /// Monotonic-ish timer that is safe on wasm32 (where `std::time::Instant` panics).
 #[derive(Clone, Copy)]
@@ -704,12 +698,16 @@ fn in_time<T>(
     }
 }
 
-/// A single-threaded renderer over one parsed document: export, printing, text recognition, the CLI.
+/// One document's pages, one at a time: the window, export, printing, text recognition, the CLI. In the app a
+/// helper process reads and draws them (`apart`).
 pub struct PageRenderer {
     bytes: Arc<Vec<u8>>,
     config: RenderConfig,
-    /// The parsed document, or what to tell the user when it could not be opened.
-    pdf: Result<Pdf, String>,
+    /// The parsed document, or what to tell the user when it could not be opened. Read when it is first needed
+    /// where a helper usually answers.
+    pdf: std::sync::OnceLock<Result<Pdf, String>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    helpers: Option<&'static apart::Helpers>,
     settings: InterpreterSettings,
     stats: RenderStats,
     /// [`PAGE_TIME_LIMIT`]; a test sets another.
@@ -718,13 +716,52 @@ pub struct PageRenderer {
 
 impl PageRenderer {
     pub fn new(bytes: Arc<Vec<u8>>, config: RenderConfig) -> Self {
-        let pdf = load(&bytes, config.password.as_deref());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(helpers) = apart::Helpers::in_use() {
+            return Self { helpers: Some(helpers), ..Self::unread(bytes, config) };
+        }
+        let new = Self::unread(bytes, config);
+        let _ = new.pdf();
+        new
+    }
+
+    fn unread(bytes: Arc<Vec<u8>>, config: RenderConfig) -> Self {
         let settings = config.settings();
-        Self { bytes, config, pdf, settings, stats: RenderStats { parser_builds: 1, ..RenderStats::default() }, time_limit: PAGE_TIME_LIMIT }
+        Self {
+            bytes,
+            config,
+            pdf: std::sync::OnceLock::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            helpers: None,
+            settings,
+            stats: RenderStats { parser_builds: 1, ..RenderStats::default() },
+            time_limit: PAGE_TIME_LIMIT,
+        }
+    }
+
+    fn pdf(&self) -> &Result<Pdf, String> {
+        self.pdf.get_or_init(|| load(&self.bytes, self.config.password.as_deref()))
+    }
+
+    /// Read the document again, after a panic left it in an unknown state.
+    fn reload(&mut self) {
+        self.pdf = std::sync::OnceLock::new();
+        let _ = self.pdf();
+        self.stats.parser_builds += 1;
     }
 
     pub fn page_count(&self) -> usize {
-        self.pdf.as_ref().map(|p| p.pages().len()).unwrap_or(0)
+        self.pages().unwrap_or(0)
+    }
+
+    /// The number of pages, or why the document can't be read: a missing or wrong password in the words of
+    /// [`OpenError`](crate::OpenError).
+    pub fn pages(&self) -> Result<usize, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(count) = self.helpers.and_then(|helpers| helpers.pages(&self.bytes, &self.config)) {
+            return count;
+        }
+        self.pdf().as_ref().map(|p| p.pages().len()).map_err(Clone::clone)
     }
 
     /// Snapshot the work counters collected by this renderer.
@@ -734,8 +771,12 @@ impl PageRenderer {
 
     /// Extract one page for statistics, with semantic exclusions. Never rasterizes or panics.
     pub fn filtered_text(&mut self, page: usize, filter: crate::text::TextFilter) -> Result<crate::PageText, String> {
-        let pdf = self.pdf.as_ref().map_err(String::clone)?;
         self.stats.text_interpretations = self.stats.text_interpretations.saturating_add(1);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(text) = self.helpers.and_then(|helpers| helpers.text(&self.bytes, &self.config, page, &filter)) {
+            return text;
+        }
+        let pdf = self.pdf().as_ref().map_err(String::clone)?;
         catch_unwind(AssertUnwindSafe(|| crate::text::extract_page_filtered(pdf, page, &self.settings, filter)))
             .map_err(|e| format!("text extraction failed: {}", panic_message(&e)))?
     }
@@ -743,7 +784,11 @@ impl PageRenderer {
     /// Render one page. Never panics.
     pub fn render(&mut self, req: RenderRequest) -> RenderedPage {
         let start = Stopwatch::start();
-        if self.pdf.is_ok() {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(page) = self.helpers.and_then(|helpers| helpers.draw(&self.bytes, &self.config, req)) {
+            return page;
+        }
+        if self.pdf().is_ok() {
             self.stats.render_requests += 1;
             if req.tile.is_some() {
                 self.stats.tile_requests += 1;
@@ -756,7 +801,7 @@ impl PageRenderer {
                 RequestKind::Text => self.stats.text_interpretations += 1,
             }
         }
-        let pdf = match self.pdf.as_ref() {
+        let pdf = match self.pdf() {
             Ok(pdf) => pdf,
             Err(e) => return finish(req, start, Err((e.clone(), false)), Vec::new()),
         };
@@ -766,23 +811,25 @@ impl PageRenderer {
         let r = in_time(settings, req.page, self.time_limit, |settings| render_page(pdf, &cache, settings, &self.config, req));
         let warnings = take_warnings(&warnings);
         if matches!(r, Err((_, true))) {
-            self.pdf = load(&self.bytes, self.config.password.as_deref());
-            self.stats.parser_builds += 1;
+            self.reload();
         }
         finish(req, start, r, warnings)
     }
 
     /// `page` as an SVG drawing, and what could not be drawn whole.
     pub fn svg(&mut self, page: usize) -> Result<(String, Vec<RenderWarning>), String> {
-        let pdf = self.pdf.as_ref().map_err(Clone::clone)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(drawing) = self.helpers.and_then(|helpers| helpers.svg(&self.bytes, &self.config, page)) {
+            return drawing;
+        }
+        let pdf = self.pdf().as_ref().map_err(Clone::clone)?;
         let warnings = Arc::new(Mutex::new(Vec::new()));
         let settings = warning_settings(&self.settings, warnings.clone());
         let drawn = in_time(settings, page, self.time_limit, |settings| crate::svg::page_svg(pdf, page, settings));
         let warnings = take_warnings(&warnings);
         drawn.map(|svg| (svg, warnings)).map_err(|(error, reload)| {
             if reload {
-                self.pdf = load(&self.bytes, self.config.password.as_deref());
-                self.stats.parser_builds += 1;
+                self.reload();
             }
             error
         })

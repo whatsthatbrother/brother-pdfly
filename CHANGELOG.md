@@ -4,8 +4,13 @@
 
 ### Added
 
-- **A damaged file closes less:** files are first opened, and the pages of the window drawn, in separate processes. A file or a page that makes the
-  program stop ends only that process: the app says which one it was, and your documents stay open.
+- **A damaged file closes less:** files are first tried, and their pages read and drawn, in separate processes: in the window, Combine, Compare,
+  export, text recognition and the folder search. A file or a page that makes the program stop, or takes too much memory, ends only that
+  process: the app says which one it was, and your documents stay open.
+
+### Security
+
+- **Linux:** the processes that read a file can no longer write files, read your documents, start programs or open network connections over TCP.
 
 ## Brother Pdfly 0.26.0 (2026-12-28)
 

@@ -344,6 +344,12 @@ fn unix_font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// The folders whose fonts may stand in for one a document doesn't embed: what a confined process has to read.
+#[cfg(target_os = "linux")]
+pub fn font_folders() -> Vec<PathBuf> {
+    unix_font_dirs()
+}
+
 /// Every `.ttf` and `.ttc` file under `roots`, by lower-cased file name. Paths are kept in search
 /// order: roots in order, and each folder's entries sorted, so the choice doesn't depend on disk
 /// order and every copy of a name can be tried. Each root has `max_entries` entries of its own,

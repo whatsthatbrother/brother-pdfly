@@ -149,6 +149,7 @@ pub(super) enum AssessError {
 /// Read `bytes` (with `password`, if given) for the list: pages, what stops it being combined
 /// and which password would help, and warnings.
 pub(super) fn assess(bytes: &Arc<Vec<u8>>, password: Option<&str>) -> Result<Assessed, AssessError> {
+    pdfcraft_engine::safe_to_read(bytes, password).map_err(AssessError::Unreadable)?;
     // The engine that combines decides whether the password works; the inspector (which may
     // not accept every password the engine does, e.g. an RC4 owner password) adds the details.
     let check = pdfcraft_engine::combine_source_check(bytes, password);

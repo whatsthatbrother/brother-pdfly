@@ -98,8 +98,9 @@ Every user-facing feature is reachable headlessly (app-agents.md rule 14):
 - `unsafe_code = "forbid"` workspace-wide; crates deny `unwrap`/`expect`/`panic!`; engine entry
   points keep a last-resort `catch_unwind` (app-agents.md rule 13).
 - What a `catch_unwind` can't hold back (stack overflow, no memory, a fault in a decoder) ends a helper: the desktop app opens a
-  file first in itself started again with `--try-file` (`crates/engine/src/trial.rs`), and draws the
-  window's pages in itself started again with `--draw-pages` (`crates/render/src/raster/apart.rs`).
+  file first in itself started again with `--try-file` (`crates/engine/src/trial.rs`), and draws
+  pages in itself started again with `--draw-pages` (`crates/render/src/raster/apart.rs`). Both have a memory limit, and
+  on Linux few rights (`crates/engine/src/confine.rs`).
 - Every input-derived size is bounded (decompression, images, recursion, content per page).
 - `cargo xtask fuzz` runs nightly; every finding becomes a synthetic regression test.
 

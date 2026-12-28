@@ -49,6 +49,7 @@ pub(crate) fn fit_picture(rect: [f64; 4], w: f64, h: f64) -> [f64; 4] {
 /// Bring a mark's picture into `doc`: a PDF page as a form XObject, or an image.
 pub(crate) fn mark_source(doc: &mut pdfcraft_cos::Document, f: &MarkFile) -> Result<pdfcraft_edit::MarkSource, EditError> {
     if is_pdf_page_source(&f.bytes) {
+        crate::safe_to_read(&f.bytes, None).map_err(|e| EditError::Source(format!("{}: {e}", f.name)))?;
         let src = pdfcraft_cos::Document::open(f.bytes.clone()).map_err(|e| EditError::Source(format!("{}: {e}", f.name)))?;
         // The page's content is copied into another document, which its security settings may
         // withhold, so it is checked as Combine's and Extract's sources are, by
