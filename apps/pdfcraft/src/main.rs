@@ -301,8 +301,8 @@ fn main() -> eframe::Result {
     }
     // aws-lc detects the CPU's features here, where it used to before `main` (`init_crypto`).
     pdfcraft_engine::sign::init_crypto();
-    // Started again to try one file, so a file that stops the program ends this helper and not the
-    // app. After the two above, which every use of aws-lc needs; before a log, a profile or a window.
+    // Started again to try one file or to draw pages, so what stops the program ends this helper and
+    // not the app. After the two above, which every use of aws-lc needs; before a log, a profile or a window.
     if let Some(code) = pdfcraft_engine::trial::helper_main() {
         std::process::exit(code);
     }
@@ -399,6 +399,7 @@ fn main() -> eframe::Result {
         single_instance::Claim::Primary(server) => Some(server),
         single_instance::Claim::Alone => None,
     };
+    pdfcraft_engine::trial::use_helpers();
     let (nightly_watch, previous_unclean) =
         match nightly_session::Session::begin_with_health(launch_profile::current().root(), built_version(), option_env!("PDFCRAFT_BUILD_SHA")) {
             Ok((watch, unavailable)) => {

@@ -146,8 +146,8 @@ Check 'it is in the Start menu' ($null -ne $start)
 # ---- The app, opened from Setup's last step ------------------------------------------------------
 $launch = Find $w '^Launch' 10
 if ($launch) { Press $launch }
-$app = $null
-for ($i = 0; $i -lt 60 -and -not $app; $i++) { $app = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
+$app = $null # the first one started: the others are its helpers
+for ($i = 0; $i -lt 60 -and -not $app; $i++) { $app = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
 Check "Setup's Launch button starts the app" ($null -ne $app)
 if (-not $p.HasExited) { Stop-Process -Id $p.Id }
 if (-not $app) { $app = Start-Process (Join-Path $folder 'brother-pdfly.exe') -PassThru }
@@ -230,9 +230,27 @@ if ($Setup -notmatch '-online' -or [version]$entry.DisplayVersion -gt [version]'
     if (-not $helper.WaitForExit(20000)) { $helper.Kill(); $answer = 'none in 20 s'; break }
     $times += $clock.ElapsedMilliseconds; $answer = ($helper.StandardOutput.ReadToEnd() -split "`r?`n" | Where-Object { $_ }) -join ', '
   }
-  Check "the helper tries a file ($answer)" ($answer -eq 'trial: begun, trial: opened, trial: done')
+  Check "the helper tries a file ($answer)" ($answer -eq 'trial: begun, trial: done')
   Note "trying a small file takes $($times -join ', ') ms"
+
+  # Pages are drawn by a helper that stays. When it ends, the window goes on and another one draws.
+  function Drawing { @(Get-CimInstance Win32_Process -Filter "Name='brother-pdfly.exe'" | Where-Object { $_.CommandLine -match '--draw-pages' } | ForEach-Object { $_.ProcessId }) }
+  Stop-Process -Name brother-pdfly -Force -ErrorAction SilentlyContinue; Start-Sleep 2
+  Check 'the helpers end with the app' ((Drawing).Count -eq 0)
+  $page = Join-Path ([System.IO.Path]::GetTempPath()) 'helper-check.pdf'; [System.IO.File]::WriteAllText($page, $pdf)
+  $reader = Start-Process (Join-Path $folder 'brother-pdfly.exe') -ArgumentList "`"$page`"" -PassThru
+  $rw = Window $reader.Id 90; Start-Sleep 8
+  $first = Drawing; Check "a helper draws the pages ($($first.Count))" ($first.Count -ge 1)
+  $first | ForEach-Object { Stop-Process -Id $_ -Force }; Start-Sleep 2
+  if ($rw) { [void][Mouse]::SetForegroundWindow([IntPtr]$rw.Current.NativeWindowHandle) }
+  [System.Windows.Forms.SendKeys]::SendWait('^{+}'); Start-Sleep 5; Shot 'app-5-helper-ended'
+  $second = Drawing | Where-Object { $first -notcontains $_ }
+  Check 'the window stays when that helper ends' (-not $reader.HasExited)
+  Check 'and another helper draws' (@($second).Count -ge 1)
+  Stop-Process -Id $reader.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 }
+
+if (Test-Path (Join-Path $Out 'app-5-helper-ended.png')) { Picture 'app-5-helper-ended' }
 
 # ---- Update --------------------------------------------------------------------------------------
 # The app told it is 0.1.0 must find the newest release on GitHub, install it over itself once it has closed, for the
@@ -254,7 +272,7 @@ if ($offer) {
   $again = $null
   for ($i = 0; $i -lt 180 -and -not $again; $i++) {
     if ($i -eq 60) { Shot 'update-3-a-minute-later' }
-    if ($app.HasExited) { $again = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1 }
+    if ($app.HasExited) { $again = Get-Process brother-pdfly -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Sort-Object StartTime | Select-Object -First 1 }
     Start-Sleep 1
   }
   Check "the app closes, installs it and starts again ($([math]::Round($clock.Elapsed.TotalSeconds)) s)" ($null -ne $again)

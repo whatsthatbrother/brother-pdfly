@@ -21,10 +21,6 @@ fn stand_in_helper() {
             println!("\n{BEGUN}");
             match does {
                 "dies" => std::process::abort(),
-                "opens and sleeps" => {
-                    println!("{OPENED}");
-                    std::thread::sleep(Duration::from_secs(60));
-                }
                 _ => std::thread::sleep(Duration::from_secs(60)),
             }
         }
@@ -56,11 +52,10 @@ fn a_file_that_ends_the_helper_is_told_from_a_helper_that_never_had_it() {
 }
 
 #[test]
-fn a_slow_helper_a_slow_page_or_a_cancelled_open_holds_nothing_up() {
+fn a_slow_helper_or_a_cancelled_open_holds_nothing_up() {
     let start = Instant::now();
     assert!(matches!(try_in("sleeps", &pdf(), Duration::from_millis(200), || false), Trial::Unknown(_)));
     assert!(matches!(try_in("sleeps", &pdf(), PATIENCE, || true), Trial::Unknown(_)));
-    assert!(matches!(try_in("opens and sleeps", &pdf(), PATIENCE, || false), Trial::Unknown(_)));
     assert!(start.elapsed() < PATIENCE);
 }
 
