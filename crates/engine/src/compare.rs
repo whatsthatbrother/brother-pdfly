@@ -497,10 +497,12 @@ impl Session {
     }
 }
 
-/// Export a PDF ▸ Word, PowerPoint, HTML or RTF.
+/// Export a PDF ▸ Word, Excel, PowerPoint, HTML or RTF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OfficeFormat {
     Docx,
+    /// A sheet per page, its tables as cells.
+    Xlsx,
     Pptx,
     Html,
     /// CSS-free HTML that preserves text and inline images but drops colours and layout styling.
@@ -513,6 +515,7 @@ impl OfficeFormat {
     pub fn extension(self) -> &'static str {
         match self {
             OfficeFormat::Docx => "docx",
+            OfficeFormat::Xlsx => "xlsx",
             OfficeFormat::Pptx => "pptx",
             OfficeFormat::Html => "html",
             OfficeFormat::HtmlSimple => "html",
@@ -524,6 +527,7 @@ impl OfficeFormat {
     pub fn from_extension(ext: &str) -> Option<OfficeFormat> {
         match ext.to_ascii_lowercase().as_str() {
             "docx" => Some(OfficeFormat::Docx),
+            "xlsx" => Some(OfficeFormat::Xlsx),
             "pptx" => Some(OfficeFormat::Pptx),
             "html" | "htm" => Some(OfficeFormat::Html),
             "rtf" => Some(OfficeFormat::Rtf),
@@ -533,7 +537,7 @@ impl OfficeFormat {
     }
 }
 
-/// A Word, PowerPoint, HTML, RTF or Markdown export ([`crate::Document::export_office_checked`]).
+/// A Word, Excel, PowerPoint, HTML, RTF or Markdown export ([`crate::Document::export_office_checked`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OfficeExport {
     /// The exported file.
@@ -552,6 +556,14 @@ pub struct OfficeExport {
 /// left out (`Err(true)`: past [`MAX_EXPORT_IMAGE_BYTES`], or what the export may decode;
 /// `Err(false)`: it can't be encoded).
 type PreparedImage = Result<(&'static str, Arc<[u8]>), bool>;
+
+/// `r` (user space) on `info`'s page as it is displayed, in points, y up. Raw PDF coordinates include
+/// CropBox offsets and precede /Rotate and /UserUnit.
+fn visible_rect(info: &pdfcraft_render::PageInfo, r: [f64; 4]) -> [f64; 4] {
+    let a = info.user_to_view(r[0] as f32, r[1] as f32);
+    let b = info.user_to_view(r[2] as f32, r[3] as f32);
+    [a[0].min(b[0]) as f64, (info.height - a[1].max(b[1])) as f64, a[0].max(b[0]) as f64, (info.height - a[1].min(b[1])) as f64]
+}
 
 /// Displayed points per user-space unit on `info`'s page (`/UserUnit`), 1 when the page has no
 /// usable size.
@@ -582,6 +594,40 @@ impl crate::Document {
         self.export_pages_within(images, image_budget, &mut pdfcraft_cos::ImageBudget::new(&editor.cos))
     }
 
+    /// The pages for a spreadsheet: their text as it stands on its rows, not yet put into paragraphs, which run
+    /// over the columns of a table. Pictures are left out.
+    fn sheet_pages(&self) -> (Vec<pdfcraft_export::Page>, Vec<usize>) {
+        let Some(cos) = self.editor.as_ref().map(|e| &e.cos) else { return (Vec::new(), Vec::new()) };
+        let mut truncated = Vec::new();
+        let page = |(i, info): (usize, &pdfcraft_render::PageInfo)| {
+            let unit = display_unit(info);
+            let (pieces, unread) = pdfcraft_edit::shown_pieces(cos, i).unwrap_or_default();
+            if unread {
+                truncated.push(i);
+            }
+            let block = |piece: pdfcraft_edit::TextPiece| {
+                let (bold, italic) = weight_and_slant(&piece.base_font);
+                pdfcraft_export::Block {
+                    text: piece.text,
+                    rect: visible_rect(info, piece.rect),
+                    size: piece.size * unit,
+                    bold,
+                    italic: piece.italic || italic,
+                    color: piece.color,
+                    rotation: piece.rotation - f64::from(info.rotation),
+                    space_around: piece.space_around,
+                    paragraph: None,
+                    heading: piece.heading,
+                }
+            };
+            let rules = pdfcraft_edit::page_rules(cos, i).unwrap_or_default().into_iter().map(|r| visible_rect(info, r)).collect();
+            let blocks = pieces.into_iter().map(block).collect();
+            pdfcraft_export::Page { width: info.width as f64, height: info.height as f64, blocks, images: Vec::new(), background: None, rules }
+        };
+        let pages = self.info.pages.iter().enumerate().map(page).collect();
+        (pages, truncated)
+    }
+
     /// [`Self::export_pages_checked`], its pictures decoded within `image_work`, which is shared
     /// by the whole export: a picture past it is left out like one past `image_budget`.
     pub(crate) fn export_pages_within(
@@ -602,13 +648,7 @@ impl crate::Document {
             .iter()
             .enumerate()
             .map(|(i, info)| {
-                // Export uses the visible page in points, y up. Raw PDF coordinates include
-                // CropBox offsets and precede /Rotate and /UserUnit.
-                let visible_rect = |r: [f64; 4]| {
-                    let a = info.user_to_view(r[0] as f32, r[1] as f32);
-                    let b = info.user_to_view(r[2] as f32, r[3] as f32);
-                    [a[0].min(b[0]) as f64, (info.height - a[1].max(b[1])) as f64, a[0].max(b[0]) as f64, (info.height - a[1].min(b[1])) as f64]
-                };
+                let visible_rect = |r: [f64; 4]| visible_rect(info, r);
                 let unit = display_unit(info);
                 let reading = pdfcraft_edit::shown_blocks_checked(cos, i).unwrap_or_default();
                 let forms_unread = reading.truncated;
@@ -674,7 +714,7 @@ impl crate::Document {
         (pages, truncated)
     }
 
-    /// The document as a Word, PowerPoint, HTML or RTF file.
+    /// The document as a Word, Excel, PowerPoint, HTML or RTF file.
     pub fn export_office(&self, format: OfficeFormat) -> Vec<u8> {
         self.export_office_checked(format).bytes
     }
@@ -682,13 +722,17 @@ impl crate::Document {
     /// [`Self::export_office`], and the pages whose text it had to leave out
     /// ([`OfficeExport::truncated_pages`]).
     pub fn export_office_checked(&self, format: OfficeFormat) -> OfficeExport {
-        // Markdown leaves pictures out.
-        let (pages, mut truncated_pages) = self.export_pages_checked(!matches!(format, OfficeFormat::Markdown), MAX_EXPORT_IMAGE_BYTES);
+        // Markdown and Excel leave pictures out.
+        let (pages, mut truncated_pages) = match format {
+            OfficeFormat::Xlsx => self.sheet_pages(),
+            _ => self.export_pages_checked(!matches!(format, OfficeFormat::Markdown), MAX_EXPORT_IMAGE_BYTES),
+        };
         let title = self.info.title.clone().unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
         // Word and HTML name the document's language (`/Lang`), so spelling is checked in it.
         let language = self.initial_view().language;
         let bytes = match format {
             OfficeFormat::Docx => pdfcraft_export::docx_with_language(&pages, &title, language.as_deref()),
+            OfficeFormat::Xlsx => pdfcraft_export::xlsx(&pages),
             OfficeFormat::Pptx => pdfcraft_export::pptx(&pages, &title),
             OfficeFormat::Html => pdfcraft_export::html_with_language(&pages, &title, language.as_deref()).into_bytes(),
             OfficeFormat::HtmlSimple => pdfcraft_export::html_simple_with_language(&pages, &title, language.as_deref()).into_bytes(),

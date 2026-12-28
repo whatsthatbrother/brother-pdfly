@@ -358,7 +358,7 @@ pub(crate) fn flowing_paragraphs<'a>(blocks: &'a [Block], skip: &[bool], body: f
 /// A paragraph's heading level: the lowest of its runs', so body text that runs on after a bold
 /// lead-in on the same line keeps the paragraph body text. A marker set smaller than the first run
 /// (a footnote number, "st" in "1st") does not count, so a heading keeps its footnote marker.
-fn para_level(runs: &[Run], body: f64) -> u8 {
+pub(crate) fn para_level(runs: &[Run], body: f64) -> u8 {
     let Some(first) = runs.first() else { return 0 };
     let marker = |r: &Run| r.block.size < first.block.size * 0.9 && r.block.text.trim().chars().count() <= 3;
     runs.iter().filter(|r| !marker(r)).map(|r| level(r.block, body)).min().unwrap_or(0)

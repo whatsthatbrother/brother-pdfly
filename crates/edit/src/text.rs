@@ -45,6 +45,7 @@ mod fallback;
 pub mod forms;
 mod interp;
 mod lines;
+mod pieces;
 mod rewrite;
 pub(crate) mod tagged;
 
@@ -78,6 +79,7 @@ pub(crate) use lines::{
 };
 pub use lines::{FormLine, MAX_FORM_DEPTH, MAX_FORM_VISITS, form_glyph_lines, glyph_text_lines, glyph_text_lines_with_blank_clips, text_lines};
 use lines::{page_dict, word_lines};
+pub use pieces::{TextPiece, shown_pieces};
 pub use rewrite::{LineEdit, letters_lacking, replace_line, rewrite_block, row_end};
 use rewrite::{coincident_ops, rewrite_block_from, roomier_clips};
 pub(crate) use rewrite::{own_clip_scopes, paragraph_ops, reveal_ops, selectable_blocks, show_starts, translate_blocks};
