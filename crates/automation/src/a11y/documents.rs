@@ -36,7 +36,7 @@ impl Automation {
         let truncated: Vec<usize> = export.truncated_pages.iter().map(|p| p.saturating_add(1)).collect();
         let mut out = json!({ "path": path.to_string_lossy(), "bytes": export.bytes.len(), "format": format.extension(),
             "truncated": !truncated.is_empty(), "truncated_pages": truncated,
-            "recognized_pages": read - export.unread_scans.len().min(read) });
+            "recognized_pages": read.saturating_sub(export.unread_scans.len() + export.textless_scans.len()) });
         let mut warnings = Vec::new();
         if !export.truncated_pages.is_empty() {
             use pdfcraft_engine::compare::{MAX_FORM_DEPTH, MAX_FORM_VISITS};
@@ -48,6 +48,11 @@ impl Automation {
             let pages: Vec<usize> = export.unread_scans.iter().map(|p| p + 1).collect();
             out["unread_scans"] = json!(pages);
             warnings.push(format!("the text of the scanned pages in unread_scans could not be read, so it is missing: {why}"));
+        }
+        if !export.textless_scans.is_empty() {
+            let pages: Vec<usize> = export.textless_scans.iter().map(|p| p + 1).collect();
+            out["textless_scans"] = json!(pages);
+            warnings.push("no text was found on the pages in textless_scans, which are pictures".into());
         }
         if !warnings.is_empty() {
             out["warnings"] = json!(warnings);

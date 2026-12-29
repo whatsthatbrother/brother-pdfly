@@ -214,6 +214,12 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 71 (2026-12-29), the exports tried on the public collection:** 974 PDFs to Word, Excel, PowerPoint, HTML and Markdown: 949 exported in
+  every format without a failure, the same letters in each, and the other 25 refused as damaged or locked. Its scans were read with Tesseract.
+  Fixed on the way: a contents page with dotted leaders became a table in Word, PowerPoint and HTML; a page with a few recognized letters lost
+  its picture (it needs 40 to stand for it); a picture without text was reported as recognized.
+- **Limits of day 71:** the files were opened in LibreOffice and in the Python libraries, not in Microsoft Office; the 109 scans of the
+  collection are nearly all test pictures without text, so recognition is little tried on real paper.
 - **Day 70 (2026-12-29), export options, HTML and Markdown, with tests:** File ▸ Export ▸ Export with options chooses the format, the pages,
   pictures, and whether scans are read and in which language; all but the pages are remembered, and the menu's own exports follow them. HTML
   and Markdown (now in the menu) have the tables of the Excel export, lists, also one inside another, and links to web and mail addresses;

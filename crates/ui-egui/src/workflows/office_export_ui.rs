@@ -102,14 +102,21 @@ fn summary(path: &std::path::Path, export: &OfficeExport, scans: &[usize]) -> St
             &[("path", &path), ("pages", &pages)],
         )
     };
-    let read = scans.len().saturating_sub(export.unread_scans.len());
+    let read = scans.len().saturating_sub(export.unread_scans.len() + export.textless_scans.len());
     if read > 0 {
         said.push('\n');
         said.push_str(&crate::i18n::trn(
             crate::i18n::current(),
             read as u64,
-            "The text of {n} scanned page was recognized; check it for mistakes. Pictures on it are left out.",
-            "The text of {n} scanned pages was recognized; check it for mistakes. Pictures on them are left out.",
+            "The text of {n} scanned page was recognized; check it for mistakes. Pictures on it may be missing.",
+            "The text of {n} scanned pages was recognized; check it for mistakes. Pictures on them may be missing.",
+        ));
+    }
+    if !export.textless_scans.is_empty() {
+        said.push('\n');
+        said.push_str(&crate::i18n::fmt(
+            tl!("No text was found on scanned page {pages}."),
+            &[("pages", &pdfcraft_engine::page_runs(&export.textless_scans))],
         ));
     }
     if !export.unread_scans.is_empty() {
@@ -292,6 +299,9 @@ mod tests {
         assert!(plain.contains("out.docx") && plain.lines().count() == 1, "{plain}");
         let export = OfficeExport { unread_scans: vec![4], unread_reason: Some("no engine".into()), ..OfficeExport::default() };
         let said = summary(path, &export, &[1, 4]);
+        let photo = OfficeExport { textless_scans: vec![2], ..OfficeExport::default() };
+        let of_photo = summary(path, &photo, &[2]);
+        assert!(of_photo.contains("No text was found on scanned page 3") && !of_photo.contains("recognized"), "{of_photo}");
         assert!(said.contains("1 scanned page") && said.contains("page 5") && said.contains("no engine"), "{said}");
     }
 

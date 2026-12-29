@@ -552,6 +552,8 @@ pub struct OfficeExport {
     pub truncated_pages: Vec<usize>,
     /// Scanned pages (0-based) whose text could not be read, so they are in the file as pictures or not at all, and why.
     pub unread_scans: Vec<usize>,
+    /// Pages that were read and have no text, so they are exported as the pictures they are (0-based).
+    pub textless_scans: Vec<usize>,
     pub unread_reason: Option<String>,
 }
 

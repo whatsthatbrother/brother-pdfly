@@ -65,9 +65,13 @@ impl Document {
         let count =
             |hidden: bool| pieces.iter().filter(|p| p.hidden == hidden).map(|p| p.text.chars().filter(|c| !c.is_whitespace()).count()).sum::<usize>();
         let (hidden, seen) = (count(true), count(false));
-        hidden > 0 && seen * 10 <= hidden
+        hidden >= SCAN_TEXT && seen * 10 <= hidden
     }
 }
+
+/// A scan with fewer letters read than this keeps its picture, which shows more than they say: a photo, a drawing, a
+/// page that could hardly be read.
+const SCAN_TEXT: usize = 40;
 
 impl Session {
     /// The export of document `id` as `options` say.
@@ -96,29 +100,37 @@ impl OfficeJob {
         // Nothing the document's scripts would do on opening belongs in an export.
         session.set_javascript(false);
         let id = session.open(self.name, None, self.bytes, self.password.as_deref()).map_err(|e| e.to_string())?;
-        let mut why = None;
+        let (mut why, mut unread, mut textless) = (None, Vec::new(), Vec::new());
         if !self.scans.is_empty() {
             let mut going = true;
-            why = read(&mut session, id, &self.scans, &self.options.ocr, recognizers, &mut |done, total| {
+            let read = read(&mut session, id, &self.scans, &self.options.ocr, recognizers, &mut |done, total| {
                 going = going && progress(done, total);
                 going
-            })
-            .err();
+            });
+            match read {
+                Ok(pages) => {
+                    let (skipped, none): (Vec<_>, Vec<_>) = pages.into_iter().partition(|(_, reason)| reason.is_some());
+                    why = skipped.first().and_then(|(_, reason)| reason.clone());
+                    unread = skipped.into_iter().map(|(page, _)| page).collect();
+                    textless = none.into_iter().map(|(page, _)| page).collect();
+                }
+                Err(reason) => (why, unread) = (Some(reason), self.scans),
+            }
             if !going {
                 return Err("the export was cancelled".into());
             }
         }
         let doc = session.get(id).ok_or("the document could not be read")?;
         let mut out = doc.export_office_with(&self.options);
-        if why.is_some() {
-            out.unread_scans = self.scans;
-            out.unread_reason = why;
-        }
+        out.textless_scans = textless;
+        out.unread_scans = unread;
+        out.unread_reason = why;
         Ok(out)
     }
 }
 
-/// Reads the text of `scans` into document `id`.
+/// Reads the text of `scans` into document `id`. The answer is the pages without any, with why for one that was
+/// not read.
 fn read(
     session: &mut Session,
     id: DocId,
@@ -126,7 +138,7 @@ fn read(
     settings: &OcrSettings,
     recognizers: impl Fn(&OcrSettings) -> Result<Recognizers, String>,
     progress: &mut dyn FnMut(usize, usize) -> bool,
-) -> Result<(), String> {
+) -> Result<Vec<(usize, Option<String>)>, String> {
     if let Some(why) = session.get(id).and_then(|d| d.read_only_reason.clone()) {
         return Err(why);
     }
@@ -142,7 +154,12 @@ fn read(
         crate::ocr::even::even_out(&mut page.words);
     }
     session.apply_ocr(id, &found).map_err(|e| e.to_string())?;
-    Ok(())
+    let without = |page: &usize| {
+        let found = found.iter().find(|f| f.page == *page);
+        let text = found.is_some_and(|f| f.words.iter().any(|w| w.text.chars().any(char::is_alphanumeric)));
+        (!text).then(|| (*page, found.and_then(|f| f.skipped.clone())))
+    };
+    Ok(scans.iter().filter_map(without).collect())
 }
 
 #[cfg(test)]
@@ -150,7 +167,7 @@ mod tests {
     use super::*;
     use pdfcraft_ocr::{Line, OcrError, OcrImage, RecognizeOptions, Word};
 
-    /// Reads every page as the same line, whatever it shows.
+    /// Reads every page as the same lines, whatever it shows; one that isn't square as a few letters.
     struct Reader;
 
     impl pdfcraft_ocr::Recognizer for Reader {
@@ -166,7 +183,15 @@ mod tests {
         fn recognize(&self, image: &OcrImage, _options: &RecognizeOptions) -> Result<Vec<Line>, OcrError> {
             let (w, h) = (image.width() as f32, image.height() as f32);
             let word = |text: &str, from: f32| Word::new(text, [w * from, h * 0.2, w * (from + 0.18), h * 0.24], "reader").with_confidence(95.0);
-            Ok(vec![Line { words: vec![word("Scanned", 0.1), word("words", 0.31)] }])
+            let mut out = vec![Line { words: vec![word("Scanned", 0.1), word("words", 0.31)] }];
+            if image.width() == image.height() {
+                let more = |n: usize| {
+                    let y = h * (0.3 + 0.1 * n as f32);
+                    Word::new("understanding", [w * 0.1, y, w * 0.4, y + h * 0.04], "reader").with_confidence(95.0)
+                };
+                out.extend((0..4).map(|n| Line { words: vec![more(n)] }));
+            }
+            Ok(out)
         }
     }
 
@@ -176,13 +201,17 @@ mod tests {
 
     /// Two pages: one of text, one a picture of a page.
     fn session() -> (Session, DocId) {
+        scan_of(300)
+    }
+
+    fn scan_of(height: u32) -> (Session, DocId) {
         let pdf = pdfcraft_testkit::Pdf::new()
             .obj("<< /Type /Catalog /Pages 2 0 R >>")
             .obj("<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>")
             .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>")
             .stream("", b"BT /F1 12 Tf 20 200 Td (Typed words) Tj ET")
-            .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 6 0 R /Resources << /XObject << /Im 7 0 R >> >> >>")
-            .stream("", b"q 300 0 0 300 0 0 cm /Im Do Q")
+            .obj(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 {height}] /Contents 6 0 R /Resources << /XObject << /Im 7 0 R >> >> >>"))
+            .stream("", format!("q 300 0 0 {height} 0 0 cm /Im Do Q").as_bytes())
             .stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray ", [255, 200, 200, 255])
             .build();
         let mut s = Session::new();
@@ -212,6 +241,14 @@ mod tests {
         assert!(html.contains("Typed words") && html.contains("Scanned words") && !html.contains("<img"), "{html}");
         assert!(export.unread_scans.is_empty() && seen.iter().all(|(_, total)| *total == 1), "{seen:?}");
         assert!(Arc::ptr_eq(&before, &s.get(id).unwrap().bytes));
+    }
+
+    /// Two words don't stand for a whole picture.
+    #[test]
+    fn a_scan_with_hardly_any_text_keeps_its_picture() {
+        let (s, id) = scan_of(400);
+        let export = s.office_job(id, OfficeOptions::new(OfficeFormat::HtmlSimple)).unwrap().run(reader, |_, _| true).unwrap();
+        assert!(text(&export).contains("Scanned words") && text(&export).contains("<img"), "{}", text(&export));
     }
 
     /// Without an engine, or when it isn't wanted, the scan stays a picture, and the first is said.
