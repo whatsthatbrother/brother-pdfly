@@ -24,7 +24,7 @@ mod calc_order;
 pub mod detect;
 mod scripting;
 pub mod table;
-pub use actions::{FieldAction, Trigger, field_action_chains, field_actions, set_field_actions, widget_scripts};
+pub use actions::{DocumentAction, FieldAction, Trigger, document_actions, field_actions, set_document_action, set_field_actions, widget_scripts};
 pub use author::{
     BorderStyle, CheckStyle, FieldFont, FieldProps, Look, LookPatch, MIN_FIELD_SIDE, NewField, add_field, check_style, check_styles, copy_field,
     copyable_widget, delete_field, delete_field_object, delete_widget, duplicate_field, look, name_for_copy, paste_field, redraw_field,

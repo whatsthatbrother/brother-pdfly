@@ -49,6 +49,9 @@ const SPECIALS: [&str; 5] = ["Zip Code", "Zip Code + 4", "Phone Number", "Social
 const DELETE: TrailingPart = TrailingPart::new(0);
 /// The Edit part of a script action's row.
 const EDIT: TrailingPart = TrailingPart::new(1);
+/// The Actions rows' parts that move an action before or after another of its trigger.
+const UP: TrailingPart = TrailingPart::new(2);
+const DOWN: TrailingPart = TrailingPart::new(3);
 
 /// A group of radio buttons over `options`, with the rows of `after(ui, value)` shown under the button of the
 /// value they belong to; the group's value is written back when another is chosen.
@@ -199,10 +202,12 @@ pub(super) fn actions_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
     use pdfcraft_engine::FieldTrigger as T;
     let editing = d.editing.is_some();
     Text::new(if editing { tl!("Edit Action") } else { tl!("Add an Action") }).show(ui);
-    // Editing changes the script of one trigger's action: its trigger and kind stay.
+    // An action being edited stays on its trigger, in its place.
     Stack::new().enabled(!editing).show(ui, |ui, _| {
         let triggers: Vec<Entry<T>> = T::ALL.iter().map(|tr| Entry::new(*tr, tl!(tr.label()))).collect();
         select_row(ui, "action-trigger", tl!("Select Trigger:"), &mut d.new_action.trigger, &triggers);
+    });
+    Stack::new().show(ui, |ui, _| {
         let kinds: Vec<Entry<usize>> = ACTION_KINDS.iter().enumerate().map(|(i, k)| Entry::new(i, tl!(k))).collect();
         select_row(ui, "action-kind", tl!("Select Action:"), &mut d.new_action.kind, &kinds);
     });
@@ -228,8 +233,11 @@ pub(super) fn actions_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
         match d.new_action.action() {
             Ok(act) => {
                 let tr = d.new_action.trigger;
-                d.actions.retain(|(x, _)| *x != tr);
-                d.actions.push((tr, act));
+                match d.editing.and_then(|at| d.actions.get_mut(at)) {
+                    Some(row) => *row = (tr, act),
+                    // After the trigger's others, which run first.
+                    None => d.actions.push((tr, act)),
+                }
                 d.actions.sort_by_key(|(x, _)| T::ALL.iter().position(|y| y == x));
                 d.new_action.text.clear();
                 d.editing = None;
@@ -248,51 +256,70 @@ pub(super) fn actions_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
     }
     let rows: Vec<usize> = (0..d.actions.len()).collect();
     let source = keyed(&rows, |row: &usize| *row);
-    let (actions, chained) = (&d.actions, &d.chained);
+    let actions = &d.actions;
+    // The row before or after it, when that is the same trigger's.
+    let beside = |row: usize, up: bool| {
+        let other = if up { row.checked_sub(1)? } else { row + 1 };
+        let trigger = |at: usize| actions.get(at).map(|(t, _)| *t);
+        (trigger(other)? == trigger(row)?).then_some(other)
+    };
     let list = List::<usize>::new(tl!("Actions")).select(SelectMode::None).sizing(Sizing::Content).natural_height(true).show_items(
         ui,
         &source,
         &mut |row, _| {
             let Some((tr, act)) = actions.get(*row) else { return ListRow::new("") };
-            let more = chained.iter().find(|(x, _)| x == tr).map_or(0, |(_, n)| *n);
-            let summary = if more == 0 {
-                act.describe()
+            let trigger = tl!(tr.label());
+            // One that waits for the row above says so.
+            let text = if beside(*row, true).is_some() {
+                crate::i18n::fmt(tl!("{trigger}, then: {action}"), &[("trigger", trigger), ("action", &act.describe())])
             } else {
-                let then = crate::i18n::trn(crate::i18n::current(), more as u64, "then {n} more action", "then {n} more actions");
-                format!("{}, {then}", act.describe())
+                format!("{trigger}: {}", act.describe())
             };
-            let delete = Label::from(crate::i18n::fmt(tl!("Delete {o}"), &[("o", tl!(tr.label()))]));
-            let mut item =
-                ListRow::new(format!("{}: {summary}", tl!(tr.label()))).trailing_part(DELETE, TrailingFace::Strong(tl!("Delete").into()), delete);
-            if !editing && matches!(act, pdfcraft_engine::FieldAction::JavaScript(_)) {
+            let delete = Label::from(crate::i18n::fmt(tl!("Delete {o}"), &[("o", trigger)]));
+            let mut item = ListRow::new(text).trailing_part(DELETE, TrailingFace::Strong(tl!("Delete").into()), delete);
+            if editing {
+                return item;
+            }
+            if ActionDraft::of(*tr, act).is_some() {
                 item = item.trailing_part(EDIT, TrailingFace::Strong(tl!("Edit").into()), tl!("Edit"));
+            }
+            for (part, up, label) in [(UP, true, tl!("Up")), (DOWN, false, tl!("Down"))] {
+                if beside(*row, up).is_some() {
+                    item = item.trailing_part(part, TrailingFace::Strong(label.into()), label);
+                }
             }
             item
         },
     );
-    let (mut remove, mut edit) = (None, None);
+    let (mut remove, mut edit, mut swap) = (None, None, None);
     for event in list.events {
         if let CollectionEvent::Item(row, RowEvent::Trailing { part, .. }) = event {
             match part {
                 DELETE => remove = Some(row),
                 EDIT => edit = Some(row),
+                UP => swap = beside(row, true).map(|other| (row, other)),
+                DOWN => swap = beside(row, false).map(|other| (row, other)),
                 _ => {}
             }
         }
     }
-    if let Some((trigger, text)) = edit.and_then(|i| match d.actions.get(i) {
-        Some((tr, pdfcraft_engine::FieldAction::JavaScript(js))) if d.editing.is_none() => Some((*tr, js.clone())),
-        _ => None,
-    }) {
-        d.new_action = ActionDraft { trigger, kind: 0, text };
-        d.editing = Some(trigger);
+    if let Some((row, other)) = swap {
+        d.actions.swap(row, other);
     }
-    if let Some(i) = remove.filter(|i| *i < d.actions.len()) {
-        if d.actions.get(i).map(|(x, _)| Some(*x)) == Some(d.editing) {
-            d.new_action = ActionDraft::default();
-            d.editing = None;
+    if let Some((row, draft)) = edit.and_then(|row| d.actions.get(row).and_then(|(tr, act)| Some((row, ActionDraft::of(*tr, act)?)))) {
+        d.new_action = draft;
+        d.editing = Some(row);
+    }
+    if let Some(row) = remove.filter(|row| *row < d.actions.len()) {
+        match d.editing {
+            Some(at) if at == row => {
+                d.new_action = ActionDraft::default();
+                d.editing = None;
+            }
+            Some(at) if at > row => d.editing = Some(at - 1),
+            _ => {}
         }
-        d.actions.remove(i);
+        d.actions.remove(row);
     }
 }
 

@@ -513,6 +513,12 @@ pub enum Edit {
     LayoutTableToBlocks {
         object: pdfcraft_cos::ObjRef,
     },
+    /// Document Actions: the script the document runs before it is closed, saved or printed, or after it was; `None`
+    /// takes it away.
+    SetDocumentAction {
+        trigger: pdfcraft_forms::DocumentTrigger,
+        script: Option<String>,
+    },
     /// Document JavaScripts: add, replace (`script`) or remove (`None`) the document-level
     /// script `name`.
     SetDocumentScript {

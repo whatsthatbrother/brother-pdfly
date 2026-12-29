@@ -8,7 +8,7 @@ use craft::ui::layout_components::Stack;
 use craft::ui::list::{List, ListRow};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::{SelectableText, TextField};
-use pdfcraft_engine::Edit;
+use pdfcraft_engine::{DocumentTrigger, Edit};
 
 use crate::PdfCraftApp;
 
@@ -26,6 +26,19 @@ pub enum JsDialog {
     Console,
     /// Document JavaScripts with the script being edited.
     DocumentScripts(DocJsDraft),
+    /// Document Actions with its scripts as edited.
+    DocumentActions(Box<DocActionsDraft>),
+}
+
+/// Document Actions: the script of each trigger, and the one shown.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DocActionsDraft {
+    pub shown: usize,
+    /// In the order of [`DocumentTrigger::EDITED`].
+    pub scripts: [String; DocumentTrigger::EDITED.len()],
+    /// As the document had them when the dialog opened.
+    before: [String; DocumentTrigger::EDITED.len()],
+    others: [Vec<String>; DocumentTrigger::EDITED.len()],
 }
 
 /// Opens the JavaScript console.
@@ -36,6 +49,20 @@ pub(crate) fn open_console(app: &mut PdfCraftApp) {
 /// Opens Document JavaScripts with an empty draft.
 pub(crate) fn open_document_scripts(app: &mut PdfCraftApp) {
     app.js_dialog = Some(JsDialog::DocumentScripts(DocJsDraft::default()));
+}
+
+/// Opens Document Actions with the document's scripts.
+pub(crate) fn open_document_actions(app: &mut PdfCraftApp) {
+    let Some(doc) = app.active_ids().and_then(|(_, id)| app.session.get(id)) else { return };
+    let mut draft = DocActionsDraft::default();
+    for (trigger, action) in doc.document_actions() {
+        let Some(at) = DocumentTrigger::EDITED.iter().position(|t| *t == trigger) else { continue };
+        if let (Some(script), Some(others)) = (draft.scripts.get_mut(at), draft.others.get_mut(at)) {
+            (*script, *others) = (action.script, action.others);
+        }
+    }
+    draft.before = draft.scripts.clone();
+    app.js_dialog = Some(JsDialog::DocumentActions(Box::new(draft)));
 }
 
 /// Shows the open JavaScript dialog, if any, and carries out the button it was closed or answered with.
@@ -51,6 +78,10 @@ pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         JsDialog::DocumentScripts(mut draft) => {
             document_scripts(app, ui, &mut open, &mut draft);
             JsDialog::DocumentScripts(draft)
+        }
+        JsDialog::DocumentActions(mut draft) => {
+            document_actions(app, ui, &mut open, &mut draft);
+            JsDialog::DocumentActions(draft)
         }
     };
     // A run may have opened a dialog of its own; that one wins.
@@ -177,5 +208,46 @@ fn document_scripts(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, d
             *draft = DocJsDraft::default();
         }
         _ => {}
+    }
+}
+
+fn document_actions(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, draft: &mut DocActionsDraft) {
+    let buttons = [FooterButton::new(tl!("OK"), DialogRole::Accept), FooterButton::new(tl!("Cancel"), DialogRole::Cancel)];
+    let shown = Dialog::new(tl!("Document Actions")).opened(Bind::bound(&mut *open)).buttons(buttons.to_vec()).show(ui, |ui, _cx| {
+        Text::new(tl!("JavaScript the document runs by itself.")).shade(Shade::Muted).show(ui);
+        let mut selection = Selection::single(draft.shown);
+        let source = ScriptRows(DocumentTrigger::EDITED.len());
+        let scripts = &draft.scripts;
+        List::new(tl!("When")).select(SelectMode::Single).selection(Bind::bound(&mut selection)).max_rows(5).show_items(
+            ui,
+            &source,
+            &mut |&at, _| {
+                let trigger = DocumentTrigger::EDITED.get(at).map_or("", |t| tl!(t.label()));
+                let set = scripts.get(at).is_some_and(|s| !s.trim().is_empty());
+                ListRow::new(if set { crate::i18n::fmt(tl!("{trigger}: runs a script"), &[("trigger", trigger)]) } else { trigger.to_owned() })
+            },
+        );
+        if let Some(at) = selection.lead {
+            draft.shown = at;
+        }
+        if let Some(others) = draft.others.get(draft.shown).filter(|o| !o.is_empty()) {
+            let kept = crate::i18n::fmt(tl!("Kept, but not run by Brother Pdfly: {actions}"), &[("actions", &others.join(", "))]);
+            Text::new(kept).shade(Shade::Muted).show(ui);
+        }
+        if let Some(script) = draft.scripts.get_mut(draft.shown) {
+            TextField::new(tl!("Script"), Bind::bound(script)).lines(8).max_lines(10).mono().tab_inserts(true).show(ui);
+        }
+    });
+    if shown.output.picked != Some(0) {
+        return;
+    }
+    let edits: Vec<Edit> = DocumentTrigger::EDITED
+        .into_iter()
+        .zip(draft.scripts.iter().zip(&draft.before))
+        .filter(|(_, (now, before))| now != before)
+        .map(|(trigger, (now, _))| Edit::SetDocumentAction { trigger, script: Some(now.clone()) })
+        .collect();
+    if !edits.is_empty() {
+        app.apply_edit(ui.ctx(), Edit::Batch { label: "Edit document actions".into(), edits });
     }
 }

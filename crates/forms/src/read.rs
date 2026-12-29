@@ -15,7 +15,14 @@ fn button_action(doc: &Document, d: &Dict, widgets: &[ObjRef], scripts: &mut Dec
         dict.get(b"A").cloned().or_else(|| dict.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().and_then(|aa| aa.get(b"U").cloned())))
     };
     let action = pick(d).or_else(|| widgets.iter().find_map(|w| doc.get(*w).as_dict().and_then(pick)))?;
-    let a = doc.resolve(&action);
+    let (chain, _) = crate::scripting::action_chain(doc, Some(action));
+    let mut actions: Vec<af::ButtonAction> = chain.iter().filter_map(|a| one_action(doc, a, scripts)).collect();
+    if actions.len() > 1 { Some(af::ButtonAction::Chain(actions)) } else { actions.pop() }
+}
+
+/// What a button does for `action` alone. `None` for one it says too little of.
+fn one_action(doc: &Document, action: &Object, scripts: &mut DecodeBudget) -> Option<af::ButtonAction> {
+    let a = doc.resolve(action);
     let a = a.as_dict()?;
     let s = |k: &[u8]| a.get(k).and_then(|v| text_of(&doc.resolve(v)));
     Some(match a.name(b"S")? {
@@ -65,8 +72,8 @@ fn button_action(doc: &Document, d: &Dict, widgets: &[ObjRef], scripts: &mut Dec
             let preserve_rb = !a.get(b"PreserveRB").is_some_and(|p| matches!(&*doc.resolve(p), Object::Bool(false)));
             af::ButtonAction::SetLayers { changes, preserve_rb }
         }
-        b"JavaScript" => af::button_script(&script(doc, &action, scripts)?),
-        _ => return None,
+        b"JavaScript" => af::button_script(&script(doc, action, scripts)?),
+        other => af::ButtonAction::Unsupported(String::from_utf8_lossy(other).into_owned()),
     })
 }
 

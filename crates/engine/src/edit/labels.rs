@@ -132,6 +132,7 @@ pub const EDIT_LABELS: &[&str] = &[
     "Edit script of {name}",
     "Delete document JavaScript",
     "Edit document JavaScript",
+    "Edit document actions",
     "Edit text",
     "Delete text",
     "Prepare grouped text",
@@ -331,6 +332,7 @@ impl Edit {
             Edit::ConvertPdfA { level } => Label::with("Save as {level}", level.label()),
             Edit::RemoveStandardId { standard } => Label::with("Remove {standard} identification", standard.label()),
             Edit::SetFieldScript { name, .. } => Label::with("Edit script of {name}", name.as_str()),
+            Edit::SetDocumentAction { .. } => Label::of("Edit document actions"),
             Edit::SetDocumentScript { script: None, .. } => Label::of("Delete document JavaScript"),
             Edit::SetDocumentScript { .. } => Label::of("Edit document JavaScript"),
             // Deleting a selected paragraph rewrites its block with an empty string.

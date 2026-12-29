@@ -11534,6 +11534,30 @@ fn field_actions_through_tools() {
     assert!(a.call("form_set_actions", &json!({ "doc": doc, "field": "Go", "actions": [{ "trigger": "wave" }] })).is_err());
 }
 
+/// A document action is set, runs when the file is saved, and is removed; several actions of one trigger keep their order.
+#[test]
+fn document_actions_and_chains_through_tools() {
+    let dir = workdir("document-actions");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    for (kind, name, y) in [("text", "Saved", 20), ("button", "Go", 60)] {
+        ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": kind, "rect": [20, y, 120, y + 22], "name": name }));
+    }
+    let script = "getField('Saved').value = 'yes';";
+    let r = ok(&mut a, "js_set_document_action", json!({ "doc": doc, "trigger": "will_save", "script": script }));
+    assert_eq!(r["actions"], json!([{ "trigger": "will_save", "script": script }]));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "saved.pdf" }));
+    let saved = ok(&mut a, "doc_open", json!({ "path": "saved.pdf" }))["doc"].as_u64().unwrap();
+    let fields = ok(&mut a, "form_fields", json!({ "doc": saved }));
+    assert!(fields["fields"].as_array().unwrap().iter().any(|f| f["name"] == "Saved" && f["value"] == "yes"), "{fields}");
+    let r = ok(&mut a, "js_set_document_action", json!({ "doc": saved, "trigger": "will_save" }));
+    assert_eq!(r["actions"], json!([]));
+    assert!(a.call("js_set_document_action", &json!({ "doc": saved, "trigger": "open", "script": "1" })).is_err());
+    let chain = json!([{ "trigger": "mouse_up", "menu": "NextPage" }, { "trigger": "mouse_up", "url": "https://example.org" }]);
+    let r = ok(&mut a, "form_set_actions", json!({ "doc": saved, "field": "Go", "actions": chain }));
+    assert_eq!(r["actions"], json!([{ "menu": "NextPage", "trigger": "mouse_up" }, { "trigger": "mouse_up", "url": "https://example.org" }]));
+}
+
 #[test]
 fn detecting_form_fields_through_tools() {
     let dir = workdir("detect-fields");

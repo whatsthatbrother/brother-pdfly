@@ -3,7 +3,7 @@
 
 use pdfcraft_cos::{Dict, Document, Object, PdfString};
 
-use crate::{FormError, fields};
+use crate::{DocumentTrigger, FormError, fields};
 
 /// The Actions tab's triggers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,7 +97,15 @@ impl FieldAction {
     }
 }
 
+/// The action `o`, by its type's name where this module can't say more of it (a destination it can't follow, say).
 fn read(doc: &Document, o: &Object, pages: &[pdfcraft_cos::ObjRef], scripts: &mut pdfcraft_cos::DecodeBudget) -> Option<FieldAction> {
+    read_known(doc, o, pages, scripts).or_else(|| {
+        let action = doc.resolve(o);
+        Some(FieldAction::Other(String::from_utf8_lossy(action.as_dict()?.name(b"S")?).into_owned()))
+    })
+}
+
+fn read_known(doc: &Document, o: &Object, pages: &[pdfcraft_cos::ObjRef], scripts: &mut pdfcraft_cos::DecodeBudget) -> Option<FieldAction> {
     let a = doc.resolve(o);
     let d = a.as_dict()?;
     Some(match d.name(b"S")? {
@@ -143,81 +151,30 @@ pub fn widget_scripts(doc: &Document, widget: pdfcraft_cos::ObjRef, trigger: Tri
     crate::scripting::chained_scripts(doc, action)
 }
 
-/// The actions of field `name` (its first widget), by trigger, in the tab's order.
+/// The actions of field `name` (its first widget), by trigger, in the tab's order. A trigger has one entry for each of its
+/// actions, in the order they run: its own, then those chained after it.
 pub fn field_actions(doc: &Document, name: &str) -> Result<Vec<(Trigger, FieldAction)>, FormError> {
     let all = fields(doc);
     let f = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?;
     let pages = crate::page_refs(doc);
     let Some(w) = f.widgets.first() else { return Ok(Vec::new()) };
     let wd = doc.get(w.obj).as_dict().cloned().unwrap_or_default();
-    let aa = wd.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
-    let mut out = Vec::new();
     let mut scripts = crate::script_budget();
+    let mut out = Vec::new();
     for t in Trigger::ALL {
-        let o = match t.key() {
-            None => wd.get(b"A").cloned().or_else(|| aa.get(b"U").cloned()),
-            Some(k) => aa.get(k).cloned(),
-        };
-        // An action chain (/Next) counts as its first action here.
-        if let Some(a) = o.and_then(|o| read(doc, &o, &pages, &mut scripts)) {
-            out.push((t, a));
-        }
+        let (actions, _) = crate::scripting::action_chain(doc, on_trigger(doc, &wd, t));
+        out.extend(actions.iter().filter_map(|a| read(doc, a, &pages, &mut scripts)).map(|a| (t, a)));
     }
     Ok(out)
 }
 
-/// Most chained actions [`field_action_chains`] walks per trigger.
-const MAX_CHAIN: usize = 1000;
-
-/// How many actions follow `action` through `/Next` (a dictionary or an array of them, each with
-/// its own `/Next`), counting each object once.
-fn chained(doc: &Document, action: &Object) -> usize {
-    let mut seen = std::collections::HashSet::new();
-    if let Object::Ref(r) = action {
-        seen.insert(*r);
+/// The action widget `wd` has for `t`.
+fn on_trigger(doc: &Document, wd: &Dict, t: Trigger) -> Option<Object> {
+    let additional = |key: &[u8]| wd.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict()?.get(key).cloned());
+    match t.key() {
+        None => wd.get(b"A").cloned().or_else(|| additional(b"U")),
+        Some(key) => additional(key),
     }
-    let mut stack: Vec<Object> = doc.resolve(action).as_dict().and_then(|d| d.get(b"Next").cloned()).into_iter().collect();
-    let mut count = 0;
-    while let Some(o) = stack.pop() {
-        if count >= MAX_CHAIN {
-            break;
-        }
-        if let Object::Ref(r) = &o
-            && !seen.insert(*r)
-        {
-            continue;
-        }
-        match &*doc.resolve(&o) {
-            Object::Array(items) => stack.extend(items.iter().cloned()),
-            Object::Dict(d) => {
-                count += 1;
-                stack.extend(d.get(b"Next").cloned());
-            }
-            _ => {}
-        }
-    }
-    count
-}
-
-/// For each trigger of field `name` (its first widget) whose action has others chained after it,
-/// how many there are.
-pub fn field_action_chains(doc: &Document, name: &str) -> Result<Vec<(Trigger, usize)>, FormError> {
-    let all = fields(doc);
-    let f = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?;
-    let Some(w) = f.widgets.first() else { return Ok(Vec::new()) };
-    let wd = doc.get(w.obj).as_dict().cloned().unwrap_or_default();
-    let aa = wd.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
-    Ok(Trigger::ALL
-        .into_iter()
-        .filter_map(|t| {
-            let o = match t.key() {
-                None => wd.get(b"A").cloned().or_else(|| aa.get(b"U").cloned()),
-                Some(k) => aa.get(k).cloned(),
-            }?;
-            let n = chained(doc, &o);
-            (n > 0).then_some((t, n))
-        })
-        .collect())
 }
 
 fn write(doc: &mut Document, a: &FieldAction, pages: &[pdfcraft_cos::ObjRef]) -> Result<Option<Object>, FormError> {
@@ -267,88 +224,189 @@ fn write(doc: &mut Document, a: &FieldAction, pages: &[pdfcraft_cos::ObjRef]) ->
     Ok(Some(Object::Ref(doc.add(Object::Dict(d)))))
 }
 
-/// Rewrite one trigger of a widget to `new` (`None` clears it), given the `old` value read from
-/// the widget. `aa` and `a_entry` are the widget's `/AA` dict and `/A` entry, updated in place.
-struct TriggerUpdate<'a> {
-    trigger: Trigger,
-    replacement: Option<&'a FieldAction>,
-    previous: Option<Object>,
-}
+/// An action of the document, and what it reads as.
+type Known = (Object, FieldAction);
 
-fn replace_trigger(
+/// The chain `wanted` as the document's own: its first action, each one with the next after it. An action that is
+/// already there (in `own`, or else in `others`) is taken with the keys this module doesn't read; `None` for no actions.
+fn write_chain(
     doc: &mut Document,
     pages: &[pdfcraft_cos::ObjRef],
-    scripts: &mut pdfcraft_cos::DecodeBudget,
-    update: TriggerUpdate<'_>,
-    aa: &mut Dict,
-    a_entry: &mut Option<Object>,
-) -> Result<(), FormError> {
-    let TriggerUpdate { trigger: t, replacement: new, previous: old } = update;
-    let old_action = old.as_ref().and_then(|o| read(doc, o, pages, scripts));
-    if new.is_some() && new == old_action.as_ref() {
-        return Ok(());
-    }
-    // The list shows a trigger's first action: replacing it keeps the ones chained after it.
-    let next = new.and(old).and_then(|o| doc.resolve(&o).as_dict().and_then(|d| d.get(b"Next").cloned()));
-    let obj = match new {
-        Some(a) => write(doc, a, pages)?,
-        None => None,
-    };
-    if let (Some(Object::Ref(r)), Some(next)) = (&obj, next) {
-        doc.update_dict(*r, |d| d.set(b"Next".to_vec(), next))?;
-    }
-    match t.key() {
-        None => {
-            *a_entry = obj;
-            aa.remove(b"U");
+    wanted: &[&FieldAction],
+    own: &[Known],
+    others: &[Known],
+) -> Result<Option<Object>, FormError> {
+    // Only the first changed: what is chained after it stays as the document has it.
+    if let (Some((first, rest)), Some((old, kept))) = (wanted.split_first(), own.split_first())
+        && !matches!(first, FieldAction::Other(_))
+        && rest.iter().copied().eq(kept.iter().map(|(_, action)| action))
+    {
+        let next = doc.resolve(&old.0).as_dict().and_then(|d| d.get(b"Next").cloned());
+        let new = write(doc, first, pages)?;
+        if let (Some(Object::Ref(r)), Some(next)) = (&new, next) {
+            doc.update_dict(*r, |d| d.set(b"Next".to_vec(), next))?;
         }
-        Some(k) => match obj {
-            Some(o) => aa.set(k.to_vec(), o),
-            None => {
-                aa.remove(k);
-            }
-        },
+        return Ok(new);
     }
-    Ok(())
+    let mut free: Vec<&Known> = own.iter().chain(others).collect();
+    let mut chain = Vec::with_capacity(wanted.len());
+    for action in wanted {
+        let same = free.iter().position(|(_, known)| known == *action);
+        let written = match same.map(|at| free.remove(at)) {
+            // A copy: the action may be another field's too, and has its own place in this chain.
+            Some((object, _)) => {
+                let mut copy = doc.resolve(object).as_dict().cloned().unwrap_or_default();
+                copy.remove(b"Next");
+                Object::Ref(doc.add(Object::Dict(copy)))
+            }
+            None => write(doc, action, pages)?
+                .ok_or_else(|| FormError::Invalid(format!("an action of the type {} can only be kept", action.describe())))?,
+        };
+        chain.push(written);
+    }
+    for pair in chain.windows(2) {
+        if let [Object::Ref(before), after] = pair {
+            doc.update_dict(*before, |d| d.set(b"Next".to_vec(), after.clone()))?;
+        }
+    }
+    Ok(chain.into_iter().next())
 }
 
-/// Replace field `name`'s actions (on every widget) with `actions`; triggers not listed lose
-/// theirs. `Other` actions, and actions that read the same as before, are left as they are (with
-/// their chain and the keys this module doesn't read); a replaced action keeps its chain.
+/// Replace field `name`'s actions (on every widget) with `actions`: those of one trigger run in the order listed, each
+/// chained after the one before; triggers not listed lose theirs. A trigger whose actions read the same as before is
+/// left as it is, and an action that stays keeps the keys this module doesn't read.
 pub fn set_field_actions(doc: &mut Document, name: &str, actions: &[(Trigger, FieldAction)]) -> Result<(), FormError> {
     let all = fields(doc);
     let f = all.iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?.clone();
     let pages = crate::page_refs(doc);
     let mut scripts = crate::script_budget();
+    // What the field has now, by widget and trigger.
+    let mut before: Vec<Vec<(Vec<Known>, bool)>> = Vec::with_capacity(f.widgets.len());
     for w in &f.widgets {
         let wd = doc.get(w.obj).as_dict().cloned().unwrap_or_default();
-        let mut aa = wd.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
-        let mut a_entry = wd.get(b"A").cloned();
+        let mut own = Vec::with_capacity(Trigger::ALL.len());
         for t in Trigger::ALL {
-            let new = actions.iter().find(|(x, _)| *x == t).map(|(_, a)| a);
-            if matches!(new, Some(FieldAction::Other(_))) {
+            let (chain, cut) = crate::scripting::action_chain(doc, on_trigger(doc, &wd, t));
+            own.push((chain.into_iter().filter_map(|o| read(doc, &o, &pages, &mut scripts).map(|a| (o, a))).collect(), cut));
+        }
+        before.push(own);
+    }
+    let others: Vec<Known> = before.iter().flatten().flat_map(|(known, _)| known.iter().cloned()).collect();
+    for (w, own) in f.widgets.iter().zip(&before) {
+        let mut changed = Vec::new();
+        for (t, (known, cut)) in Trigger::ALL.into_iter().zip(own) {
+            let wanted: Vec<&FieldAction> = actions.iter().filter(|(x, _)| *x == t).map(|(_, a)| a).collect();
+            if wanted.iter().copied().eq(known.iter().map(|(_, action)| action)) {
                 continue;
             }
-            let old = match t.key() {
-                None => wd.get(b"A").cloned().or_else(|| aa.get(b"U").cloned()),
-                Some(k) => aa.get(k).cloned(),
-            };
-            replace_trigger(doc, &pages, &mut scripts, TriggerUpdate { trigger: t, replacement: new, previous: old }, &mut aa, &mut a_entry)?;
+            if *cut && !wanted.is_empty() {
+                return Err(FormError::Invalid(format!("{} has too many actions to change them", t.label())));
+            }
+            changed.push((t, write_chain(doc, &pages, &wanted, known, &others)?));
+        }
+        if changed.is_empty() {
+            continue;
+        }
+        let mut aa =
+            doc.get(w.obj).as_dict().and_then(|d| d.get(b"AA").map(|a| doc.resolve(a))).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
+        for (t, action) in changed.iter().filter(|(t, _)| t.key().is_some()) {
+            let Some(key) = t.key() else { continue };
+            match action {
+                Some(action) => aa.set(key.to_vec(), action.clone()),
+                None => {
+                    aa.remove(key);
+                }
+            }
+        }
+        let up = changed.into_iter().find(|(t, _)| t.key().is_none()).map(|(_, action)| action);
+        if up.is_some() {
+            aa.remove(b"U");
         }
         doc.update_dict(w.obj, |d| {
-            match &a_entry {
-                Some(a) => d.set(b"A".to_vec(), a.clone()),
-                None => {
+            match up {
+                Some(Some(action)) => d.set(b"A".to_vec(), action),
+                Some(None) => {
                     d.remove(b"A");
                 }
+                None => {}
             }
             if aa.is_empty() {
                 d.remove(b"AA");
             } else {
-                d.set(b"AA".to_vec(), Object::Dict(aa.clone()));
+                d.set(b"AA".to_vec(), Object::Dict(aa));
             }
         })?;
     }
+    Ok(())
+}
+
+/// The catalog's actions the viewer runs on `trigger`, as one script, and the types of those that are no script.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DocumentAction {
+    pub script: String,
+    pub others: Vec<String>,
+}
+
+fn document_chain(doc: &Document, trigger: DocumentTrigger) -> (Vec<Known>, bool) {
+    let Some(root) = doc.root() else { return (Vec::new(), false) };
+    let catalog = doc.get(root).as_dict().cloned().unwrap_or_default();
+    let first = trigger.key().and_then(|key| doc.resolve(catalog.get(b"AA")?).as_dict()?.get(key).cloned());
+    let (chain, cut) = crate::scripting::action_chain(doc, first);
+    let mut scripts = crate::script_budget();
+    (chain.into_iter().filter_map(|o| read(doc, &o, &[], &mut scripts).map(|a| (o, a))).collect(), cut)
+}
+
+/// What the document does before it is closed, saved or printed, or after it was. The open action isn't kept with these.
+pub fn document_actions(doc: &Document) -> Vec<(DocumentTrigger, DocumentAction)> {
+    let mut out = Vec::new();
+    for trigger in DocumentTrigger::EDITED {
+        let (chain, _) = document_chain(doc, trigger);
+        if chain.is_empty() {
+            continue;
+        }
+        let mut own = DocumentAction::default();
+        let mut scripts = Vec::new();
+        for (_, action) in chain {
+            match action {
+                FieldAction::JavaScript(js) => scripts.push(js),
+                other => own.others.push(other.describe()),
+            }
+        }
+        own.script = scripts.join("\n");
+        out.push((trigger, own));
+    }
+    out
+}
+
+/// Gives the document `script` to run on `trigger`; an empty one, or `None`, takes its script away. Actions of other
+/// types stay, after it.
+pub fn set_document_action(doc: &mut Document, trigger: DocumentTrigger, script: Option<&str>) -> Result<(), FormError> {
+    let Some(key) = trigger.key() else {
+        return Err(FormError::Invalid("the open action can't be changed here".into()));
+    };
+    let root = doc.root().ok_or_else(|| FormError::Invalid("the document has no catalog".into()))?;
+    let (known, cut) = document_chain(doc, trigger);
+    if cut {
+        return Err(FormError::Invalid(format!("{} has too many actions to change them", trigger.label())));
+    }
+    let new = script.filter(|s| !s.trim().is_empty()).map(|s| FieldAction::JavaScript(s.to_owned()));
+    let kept = known.iter().map(|(_, action)| action).filter(|a| !matches!(a, FieldAction::JavaScript(_)));
+    let wanted: Vec<&FieldAction> = new.iter().chain(kept).collect();
+    let action = write_chain(doc, &[], &wanted, &known, &[])?;
+    let mut aa = doc.get(root).as_dict().and_then(|d| d.get(b"AA").map(|a| doc.resolve(a))).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
+    match action {
+        Some(action) => aa.set(key.to_vec(), action),
+        None => {
+            aa.remove(key);
+        }
+    }
+    doc.update_dict(root, |d| {
+        if aa.is_empty() {
+            d.remove(b"AA");
+        } else {
+            d.set(b"AA".to_vec(), Object::Dict(aa));
+        }
+    })?;
     Ok(())
 }
 

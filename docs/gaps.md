@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 72 (2026-12-29), document and button actions, with tests:** Document actions… sets the JavaScript a document runs before it closes, is
+  saved or printed, and after (it could only run them); a push button runs every action chained on it, not only the first, and one after a
+  script waits for it to end; Field Properties ▸ Actions lists all of a trigger's actions and edits, orders and deletes them. A button whose
+  action isn't of a type the app runs now says which, where it said it had none (`crates/forms/src/actions.rs`, `run_button_chain`).
+- **Limits of day 72:** on Mouse Enter, Exit, Down, Focus and Blur only JavaScript runs. Actions that open another file, start a program or play
+  media are named, not run. The action a document runs when it opens, and those of a page, can't be edited. A form is still not submitted.
+  Several scripts on one document trigger are shown as one, and become one when it is changed.
 - **Day 71 (2026-12-29), the exports tried on the public collection:** 974 PDFs to Word, Excel, PowerPoint, HTML and Markdown: 949 exported in
   every format without a failure, the same letters in each, and the other 25 refused as damaged or locked. Its scans were read with Tesseract.
   Fixed on the way: a contents page with dotted leaders became a table in Word, PowerPoint and HTML; a page with a few recognized letters lost

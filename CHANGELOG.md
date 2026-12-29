@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Document actions**: a document can be given JavaScript to run before it is closed, saved or printed, and after it was.
+- **Several actions on one button** or field trigger: Field Properties ▸ Actions adds them one after the other, orders and edits them, and
+  a push button runs them all.
 - **Export to Word** keeps how a page looks: margins, columns, alignment, fonts, pictures with text around them, lists, page heads and numbers,
   footnotes, and tables with their colours, lines and merged cells. Drawings made of lines are still left out.
 - **Export to PowerPoint** makes slides that look like the pages: every text, picture and table where it stands, with its colours, to be moved

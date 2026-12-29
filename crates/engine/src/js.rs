@@ -810,9 +810,9 @@ impl crate::Document {
         self.editor.as_ref().and_then(|e| pdfcraft_forms::field_actions(&e.cos, name).ok()).unwrap_or_default()
     }
 
-    /// Field Properties ▸ Actions: how many actions are chained after each trigger's first one.
-    pub fn field_action_chains(&self, name: &str) -> Vec<(pdfcraft_forms::Trigger, usize)> {
-        self.editor.as_ref().and_then(|e| pdfcraft_forms::field_action_chains(&e.cos, name).ok()).unwrap_or_default()
+    /// What the document does before it is closed, saved or printed, and after it was.
+    pub fn document_actions(&self) -> Vec<(pdfcraft_forms::DocumentTrigger, pdfcraft_forms::DocumentAction)> {
+        self.editor.as_ref().map(|e| pdfcraft_forms::document_actions(&e.cos)).unwrap_or_default()
     }
 
     /// Document JavaScripts (name, source), in name order.

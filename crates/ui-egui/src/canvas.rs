@@ -960,7 +960,45 @@ pub(crate) struct HeldChain {
     link: Option<(usize, usize)>,
     /// How many of the link's actions have run.
     done: usize,
-    targets: std::collections::VecDeque<LinkTarget>,
+    targets: std::collections::VecDeque<Step>,
+}
+
+/// One action of a chain: a link's or a bookmark's, or a push button's with the field and widget it was pressed on.
+pub(crate) enum Step {
+    Link(LinkTarget),
+    Button { name: String, identity: u64, action: pdfcraft_engine::form_scripts::ButtonAction },
+}
+
+/// Runs the actions chained on push button `name` in order, as a link's are run: what they change in the document is one
+/// step up to a script, and the actions after a script wait until it has ended.
+pub(crate) fn run_button_chain(
+    app: &mut PdfCraftApp,
+    ctx: &egui::Context,
+    index: usize,
+    (name, identity): (String, u64),
+    actions: Vec<pdfcraft_engine::form_scripts::ButtonAction>,
+) {
+    use pdfcraft_engine::form_scripts::ButtonAction as B;
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.script_pending.is_some() && actions.iter().any(|a| matches!(a, B::Script(_))) {
+        app.notify_tr("Another form script is active; this click was not run");
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = |a: &B| matches!(a, B::Script(_));
+    // What was typed in a field goes first and on its own, as for a link ([`follow_actions`]).
+    if app.views.get(index).is_some_and(|view| view.session.forms.committed.is_some()) {
+        let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);
+        if !applied || scroll_refused {
+            return;
+        }
+    }
+    let Some(view) = app.views.get_mut(index) else { return };
+    let edits: Vec<Edit> = view.session.pending_edit.take().into_iter().collect();
+    let targets = actions.into_iter().map(|action| Step::Button { name: name.clone(), identity, action }).collect();
+    let chain = HeldChain { view_key: view.view_key(), link: None, done: 0, targets };
+    // A button's own actions open no other file.
+    let _ = run_chain(app, ctx, index, chain, edits);
 }
 
 /// Runs a chain held by a script that has ended: its actions, then the edits they queued, applied
@@ -995,7 +1033,7 @@ pub(crate) fn follow_actions(
         }
     }
     let view = app.views.get_mut(index)?;
-    let chain = HeldChain { view_key: view.view_key(), link, done: 0, targets: targets.into_iter().collect() };
+    let chain = HeldChain { view_key: view.view_key(), link, done: 0, targets: targets.into_iter().map(Step::Link).collect() };
     // A script already running is another click's: this click is refused (with its notice) and
     // so are the actions chained before and after its own script, which would otherwise change the
     // page or the document under the running one. An edit already waiting stays queued, to land
@@ -1003,7 +1041,7 @@ pub(crate) fn follow_actions(
     #[cfg(not(target_arch = "wasm32"))]
     if app.script_pending.is_some()
         && let Some(link) = link
-        && let Some(step) = chain.targets.iter().position(|t| matches!(t, LinkTarget::JavaScript(_)))
+        && let Some(step) = chain.targets.iter().position(|t| matches!(t, Step::Link(LinkTarget::JavaScript(_))))
     {
         let id = app.views.get(index)?.id;
         app.run_link_script(ctx, id, link, step);
@@ -1022,14 +1060,21 @@ pub(crate) fn follow_actions(
 fn run_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut chain: HeldChain, mut edits: Vec<Edit>) -> Option<LinkOpen> {
     let one_step = |mut edits: Vec<Edit>| match edits.len() {
         0 | 1 => edits.pop(),
-        _ => Some(Edit::Batch { label: "Link actions".into(), edits }),
+        _ => Some(Edit::Batch { label: "Chained actions".into(), edits }),
     };
     let mut link_open = None;
     while let Some(target) = chain.targets.pop_front() {
         let step = chain.done;
         chain.done += 1;
-        if let (LinkTarget::JavaScript(_), Some(link)) = (&target, chain.link) {
-            // Edits the document refuses are the click's to report, and the link goes no further.
+        let script = match (&target, chain.link) {
+            (Step::Link(LinkTarget::JavaScript(_)), Some(link)) => Some(ChainScript::Link(link, step)),
+            (Step::Button { name, identity, action: pdfcraft_engine::form_scripts::ButtonAction::Script(js) }, _) => {
+                Some(ChainScript::Button(name.clone(), *identity, js.clone()))
+            }
+            _ => None,
+        };
+        if let Some(script) = script {
+            // Edits the document refuses are the click's to report, and the chain goes no further.
             if let Some(edit) = one_step(std::mem::take(&mut edits)) {
                 app.views.get_mut(index)?.session.pending_edit = Some(edit);
                 let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);
@@ -1038,7 +1083,11 @@ fn run_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut chain
                 }
             }
             let id = app.views.get(index)?.id;
-            if !app.run_link_script(ctx, id, link, step) {
+            let started = match script {
+                ChainScript::Link(link, step) => app.run_link_script(ctx, id, link, step),
+                ChainScript::Button(name, identity, js) => app.run_button_script_target(ctx, id, &name, Some(identity), &js),
+            };
+            if !started {
                 return link_open;
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -1050,7 +1099,10 @@ fn run_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut chain
             }
             continue;
         }
-        follow_link_action(app, ctx, index, target, &mut link_open);
+        match target {
+            Step::Link(target) => follow_link_action(app, ctx, index, target, &mut link_open),
+            Step::Button { name, identity, action } => chained_button_action(app, ctx, index, (&name, identity), action),
+        }
         if let Some(e) = app.views.get_mut(index).and_then(|v| v.session.pending_edit.take()) {
             edits.push(e);
         }
@@ -1059,6 +1111,34 @@ fn run_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut chain
         view.session.pending_edit = one_step(edits);
     }
     link_open
+}
+
+/// A chain's script: a link's (its page and index, and which of its actions), or a button's.
+enum ChainScript {
+    Link((usize, usize), usize),
+    Button(String, u64, String),
+}
+
+/// One action of a push button that has several. A page turn is made at once, as a link's is, so that the next action
+/// starts from the page it reached.
+fn chained_button_action(
+    app: &mut PdfCraftApp,
+    ctx: &egui::Context,
+    index: usize,
+    (name, identity): (&str, u64),
+    action: pdfcraft_engine::form_scripts::ButtonAction,
+) {
+    use pdfcraft_engine::form_scripts::ButtonAction as B;
+    match action {
+        B::Named(turn) if turn == "NextPage" || turn == "PrevPage" => {
+            if let Some(view) = app.views.get_mut(index) {
+                view.turn_page_now(turn == "NextPage");
+            }
+        }
+        // Chains are read flat.
+        B::Chain(_) => {}
+        action => run_button(app, ctx, index, name, identity, action),
+    }
 }
 
 /// One action of a link. Hide and reset-form actions, and the named actions, run as a push

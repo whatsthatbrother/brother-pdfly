@@ -260,6 +260,8 @@ pub(super) fn run_button(
             "{name} submits the form to {url}; Brother Pdfly doesn't send form data. Save the document to keep your entries.",
             &[("name", name), ("url", &url)],
         ),
+        B::Unsupported(kind) => app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", &kind)]),
+        B::Chain(actions) => super::run_button_chain(app, ctx, index, (name.to_owned(), identity), actions),
         B::ImportIcon => app.choose_field_image_target(app.views[index].id, name, Some(identity)),
         B::Script(js) => {
             let id = app.views[index].id;

@@ -3882,7 +3882,7 @@ fn editing_one_script_keeps_the_other_actions_and_the_chain() {
 }
 
 #[test]
-fn replacing_a_chained_action_with_another_type_keeps_the_chain() {
+fn changing_one_action_of_a_chain_keeps_the_others() {
     let mut doc = fixture();
     let go = field(&fields(&doc), "go").obj;
     let s = |t: &str| Object::String(PdfString::text(t));
@@ -3902,16 +3902,83 @@ fn replacing_a_chained_action_with_another_type_keeps_the_chain() {
     up.set(b"JS".to_vec(), s("app.alert(1);"));
     up.set(b"Next".to_vec(), chain.clone());
     doc.update_dict(go, |d| d.set(b"A".to_vec(), Object::Dict(up))).unwrap();
-    assert_eq!(field_action_chains(&doc, "go").unwrap(), [(Trigger::MouseUp, 2)]);
-    set_field_actions(&mut doc, "go", &[(Trigger::MouseUp, FieldAction::Uri("https://example.com".into()))]).unwrap();
+    // All three are listed, the one the loop comes back to once.
+    let up = |action| (Trigger::MouseUp, action);
+    let link = || FieldAction::Uri("https://example.org".into());
+    let next = || FieldAction::Named("NextPage".into());
+    assert_eq!(field_actions(&doc, "go").unwrap(), [up(FieldAction::JavaScript("app.alert(1);".into())), up(link()), up(next())]);
+    let first = || FieldAction::Uri("https://example.com".into());
+    set_field_actions(&mut doc, "go", &[up(first()), up(link()), up(next())]).unwrap();
     let w = doc.get(go).as_dict().cloned().unwrap();
     let a = doc.resolve(w.get(b"A").unwrap()).as_dict().cloned().unwrap();
     assert_eq!(a.get(b"Next"), Some(&chain));
-    assert_eq!(field_actions(&doc, "go").unwrap(), [(Trigger::MouseUp, FieldAction::Uri("https://example.com".into()))]);
-    assert_eq!(field_action_chains(&doc, "go").unwrap(), [(Trigger::MouseUp, 2)]);
-    // Deleting the trigger's action deletes its chain with it.
+    assert_eq!(field_actions(&doc, "go").unwrap(), [up(first()), up(link()), up(next())]);
+    // In another order, and with one less, they are a plain chain.
+    set_field_actions(&mut doc, "go", &[up(next()), up(first())]).unwrap();
+    assert_eq!(field_actions(&doc, "go").unwrap(), [up(next()), up(first())]);
+    let button = fields(&doc).into_iter().find(|f| f.name == "go").unwrap().button;
+    assert_eq!(
+        button,
+        Some(af::ButtonAction::Chain(vec![af::ButtonAction::Named("NextPage".into()), af::ButtonAction::Uri("https://example.com".into())]))
+    );
+    // Deleting the trigger's actions deletes the chain.
     set_field_actions(&mut doc, "go", &[]).unwrap();
-    assert_eq!(field_action_chains(&doc, "go").unwrap(), []);
+    assert_eq!(field_actions(&doc, "go").unwrap(), []);
+}
+
+/// An action this crate can't write is kept with all it says wherever it is moved to, never made up, and an action two
+/// fields share is not changed for the other one.
+#[test]
+fn an_action_of_another_type_is_kept_as_it_is() {
+    let mut doc = fixture();
+    let go = field(&fields(&doc), "go").obj;
+    let notes = field(&fields(&doc), "notes").obj;
+    let mut launch = Dict::new();
+    launch.set(b"S".to_vec(), Object::name("Launch"));
+    launch.set(b"F".to_vec(), Object::String(PdfString::text("other.txt")));
+    let launch = doc.add(Object::Dict(launch));
+    for widget in [go, notes] {
+        doc.update_dict(widget, |d| d.set(b"A".to_vec(), Object::Ref(launch))).unwrap();
+    }
+    let up = |action| (Trigger::MouseUp, action);
+    let other = || FieldAction::Other("Launch".into());
+    let script = || FieldAction::JavaScript("app.alert(1);".into());
+    assert_eq!(fields(&doc).iter().find(|f| f.name == "go").unwrap().button, Some(af::ButtonAction::Unsupported("Launch".into())));
+    set_field_actions(&mut doc, "go", &[up(script()), up(other())]).unwrap();
+    assert_eq!(field_actions(&doc, "go").unwrap(), [up(script()), up(other())]);
+    let a = doc.resolve(doc.get(go).as_dict().unwrap().get(b"A").unwrap()).as_dict().cloned().unwrap();
+    let kept = doc.resolve(a.get(b"Next").unwrap()).as_dict().cloned().unwrap();
+    assert_eq!(kept.get(b"F"), Some(&Object::String(PdfString::text("other.txt"))));
+    assert_eq!(field_actions(&doc, "notes").unwrap(), [up(other())]);
+    assert!(set_field_actions(&mut doc, "go", &[up(FieldAction::Other("Movie".into()))]).is_err());
+}
+
+/// The document's own scripts, by trigger; an action of another type stays when the script goes.
+#[test]
+fn document_actions_are_set_and_taken_away() {
+    let mut doc = fixture();
+    assert_eq!(document_actions(&doc), []);
+    set_document_action(&mut doc, DocumentTrigger::WillPrint, Some("app.alert('print');")).unwrap();
+    set_document_action(&mut doc, DocumentTrigger::WillClose, Some("var closed = 1;")).unwrap();
+    let doc = &mut Document::open(std::sync::Arc::new(pdfcraft_cos::write_full(&doc, &SaveOptions::default()).unwrap())).unwrap();
+    assert_eq!(document_action_scripts(doc, DocumentTrigger::WillPrint), ["app.alert('print');"]);
+    let of = |doc: &Document| document_actions(doc).into_iter().map(|(t, a)| (t, a.script, a.others)).collect::<Vec<_>>();
+    let none = Vec::<String>::new;
+    assert_eq!(
+        of(doc),
+        [(DocumentTrigger::WillClose, "var closed = 1;".into(), none()), (DocumentTrigger::WillPrint, "app.alert('print');".into(), none())]
+    );
+    let root = doc.root().unwrap();
+    let mut launch = Dict::new();
+    launch.set(b"S".to_vec(), Object::name("Launch"));
+    let launch = doc.add(Object::Dict(launch));
+    let mut aa = Dict::new();
+    aa.set(b"WS".to_vec(), Object::Ref(launch));
+    doc.update_dict(root, |d| d.set(b"AA".to_vec(), Object::Dict(aa))).unwrap();
+    set_document_action(doc, DocumentTrigger::WillSave, Some("var saved = 1;")).unwrap();
+    assert_eq!(of(doc), [(DocumentTrigger::WillSave, "var saved = 1;".into(), vec!["Launch".to_owned()])]);
+    set_document_action(doc, DocumentTrigger::WillSave, None).unwrap();
+    assert_eq!(of(doc), [(DocumentTrigger::WillSave, String::new(), vec!["Launch".to_owned()])]);
 }
 
 #[test]

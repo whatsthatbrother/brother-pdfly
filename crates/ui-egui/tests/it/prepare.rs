@@ -1521,34 +1521,46 @@ fn a_radio_button_joining_a_group_by_name_stays_selected() {
     assert_eq!(rects(&h), nudged);
 }
 
+/// Every action of a chain has its row: one is added after the others, moved before them, edited in its place and deleted.
 #[test]
-fn actions_tab_shows_a_chain_and_keeps_it_when_the_first_action_is_replaced() {
+fn actions_tab_lists_and_changes_every_action_of_a_chain() {
     use egui_kittest::kittest::NodeT;
+    use pdfcraft_engine::{FieldAction, FieldTrigger};
     let mut h = harness_with("chain.pdf", chained_action_fixture());
     h.execute("form.prepare");
     h.run_steps(2);
-    let open = |h: &mut Harness<'static, PdfCraftApp>| {
-        open_props(h, "go");
-        tab(h, "Actions");
-    };
-    open(&mut h);
-    h.get_by_label("Mouse Up: Run a JavaScript, then 1 more action");
-    // The menu bar's Edit menu and the Edit tab come first; the rows' follow (Mouse Up, On Blur).
-    assert_eq!(h.get_all_by_label("Edit").count(), 4);
-    h.get_all_by_label("Edit").nth(2).unwrap().click();
+    open_props(&mut h, "go");
+    tab(&mut h, "Actions");
+    h.get_by_label("Mouse Up: Run a JavaScript");
+    h.get_by_label("Mouse Up, then: Open a web link: https://example.org");
+    // The menu bar's Edit menu and the Edit tab come first; the rows' follow (Mouse Up twice, On Blur).
+    assert_eq!(h.get_all_by_label("Edit").count(), 5);
+    h.get_all_by_label("Edit").nth(3).unwrap().click();
     h.run_steps(2);
     h.get_by_label("Edit Action");
-    // While one script is open, no other Edit can overwrite it.
+    // While one action is open, no other Edit can overwrite it.
     assert!(h.get_all_by_label("Edit").skip(2).all(|n| n.accesskit_node().is_disabled()));
-    h.get_by_label("Discard").click();
+    retype(&mut h, "Value:", "https://example.com");
+    h.get_by_label("Update").click();
     h.run_steps(2);
-    assert!(h.get_all_by_label("Edit").skip(2).all(|n| !n.accesskit_node().is_disabled()));
-    // Replace the Mouse Up script with a link: the chained link stays after it.
-    add_action(&mut h, "Mouse Up", "Open a web link", "https://example.com");
+    add_action(&mut h, "Mouse Up", "Execute a menu item", "NextPage");
+    h.get_by_label("Mouse Up, then: Execute a menu item: NextPage");
+    // The last of the three goes up one, then the script is deleted.
+    h.get_all_by_label("Up").last().unwrap().click();
+    h.run_steps(2);
+    h.get_all_by_label("Delete Mouse Up").next().unwrap().click();
+    h.run_steps(2);
     h.get_by_label("OK").click();
     h.run_steps(3);
-    open(&mut h);
-    h.get_by_label("Mouse Up: Open a web link: https://example.com, then 1 more action");
+    let s = h.state();
+    assert_eq!(
+        s.session.get(s.views[0].id).unwrap().field_actions("go"),
+        [
+            (FieldTrigger::MouseUp, FieldAction::Named("NextPage".into())),
+            (FieldTrigger::MouseUp, FieldAction::Uri("https://example.com".into())),
+            (FieldTrigger::OnBlur, FieldAction::JavaScript("this.dirty = true;".into())),
+        ]
+    );
 }
 
 /// Text field table: pick the tool and drag out an area in the empty lower part of page 1, 200 by

@@ -285,6 +285,10 @@ pub enum ButtonAction {
     ImportIcon,
     /// A script Brother Pdfly can't run yet.
     Script(String),
+    /// An action of a type Brother Pdfly doesn't run, by its name.
+    Unsupported(String),
+    /// Several, one after the other (`/Next`).
+    Chain(Vec<ButtonAction>),
 }
 
 /// What a set-layer-visibility action does to a layer.

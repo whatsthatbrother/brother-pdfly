@@ -174,6 +174,31 @@ impl Automation {
         Ok(json!({ "scripts": list }))
     }
 
+    pub(crate) fn js_document_actions(&self, a: &Args) -> Result<Value> {
+        let list: Vec<Value> = self
+            .doc(a)?
+            .document_actions()
+            .into_iter()
+            .map(|(trigger, action)| {
+                let mut v = json!({ "trigger": trigger.id(), "script": action.script });
+                if !action.others.is_empty() {
+                    v["others"] = json!(action.others);
+                }
+                v
+            })
+            .collect();
+        Ok(json!({ "actions": list }))
+    }
+
+    pub(crate) fn js_set_document_action(&mut self, a: &Args) -> Result<Value> {
+        let id = a.str("trigger")?;
+        let trigger = pdfcraft_engine::DocumentTrigger::from_id(id).ok_or_else(|| ToolError::InvalidArgs(format!("unknown trigger {id:?}")))?;
+        let edit = pdfcraft_engine::Edit::SetDocumentAction { trigger, script: a.opt_str("script")?.map(str::to_string) };
+        let id = self.doc(a)?.id;
+        let warnings = self.apply_with_warnings(id, edit)?;
+        Ok(with_warnings(self.js_document_actions(a)?, warnings))
+    }
+
     /// `js_set_document_script`: set the document-level script `name` to `script`, or remove it
     /// when `script` is left out, as one undoable edit; returns the document's scripts.
     pub(crate) fn js_set_document_script(&mut self, a: &Args) -> Result<Value> {
@@ -358,8 +383,10 @@ impl Automation {
                 A::ShowHide { fields: names(&it["hide"]), hide: true }
             } else if let Some(u) = it["submit"].as_str() {
                 A::Submit(u.into())
+            } else if let Some(kept) = it["other"].as_str() {
+                A::Other(kept.into())
             } else {
-                return Err(bad(format!("{tid}: give one action (javascript, url, reset, menu, page, show, hide or submit)")));
+                return Err(bad(format!("{tid}: give one action (javascript, url, reset, menu, page, show, hide or submit, or other to keep one)")));
             };
             acts.push((t, act));
         }

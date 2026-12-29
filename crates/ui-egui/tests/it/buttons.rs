@@ -9,15 +9,17 @@ use pdfcraft_ui_egui::PdfCraftApp;
 /// Print button (a JavaScript one-liner).
 fn fixture() -> Vec<u8> {
     let objs = [
-        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
         "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400] >>",
-        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>",
         "<< /Type /Page /Parent 2 0 R >>",
         "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Ada) /Rect [20 340 280 360] /P 3 0 R >>",
         "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (reset) /Rect [20 300 100 320] /P 3 0 R /A << /S /ResetForm >> >>",
         "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (next) /Rect [120 300 200 320] /P 3 0 R /A << /S /Named /N /NextPage >> >>",
         "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (print) /Rect [220 300 280 320] /P 3 0 R /AA << /U << /S /JavaScript /JS (this.print\\({bUI: true}\\);) >> >> >>",
         "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (save) /Rect [20 260 100 280] /P 3 0 R /A << /S /Named /N /Save >> >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (all) /Rect [120 260 200 280] /P 3 0 R /A << /S /Hide /T (reset) /Next << /S /JavaScript /JS (this.getField\\(\"name\"\\).value = \"Grace\";) /Next [<< /S /Hide /T (print) >> << /S /Named /N /NextPage >>] >> >> >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (launch) /Rect [220 260 280 280] /P 3 0 R /A << /S /Launch /F (other.txt) >> >>",
     ];
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offs = Vec::new();
@@ -158,4 +160,28 @@ fn hide_actions_hide_and_show_fields() {
     assert!(h.state().views[0].session.forms.focus.as_ref().is_none_or(|f| f.name != "name"), "a hidden field can't be focused");
     click_field(&mut h, "show");
     assert!(!name_hidden(&h), "the Hide action with /H false showed it again");
+}
+
+/// A button's chained actions all run, those after a script once it has ended (ISO 32000-2 §12.6.2); a type of action
+/// that isn't run is named.
+#[test]
+fn a_button_runs_the_actions_chained_after_its_own() {
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.open_bytes(&egui::Context::default(), "buttons.pdf", None, fixture()).unwrap();
+        app.set_option(&egui::Context::default(), "zoom", "150").unwrap();
+        app
+    });
+    h.run_steps(6);
+    click_field(&mut h, "launch");
+    h.get_by_label_contains("unsupported Launch action");
+    click_field(&mut h, "all");
+    crate::support::wait_until(&mut h, "the chain", |app| app.views[0].current() == 1);
+    let s = h.state();
+    let form = &s.session.get(s.views[0].id).unwrap().form;
+    let field = |name: &str| form.iter().find(|f| f.name == name).unwrap();
+    assert_eq!(field("name").value, ["Grace"]);
+    assert!(field("reset").widgets[0].hidden && field("print").widgets[0].hidden && !field("next").widgets[0].hidden);
 }

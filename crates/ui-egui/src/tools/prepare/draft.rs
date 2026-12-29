@@ -40,6 +40,24 @@ impl Default for ActionDraft {
 }
 
 impl ActionDraft {
+    /// The draft that makes `action` on `trigger` again, for Edit. `None` for one the form can't hold: another type, or
+    /// a field whose name has the comma that separates names.
+    pub fn of(trigger: pdfcraft_engine::FieldTrigger, action: &pdfcraft_engine::FieldAction) -> Option<Self> {
+        use pdfcraft_engine::FieldAction as A;
+        let names = |fields: &[String]| (!fields.iter().any(|f| f.contains(',') || f.trim() != f)).then(|| fields.join(", "));
+        let (kind, text) = match action {
+            A::JavaScript(js) => (0, js.clone()),
+            A::Uri(url) => (1, url.clone()),
+            A::Reset(fields) => (2, names(fields)?),
+            A::Named(item) => (3, item.clone()),
+            A::GoTo(page) => (4, (page + 1).to_string()),
+            A::ShowHide { fields, hide } => (if *hide { 6 } else { 5 }, names(fields)?),
+            A::Submit(url) => (7, url.clone()),
+            A::Other(_) => return None,
+        };
+        Some(Self { trigger, kind, text })
+    }
+
     pub fn action(&self) -> Result<pdfcraft_engine::FieldAction, String> {
         use pdfcraft_engine::FieldAction as A;
         let t = self.text.trim();
@@ -110,10 +128,7 @@ pub struct FieldDraft {
     pub actions: Vec<(pdfcraft_engine::FieldTrigger, pdfcraft_engine::FieldAction)>,
     pub new_action: ActionDraft,
     /// Actions tab: the trigger whose script `new_action` is editing (Edit), if any.
-    pub editing: Option<pdfcraft_engine::FieldTrigger>,
-    /// Actions tab: how many actions the document chains after each trigger's first one. They are
-    /// kept when that first action is replaced.
-    pub chained: Vec<(pdfcraft_engine::FieldTrigger, usize)>,
+    pub editing: Option<usize>,
     pub(super) original: Box<Option<FieldDraft>>,
 }
 
@@ -180,7 +195,6 @@ impl Default for FieldDraft {
             actions: Vec::new(),
             new_action: ActionDraft::default(),
             editing: None,
-            chained: Vec::new(),
             original: Box::new(None),
         }
     }
@@ -250,7 +264,6 @@ impl FieldDraft {
             actions: Vec::new(),
             new_action: ActionDraft::default(),
             editing: None,
-            chained: Vec::new(),
             original: Box::new(None),
         };
         d.original = Box::new(Some(d.clone()));

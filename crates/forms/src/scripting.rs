@@ -564,8 +564,38 @@ pub enum DocumentTrigger {
 }
 
 impl DocumentTrigger {
+    /// Those of the catalog's `/AA`, in the order Document Actions lists them.
+    pub const EDITED: [Self; 5] = [Self::WillClose, Self::WillSave, Self::DidSave, Self::WillPrint, Self::DidPrint];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Document Opens",
+            Self::WillSave => "Before Saving",
+            Self::WillPrint => "Before Printing",
+            Self::DidSave => "After Saving",
+            Self::DidPrint => "After Printing",
+            Self::WillClose => "Before Closing",
+        }
+    }
+
+    /// Snake-case id (agents).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::WillSave => "will_save",
+            Self::WillPrint => "will_print",
+            Self::DidSave => "did_save",
+            Self::DidPrint => "did_print",
+            Self::WillClose => "will_close",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::EDITED.into_iter().find(|t| t.id() == id)
+    }
+
     /// Its key in the catalog's `/AA`; `None` for the open action, which is not kept there.
-    fn key(self) -> Option<&'static [u8]> {
+    pub(crate) fn key(self) -> Option<&'static [u8]> {
         match self {
             Self::Open => None,
             Self::WillSave => Some(b"WS"),
@@ -596,12 +626,10 @@ pub fn document_action_scripts(doc: &Document, trigger: DocumentTrigger) -> Vec<
     chained_scripts(doc, first)
 }
 
-/// The JavaScript of action `first` and of the actions chained after it, in the order they run:
-/// the action, then its `/Next` actions depth first (ISO 32000-2 §12.6.2). Actions of other
-/// types are skipped; their `/Next` chains are still followed. Bounded: each object is read
-/// once and at most [`MAX_CHAINED_ACTIONS`] actions are visited.
-pub(crate) fn chained_scripts(doc: &Document, first: Option<Object>) -> Vec<String> {
-    let mut budget = crate::script_budget();
+/// Action `first` and the actions chained after it, in the order they run: the action, then its `/Next` actions depth
+/// first (ISO 32000-2 §12.6.2); and whether more were left out. Bounded: each object is read once and at most
+/// [`MAX_CHAINED_ACTIONS`] actions are visited.
+pub(crate) fn action_chain(doc: &Document, first: Option<Object>) -> (Vec<Object>, bool) {
     let mut seen: HashSet<u32> = HashSet::new();
     let mut pending: Vec<Object> = first.into_iter().collect();
     let mut visited = 0usize;
@@ -609,7 +637,7 @@ pub(crate) fn chained_scripts(doc: &Document, first: Option<Object>) -> Vec<Stri
     while let Some(raw) = pending.pop() {
         visited += 1;
         if visited > MAX_CHAINED_ACTIONS {
-            break;
+            return (out, true);
         }
         if let Some(r) = raw.as_ref()
             && !seen.insert(r.num)
@@ -623,16 +651,19 @@ pub(crate) fn chained_scripts(doc: &Document, first: Option<Object>) -> Vec<Stri
             continue;
         }
         let Some(d) = action.as_dict() else { continue };
-        if d.name(b"S") == Some(b"JavaScript".as_slice())
-            && let Some(js) = crate::script(doc, &raw, &mut budget)
-        {
-            out.push(js);
-        }
         if let Some(next) = d.get(b"Next") {
             pending.push(next.clone());
         }
+        out.push(raw);
     }
-    out
+    (out, false)
+}
+
+/// The JavaScript among the actions of [`action_chain`]. Actions of other types are skipped.
+pub(crate) fn chained_scripts(doc: &Document, first: Option<Object>) -> Vec<String> {
+    let mut budget = crate::script_budget();
+    let is_script = |raw: &&Object| doc.resolve(raw).as_dict().is_some_and(|d| d.name(b"S") == Some(b"JavaScript".as_slice()));
+    action_chain(doc, first).0.iter().filter(is_script).filter_map(|raw| crate::script(doc, raw, &mut budget)).collect()
 }
 
 /// Call `f` on the array `o` is, or refers to, read in place: resolving a direct array would

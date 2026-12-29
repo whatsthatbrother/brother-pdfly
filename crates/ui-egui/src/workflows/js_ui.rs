@@ -502,39 +502,45 @@ impl PdfCraftApp {
     pub fn run_button_script(&mut self, ctx: &egui::Context, id: DocId, field: &str, script: &str) {
         self.run_button_script_target(ctx, id, field, None, script);
     }
-    /// Run the action of the exact clicked button, preserving legacy name-only entry points.
-    pub fn run_button_script_target(&mut self, ctx: &egui::Context, id: DocId, field: &str, identity: Option<u64>, script: &str) {
+    /// Run the action of the exact clicked button, preserving legacy name-only entry points. `false` when it was not run:
+    /// a typed value was refused, or another script is running.
+    pub fn run_button_script_target(&mut self, ctx: &egui::Context, id: DocId, field: &str, identity: Option<u64>, script: &str) -> bool {
         // A script reads the fields: include what's still being typed in one (#166).
         if !self.commit_form_typing(ctx) {
-            return;
+            return false;
         }
         // On a worker, so its questions can be asked: an XFA button's click too (#4291).
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let free = self.script_pending.is_none();
             self.session.set_click_shift(ctx.input(|i| i.modifiers.shift));
             self.start_ui_script(id, script, Some(field), identity);
             self.session.set_click_shift(false);
+            free
         }
         // The web build has no worker: the script runs here, and nobody can be asked.
         #[cfg(target_arch = "wasm32")]
-        match self.session.run_javascript_target(id, script, Some(field), identity) {
-            Ok(o) => {
-                if let Some(i) = self.views.iter().position(|v| v.id == id)
-                    && let Some(info) = self.session.get(id).map(|d| d.info.clone())
-                {
-                    self.views[i].document_changed(ctx, &info);
+        {
+            match self.session.run_javascript_target(id, script, Some(field), identity) {
+                Ok(o) => {
+                    if let Some(i) = self.views.iter().position(|v| v.id == id)
+                        && let Some(info) = self.session.get(id).map(|d| d.info.clone())
+                    {
+                        self.views[i].document_changed(ctx, &info);
+                    }
+                    let mut out = JsOutput {
+                        alerts: o.alerts,
+                        console: o.console,
+                        requests: o.requests,
+                        errors: o.error.into_iter().chain(o.doc_errors.iter().cloned()).collect(),
+                        doc_errors: o.doc_errors,
+                    };
+                    self.append_set_off_output(id, &mut out);
+                    self.handle_js(ctx, id, out);
                 }
-                let mut out = JsOutput {
-                    alerts: o.alerts,
-                    console: o.console,
-                    requests: o.requests,
-                    errors: o.error.into_iter().chain(o.doc_errors.iter().cloned()).collect(),
-                    doc_errors: o.doc_errors,
-                };
-                self.append_set_off_output(id, &mut out);
-                self.handle_js(ctx, id, out);
+                Err(e) => self.notify_fmt("{field}: {e}", &[("field", field), ("e", &e.to_string())]),
             }
-            Err(e) => self.notify_fmt("{field}: {e}", &[("field", field), ("e", &e.to_string())]),
+            true
         }
     }
 

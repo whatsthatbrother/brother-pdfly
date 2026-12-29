@@ -82,7 +82,6 @@ pub(crate) fn open(app: &mut PdfCraftApp, name: &str, widget: usize, tab: FieldT
     let others: Vec<String> = doc.form.iter().filter(|x| x.name != name).map(|x| x.name.clone()).collect();
     d.others = others.clone();
     d.actions = doc.field_actions(name);
-    d.chained = doc.field_action_chains(name);
     if let Some(o) = d.original.as_mut() {
         o.look = d.look;
         o.check_style = d.check_style;

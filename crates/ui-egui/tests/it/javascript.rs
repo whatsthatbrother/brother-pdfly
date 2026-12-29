@@ -465,6 +465,40 @@ fn document_scripts_and_preferences() {
     assert!(!fresh.session.javascript(), "the preference is remembered");
 }
 
+/// Document Actions: each trigger's script is kept while another is looked at, OK writes them as one step.
+#[test]
+fn document_actions_are_edited_together() {
+    use pdfcraft_engine::DocumentTrigger;
+    let mut h = harness();
+    let id = h.state().active_ids().unwrap().1;
+    let scripts = |h: &Harness<'static, PdfCraftApp>| {
+        let actions = h.state().session.get(id).unwrap().document_actions();
+        actions.into_iter().map(|(trigger, action)| (trigger, action.script)).collect::<Vec<_>>()
+    };
+    assert!(h.execute("tools.document_actions"));
+    h.run_steps(2);
+    let dialog = |h: &Harness<'static, PdfCraftApp>| h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Document Actions").rect();
+    assert!(dialog(&h).height() > 100.0);
+    let mut write = |row: &str, script: &str| {
+        h.get_by_label(row).click();
+        h.run_steps(2);
+        h.get_by_role_and_label(egui::accesskit::Role::MultilineTextInput, "Script").click();
+        h.run_steps(1);
+        h.event(egui::Event::Text(script.into()));
+        h.run_steps(2);
+    };
+    write("Before Printing", "var printing = 1;");
+    write("Before Closing", "var closing = 1;");
+    h.get_by_label("Before Printing: runs a script");
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let both = [(DocumentTrigger::WillClose, "var closing = 1;".to_owned()), (DocumentTrigger::WillPrint, "var printing = 1;".to_owned())];
+    assert_eq!(scripts(&h), both);
+    h.execute("edit.undo");
+    h.run_steps(2);
+    assert_eq!(scripts(&h), []);
+}
+
 #[test]
 fn merge_data_files_into_a_spreadsheet() {
     let dir = std::env::temp_dir().join(format!("pdfcraft-merge-ui-{}", std::process::id()));
