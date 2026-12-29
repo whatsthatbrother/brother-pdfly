@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use super::MAX_FOLDER_FILES;
 use super::files::{AssessError, Assessed, CombineFile, CombineKey, CombineList, Incoming, SortKey, UnlockAsk, assess};
 #[cfg(not(target_arch = "wasm32"))]
@@ -5,7 +6,6 @@ use super::parts::combinable_in;
 use super::parts::{Part, items_of, moved_order, parts_of, range_of, takes, title_of};
 use super::{Arc, BTreeSet, CombineTab};
 use crate::PdfCraftApp;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::workflows::office_import::is_office;
 use craft::behavior::edit_history::Step;
 use craft::behavior::selection::Selection;
