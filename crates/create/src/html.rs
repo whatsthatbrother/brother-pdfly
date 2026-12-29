@@ -424,6 +424,24 @@ impl Reader {
     }
 }
 
+/// What a short web page says, as plain text: a line for each paragraph, heading, list item and table row.
+pub fn html_text(bytes: &[u8]) -> String {
+    let html = decoded(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
+    let mut out = String::new();
+    for event in read(&html).0 {
+        match event {
+            Event::Text(text) | Event::Code(text) => out.push_str(&text),
+            Event::SoftBreak | Event::End(TagEnd::TableCell) => out.push(' '),
+            Event::HardBreak | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::TableRow | TagEnd::TableHead) => {
+                out.push('\n')
+            }
+            _ => {}
+        }
+    }
+    let lines: Vec<String> = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect();
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use pulldown_cmark::Event;
@@ -497,22 +515,4 @@ mod tests {
         let page = [b"<meta charset=windows-1250><p>" as &[u8], &[0x9A, 0xE8]].concat();
         assert_eq!(text(&super::decoded(&page).unwrap()), "šč");
     }
-}
-
-/// What a short web page says, as plain text: a line for each paragraph, heading, list item and table row.
-pub fn html_text(bytes: &[u8]) -> String {
-    let html = decoded(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
-    let mut out = String::new();
-    for event in read(&html).0 {
-        match event {
-            Event::Text(text) | Event::Code(text) => out.push_str(&text),
-            Event::SoftBreak | Event::End(TagEnd::TableCell) => out.push(' '),
-            Event::HardBreak | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::TableRow | TagEnd::TableHead) => {
-                out.push('\n')
-            }
-            _ => {}
-        }
-    }
-    let lines: Vec<String> = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect();
-    lines.join("\n")
 }
