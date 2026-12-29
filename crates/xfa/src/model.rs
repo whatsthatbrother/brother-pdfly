@@ -690,6 +690,10 @@ pub enum Access {
 pub struct Field {
     pub common: Common,
     pub ui: Ui,
+    /// Buttons: a click's `<submit>`, its `target` and `format` as written.
+    pub submit: Option<(String, String)>,
+    /// Barcodes: the `<barcode>` element's `type` and `errorCorrectionLevel`, as written.
+    pub barcode: Option<(String, Option<u8>)>,
     /// The border drawn by the widget itself (`<ui><textEdit><border>`), inside the field.
     pub ui_border: Option<Border>,
     pub ui_margin: Margin,

@@ -69,3 +69,48 @@ fn patterns_shadings_and_stipples_are_drawn_over_their_colour() {
     let (_, stippled) = fill(r#"<stipple rate="50"><color value="0,0,0"/></stipple>"#);
     assert_eq!(stippled, [[0.5, 0.5, 0.0]]);
 }
+
+/// A barcode field `kind` holding `value`, in a 200 × 100 point box at (50, 50): the page's items and warnings.
+fn barcode(kind: &str, value: &str) -> (Vec<Item>, Vec<String>) {
+    let xml = format!(
+        r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb">
+<pageSet><pageArea name="p"><contentArea x="0pt" y="0pt" w="600pt" h="700pt"/><medium short="612pt" long="792pt"/></pageArea></pageSet>
+<subform name="s" layout="position" w="600pt" h="300pt"><field name="code" x="50pt" y="50pt" w="200pt" h="100pt"><ui><barcode type="{kind}"/></ui><value><text>{value}</text></value></field></subform>
+</subform></template>"#
+    );
+    let mut form = layout_xml(&xml).unwrap();
+    (form.pages.remove(0).items, form.warnings)
+}
+
+/// The black fills drawn, as a picture of the box at 4 pixels a point, read back.
+fn read_back(items: &[Item], format: rxing::BarcodeFormat) -> Option<String> {
+    let (w, h) = (800usize, 400usize);
+    let mut luma = vec![255u8; w * h];
+    for item in items {
+        let Item::Fill { rect, color: [0.0, 0.0, 0.0] } = item else { continue };
+        assert!(rect.x >= 50.0 && rect.y >= 50.0 && rect.right() <= 250.0 + 1e-6 && rect.bottom() <= 150.0 + 1e-6, "{rect:?} in the box");
+        let px = |v: f64, from: f64| (((v - from) * 4.0).round().max(0.0)) as usize;
+        for y in px(rect.y, 50.0)..px(rect.bottom(), 50.0).min(h) {
+            for x in px(rect.x, 50.0)..px(rect.right(), 50.0).min(w) {
+                luma[y * w + x] = 0;
+            }
+        }
+    }
+    let mut hints = rxing::DecodeHints::default();
+    rxing::helpers::detect_in_luma_with_hints(luma, w as u32, h as u32, Some(format), &mut hints).ok().map(|r| r.getText().to_owned())
+}
+
+#[test]
+fn barcode_fields_are_drawn_as_bars_that_read_back() {
+    for (kind, format) in
+        [("QRCode", rxing::BarcodeFormat::QR_CODE), ("pdf417", rxing::BarcodeFormat::PDF_417), ("dataMatrix", rxing::BarcodeFormat::DATA_MATRIX)]
+    {
+        let (items, warnings) = barcode(kind, "Brother Pdfly 4711");
+        assert_eq!(read_back(&items, format).as_deref(), Some("Brother Pdfly 4711"), "{kind}: {warnings:?}");
+        assert!(!warnings.iter().any(|w| w.contains("barcode")), "{kind}: {warnings:?}");
+    }
+    // A kind it doesn't draw shows the value as text, and says so.
+    let (items, warnings) = barcode("code128A", "12345");
+    assert!(items.iter().any(|i| matches!(i, Item::Text(_))) && !items.iter().any(|i| matches!(i, Item::Fill { .. })));
+    assert!(warnings.iter().any(|w| w.contains("code128A")), "{warnings:?}");
+}

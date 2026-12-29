@@ -129,6 +129,11 @@ pub enum Action {
     Print,
     SaveAs,
     Url(String),
+    /// A `<submit>`: the form's values to `url`, as web form data (`html`) or as the whole PDF.
+    Submit {
+        url: String,
+        pdf: bool,
+    },
     /// Any other click script: run by the XFA scripting engine.
     Script(String),
 }

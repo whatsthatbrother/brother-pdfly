@@ -148,6 +148,22 @@ impl T {
 pub fn tools() -> Vec<ToolDef> {
     let save_out = json!({ "type": "string", "description": "File to write. Omit to open the result as a new unsaved document instead." });
     let open = json!({ "type": "boolean", "description": "Also open the result as a new document (default: only when out is omitted)." });
+    let mut out = Vec::new();
+    out.extend(tools_1(&save_out, &open));
+    out.extend(tools_2());
+    out.extend(tools_3());
+    out.extend(tools_4(&save_out, &open));
+    out.extend(tools_5());
+    out.extend(tools_6());
+    out.extend(tools_7());
+    out
+}
+
+/// Tools 1 to 40 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_1(save_out: &Value, open: &Value) -> Vec<ToolDef> {
+    let save_out = save_out.clone();
+    let open = open.clone();
     vec![
         t("doc_bates_multi", "Add Bates numbering across files", "Apply one consecutive Bates sequence to an ordered list of PDFs. Each file entry has input and output paths and an optional open or permissions password. The operation first validates every input/output and computes inclusive numeric intervals; dry_run returns that allocation without writing. Existing output files are never replaced. On application, files that cannot be edited or saved are reported individually and later files continue.")
             .destructive()
@@ -432,6 +448,13 @@ pub fn tools() -> Vec<ToolDef> {
                 }),
                 &["paths"],
             )),
+    ]
+}
+
+/// Tools 41 to 80 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_2() -> Vec<ToolDef> {
+    vec![
         t("doc_split", "Split a document", "Split into several files written to out_dir: every N pages, before given pages, at top-level bookmarks (bookmarks: true; files named after them, repeated titles get -2, -3), or by file size (max_mb). Files are <name>-partK.pdf.")
             .cmd("page.split")
             .with(schema(
@@ -837,6 +860,13 @@ pub fn tools() -> Vec<ToolDef> {
         t("print_color_profiles", "List printer colour profiles", "The RGB and grey ICC profiles installed on this computer that doc_print can convert the pages into (color_management app): name, path and color_space. Windows: the system colour folder; macOS: the ColorSync folders; Linux: the shared and per-user icc folders. CMYK profiles are left out: the printed pictures are RGB.")
             .ro()
             .with(schema(json!({}), &[])),
+    ]
+}
+
+/// Tools 81 to 120 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_3() -> Vec<ToolDef> {
+    vec![
         t("printer_options", "List printer options", "A printer driver's own job options (CUPS: from its PPD), such as the paper tray, paper type or finishing: key, label, group, default and choices. Pass chosen values to doc_print as options. Empty on Windows, where the driver's preferences window holds them.")
             .ro()
             .with(schema(json!({ "printer": { "type": "string" } }), &["printer"])),
@@ -1108,6 +1138,15 @@ pub fn tools() -> Vec<ToolDef> {
         t("sign_list", "List and validate signatures", "Every signature field with its validation: status (valid, unknown = intact but the signer isn't trusted, invalid, unsigned), read_only (the form marks the field ReadOnly, so sign_document refuses it), signer and certificate, date, reason, location, certification level, page and rect, whether Brother Pdfly draws that state into the signature's own appearance as displayed (verdict_shown; never written to the file), the revision it covers and changes made after signing (none, allowed, disallowed), with Acrobat-style explanations.")
             .ro()
             .with(schema(json!({ "doc": doc() }), &["doc"])),
+    ]
+}
+
+/// Tools 121 to 160 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_4(save_out: &Value, open: &Value) -> Vec<ToolDef> {
+    let save_out = save_out.clone();
+    let open = open.clone();
+    vec![
         t("sign_id_create", "Create a digital ID", "Create a self-signed digital ID and save it as a password-protected .p12 file (Acrobat: Configure a new digital ID ▸ Create a new digital ID ▸ Save to file). Default key: 2048-bit RSA, valid 5 years.").with(schema(
             json!({
                 "name": { "type": "string", "minLength": 1 },
@@ -1491,6 +1530,13 @@ pub fn tools() -> Vec<ToolDef> {
         t("accessibility_autotag_form_fields", "Tag form fields", "Write `/Form` tags, widget structure-parent keys, and a parent tree for all page widgets in an untagged AcroForm. Existing tag trees are refused for review. Text, figures, links, and other content are not tagged.")
             .cmd("a11y.autotag_fields")
             .with(schema(json!({ "doc": doc() }), &["doc"])),
+    ]
+}
+
+/// Tools 161 to 200 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_5() -> Vec<ToolDef> {
+    vec![
         t("accessibility_check", "Check for accessibility", "Run the Accessibility Checker's full check (32 rules in 7 categories: document, page_content, forms, alternate_text, tables, lists, headings). Each rule is passed, failed (with findings and pages), manual (needs a person) or skipped; nothing_to_check is true for a rule that passed because the document has nothing it is about (no table, no form field). Findings on locatable figures, annotations and form widgets include bbox_user_space in PDF coordinates. Colour contrast is off unless all is true; rules (ids such as tagged-pdf, figures-alt-text) or categories narrow the check; pages limit the page rules.")
             .ro()
             .cmd("a11y.check")
@@ -1721,6 +1767,13 @@ pub fn tools() -> Vec<ToolDef> {
         t("doc_compare_report", "Compare report", "Write the compare summary report (a PDF listing every change) to path.")
             .cmd("doc.compare")
             .with(schema(json!({ "doc": doc(), "other": { "type": "integer" }, "path": { "type": "string" }, "pages": pages("to compare (default: all)") }), &["doc", "other", "path"])),
+    ]
+}
+
+/// Tools 201 to 240 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_6() -> Vec<ToolDef> {
+    vec![
         t("doc_compare_mark", "Mark differences as comments", "Add the differences from other (older) to doc (newer) as comments in doc: highlights over replaced (blue) and inserted (green) text, notes where text was deleted (red), authored Compare. Undoable, one undo step per page marked.")
             .cmd("doc.compare")
             .with(schema(json!({ "doc": doc(), "other": { "type": "integer" }, "pages": pages("to compare (default: all)") }), &["doc", "other"])),
@@ -2059,6 +2112,13 @@ pub fn tools() -> Vec<ToolDef> {
         )
         .destructive()
         .with(schema(json!({ "doc": doc() }), &["doc"])),
+    ]
+}
+
+/// Tools 241 to 247 of [`tools`]: apart, so that no one function's stack frame holds the whole table.
+#[inline(never)]
+fn tools_7() -> Vec<ToolDef> {
+    vec![
         t("edit_undo", "Undo", "Undo the last edit of a document.").cmd("edit.undo").with(schema(json!({ "doc": doc() }), &["doc"])),
         t("edit_redo", "Redo", "Redo the last undone edit of a document.").cmd("edit.redo").with(schema(json!({ "doc": doc() }), &["doc"])),
         t("command_list", "List commands", "Every registered Brother Pdfly command with its menu, shortcut, whether it is enabled now, and the tool that automates it.")
@@ -2114,6 +2174,14 @@ pub(crate) fn check_args(def: &ToolDef, args: &Value) -> Result<(), ToolError> {
 
 #[cfg(test)]
 mod tests {
+    /// The table builds on a thread of 256 KB: built in one function, its stack frame was 678 KB in a debug build,
+    /// and a tool called deep in another's work could run past the end of the stack (day 78).
+    #[test]
+    fn the_tool_table_builds_on_a_small_stack() {
+        let built = std::thread::Builder::new().stack_size(256 << 10).spawn(|| super::tools().len()).map(|t| t.join());
+        assert!(matches!(built, Ok(Ok(n)) if n > 200), "{built:?}");
+    }
+
     /// Each extra command is a registered one, run by a tool that takes the argument it needs.
     #[test]
     fn more_commands_name_real_commands_tools_and_arguments() {

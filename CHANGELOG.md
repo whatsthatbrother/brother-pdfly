@@ -4,6 +4,7 @@
 
 ### Added
 
+- **XFA forms**: barcode fields show their QR Code, PDF417 or Data Matrix, and Submit buttons send the form after asking.
 - **All scripts…** shows every script of a document in one editor, to read and change them together.
 - **Suggestions in form fields** (Preferences ▸ Appearance, off by default): what you typed before is offered again as you type.
 - **Form scripts** can read and set the document's title, author, subject and keywords, read a page's words, and add or remove fields,

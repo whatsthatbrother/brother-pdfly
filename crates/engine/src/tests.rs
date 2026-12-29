@@ -19044,3 +19044,35 @@ fn all_scripts_are_edited_as_one_text() {
     }
     assert_eq!(s.all_scripts(id).unwrap(), all);
 }
+
+/// An XFA form's submit buttons become buttons that send the form after the question (day 73): web form data, or the
+/// PDF; one that sends XML is no submit button, and the form says why.
+#[test]
+fn xfa_submit_buttons_send_the_form() {
+    let button = |name: &str, format: &str| {
+        format!(
+            r#"<field name="{name}" w="1in" h="0.3in"><ui><button/></ui><caption><value><text>Send</text></value></caption><event activity="click"><submit format="{format}" target="https://example.org/{name}"/></event></field>"#
+        )
+    };
+    let template = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb">
+<pageSet><pageArea name="p"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+<subform name="page" layout="tb"><field name="who" w="2in" h="0.3in"><ui><textEdit/></ui></field>{}{}{}</subform></subform></template></xdp:xdp>"#,
+        button("web", "urlencoded"),
+        button("file", "pdf"),
+        button("xml", "xml")
+    );
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("send.pdf", None, Arc::new(pdfcraft_xfa::fixtures::shell(&template)), None).unwrap();
+    let d = s.get(id).unwrap();
+    let submit = |name: &str| match d.form.iter().find(|f| f.name.ends_with(name)).and_then(|f| f.button.clone()) {
+        Some(crate::form_scripts::ButtonAction::Submit(sub)) => Some((sub.url, sub.flags)),
+        _ => None,
+    };
+    assert_eq!(submit("web"), Some(("https://example.org/web".into(), pdfcraft_forms::Submission::HTML)));
+    assert_eq!(submit("file"), Some(("https://example.org/file".into(), pdfcraft_forms::Submission::PDF)));
+    assert_eq!(submit("xml"), None);
+    let warnings = d.xfa.as_ref().map(|x| x.warnings.clone()).unwrap_or_default();
+    assert!(warnings.iter().any(|w| w.contains("xml isn't sent")), "{warnings:?}");
+}

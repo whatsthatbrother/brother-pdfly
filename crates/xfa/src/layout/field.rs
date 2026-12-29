@@ -106,14 +106,23 @@ impl Layouter<'_> {
                 // Then the field itself, which clicking gives a new picture.
             }
             Ui::Barcode => {
-                // The value as text, where the bars would be.
-                self.warn_once("barcode fields show their value as text, not as bars");
                 let value = self
                     .data
                     .and_then(|d| d.text_at(&data_path(self.tpl, &som_path())))
                     .map(str::to_string)
                     .or_else(|| f.value.plain())
                     .unwrap_or_default();
+                let name = f.common.name.as_deref().unwrap_or("a barcode field");
+                match bars(f, &value, ui.inset(&f.ui_margin)) {
+                    Ok(cells) => {
+                        for rect in cells {
+                            self.push(Item::Fill { rect, color: [0.0; 3] })?;
+                        }
+                        return Ok(());
+                    }
+                    Err(Some(why)) => self.warn_once(format!("{name}: {why}; its value is shown as text")),
+                    Err(None) => return Ok(()),
+                }
                 if !value.trim().is_empty() {
                     let mut para = fctx.para.clone();
                     para.h_align = HAlign::Center;
@@ -302,7 +311,7 @@ impl Layouter<'_> {
         if rect.w < 1.0 || rect.h < 1.0 {
             return Ok(());
         }
-        let action = if f.ui == Ui::Button { button_action(&f.scripts) } else { None };
+        let action = if f.ui == Ui::Button { self.submit_action(f).or_else(|| button_action(&f.scripts)) } else { None };
         // A date field's default, like its value, in the field's own pattern.
         let default = match &kind {
             WidgetKind::Date(pattern) => template_default.map(|v| canonical_date_in(&v, pattern)),
@@ -391,4 +400,76 @@ pub(super) fn canonical_date_in(v: &str, pattern: &str) -> String {
         Some(iso) => iso_to_pattern(&iso, pattern),
         None => v.to_string(),
     }
+}
+impl Layouter<'_> {
+    /// The submit button `f`'s click is, when its format is one Brother Pdfly sends: web form data or the PDF. XML and
+    /// XDP aren't sent, which is said.
+    fn submit_action(&mut self, f: &Field) -> Option<super::items::Action> {
+        let (url, format) = f.submit.clone()?;
+        let name = f.common.name.as_deref().unwrap_or("a button");
+        let pdf = match format.to_ascii_lowercase().as_str() {
+            "pdf" => true,
+            "formdata" | "urlencoded" => false,
+            other => {
+                self.warn_once(format!("{name}: a form sent as {other} isn't sent by Brother Pdfly"));
+                return None;
+            }
+        };
+        if url.is_empty() {
+            self.warn_once(format!("{name}: its submit names no address"));
+            return None;
+        }
+        Some(super::items::Action::Submit { url, pdf })
+    }
+}
+
+/// The kind of barcode an XFA `type` names, of those Brother Pdfly draws.
+fn symbology(kind: &str) -> Option<pdfcraft_barcode::Symbology> {
+    use pdfcraft_barcode::Symbology;
+    match kind.to_ascii_lowercase().as_str() {
+        "qrcode" => Some(Symbology::QrCode),
+        "pdf417" => Some(Symbology::Pdf417),
+        "datamatrix" => Some(Symbology::DataMatrix),
+        _ => None,
+    }
+}
+
+/// The dark modules of barcode field `f` holding `value`, as rectangles in `area`, the symbol as large as fits with
+/// square modules and centred. `Err(None)`: nothing to draw (no value); `Err(Some(why))`: it can't be drawn.
+pub(super) fn bars(f: &Field, value: &str, area: Rect) -> Result<Vec<Rect>, Option<String>> {
+    let (kind, level) = f.barcode.clone().unwrap_or_default();
+    let Some(symbology) = symbology(&kind) else {
+        let kind = if kind.is_empty() { "of no named kind".to_string() } else { format!("of kind {kind}") };
+        return Err(Some(format!("a barcode {kind} isn't drawn")));
+    };
+    if value.trim().is_empty() {
+        return Err(None);
+    }
+    let aspect = if area.h > 0.0 { area.w / area.h } else { 1.0 };
+    let symbol = pdfcraft_barcode::encode(symbology, value, level, aspect).ok_or_else(|| Some("the value doesn't fit the barcode".to_string()))?;
+    let (w, h) = symbol.size();
+    let module = (area.w / w.max(1) as f64).min(area.h / h.max(1) as f64);
+    if !(module.is_finite() && module > 0.0) {
+        return Err(Some("the field is too small for its barcode".into()));
+    }
+    let (x0, y0) = (area.x + (area.w - module * w as f64) / 2.0, area.y + (area.h - module * h as f64) / 2.0);
+    let tall = module * symbol.row_height as f64;
+    let mut out = Vec::new();
+    for (r, row) in symbol.rows.iter().enumerate() {
+        let y = y0 + module * symbol.quiet as f64 + tall * r as f64;
+        let mut c = 0;
+        while c < row.len() {
+            if row.get(c) == Some(&true) {
+                let start = c;
+                while row.get(c) == Some(&true) {
+                    c += 1;
+                }
+                let x = x0 + module * (symbol.quiet + start) as f64;
+                out.push(Rect::new(x, y, module * (c - start) as f64, tall));
+            } else {
+                c += 1;
+            }
+        }
+    }
+    Ok(out)
 }

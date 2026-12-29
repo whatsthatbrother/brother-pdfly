@@ -1039,6 +1039,15 @@ fn write_button_action(action: Option<&Action>, d: &mut Dict) {
                     ad.set(b"S".to_vec(), Object::name("URI"));
                     ad.set(b"URI".to_vec(), Object::String(PdfString::literal(url.as_bytes().to_vec())));
                 }
+                Action::Submit { url, pdf } => {
+                    // ISO 32000-2 Table 239: ExportFormat (bit 3) sends HTML form data, SubmitPDF (bit 9) the whole file.
+                    ad.set(b"S".to_vec(), Object::name("SubmitForm"));
+                    let mut file = Dict::new();
+                    file.set(b"FS".to_vec(), Object::name("URL"));
+                    file.set(b"F".to_vec(), Object::String(PdfString::literal(url.as_bytes().to_vec())));
+                    ad.set(b"F".to_vec(), Object::Dict(file));
+                    ad.set(b"Flags".to_vec(), Object::Int(if *pdf { 1 << 8 } else { 1 << 2 }));
+                }
                 Action::Script(_) => {}
             }
             d.set(b"A".to_vec(), Object::Dict(ad));

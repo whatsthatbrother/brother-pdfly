@@ -975,6 +975,15 @@ fn parse_field(n: XmlNode, warnings: &mut Vec<String>) -> Field {
     Field {
         common: parse_common(n, warnings),
         ui: kind,
+        submit: children(n, "event")
+            .take(64)
+            .filter(|ev| ev.attribute("activity").unwrap_or("click") == "click")
+            .find_map(|ev| child(ev, "submit"))
+            .map(|s| (s.attribute("target").unwrap_or_default().trim().to_string(), s.attribute("format").unwrap_or("xdp").trim().to_string())),
+        barcode: ui_el.filter(|e| e.tag_name().name() == "barcode").map(|e| {
+            let level = e.attribute("errorCorrectionLevel").and_then(|l| l.trim().parse().ok());
+            (e.attribute("type").unwrap_or_default().to_string(), level)
+        }),
         ui_border: ui_el.and_then(|e| parse_border(child(e, "border"))),
         ui_margin: parse_margin(ui_el.and_then(|e| child(e, "margin"))),
         check_size: ui_el.and_then(|e| attr_measure(e, "size")).filter(|s| *s > 0.0),

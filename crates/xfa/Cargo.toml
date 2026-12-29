@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 craft-xfa = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "7c33613bb36839aa0d4a471174e29d14babd4b26" }
 pdfcraft-cos = { workspace = true }
+pdfcraft-barcode = { workspace = true }
 pdfcraft-model = { workspace = true }
 pdfcraft-fonts = { workspace = true }
 craft-xml = { workspace = true }
@@ -20,3 +21,7 @@ base64 = "0.23"
 craft-image-codecs = { workspace = true }
 sha2 = "0.11"
 thiserror = { workspace = true }
+
+[dev-dependencies]
+# Reads the drawn barcodes back, with code that shares nothing with what draws them (Apache-2.0).
+rxing = { version = "0.9", default-features = false, features = ["qrcode", "datamatrix", "pdf417", "decoders", "encoding_rs"] }

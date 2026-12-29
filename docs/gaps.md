@@ -214,6 +214,16 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 78 (2026-12-29), XFA forms, with tests:** barcode fields of XFA forms are drawn as QR Code, PDF417 or Data Matrix bars, which read
+  back with a reader that shares no code with ours; other kinds still show their value, with a notice that names the kind. An XFA button's
+  `<submit>` is a submit button: it sends web form data or the PDF after the question of day 73, and one that sends XML or XDP is no submit
+  button, which the form's notices say. The once-seen crash of `no_tool_hangs_on_a_cyclic_xfa_form` (run 52119764550): its stack ran out
+  locally at 512 KB in `tools()`, the agents' tool table, whose stack frame was 678 KB in a debug build. It is now built in pieces of 40
+  tools; a test builds it on 256 KB.
+- **Limits of day 78:** that the crash on GitHub was this is likely, not proven: it happened once and wasn't seen again. One-dimensional
+  barcodes (Code 128, Code 39, EAN and the like) aren't drawn. A barcode's module size, its rows and columns and its caption aren't followed:
+  the bars fill the field, square, in the middle. The values a submit sends carry the PDF fields' names, not the XFA data's, and XML and XDP
+  aren't sent; a script's `submit` isn't either.
 - **Day 77 (2026-12-29), all scripts in one editor and suggestions in fields, with tests:** All scripts… shows every script of the document
   as one text, each under a line that says where it is kept: the document's scripts, its actions before and after closing, saving and printing,
   and each field's keystroke, format, validate, calculate and Mouse Up scripts (`crates/engine/src/all_scripts.rs`). OK writes back what changed
