@@ -24,6 +24,9 @@ fn request_json(r: &pdfcraft_engine::js::Request) -> Value {
             json!({ "spawn_template": name, "page": page.saturating_add(1), "rename": rename, "overlay": overlay })
         }
         R::SetTemplateHidden { name, hidden } => json!({ "template": name, "hidden": hidden }),
+        R::AddField { name, page, .. } => json!({ "add_field": name, "page": page.saturating_add(1) }),
+        R::RemoveField(name) => json!({ "remove_field": name }),
+        R::SetInfo { key, value } => json!({ "info": key, "value": value }),
     }
 }
 

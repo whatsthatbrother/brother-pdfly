@@ -18974,3 +18974,33 @@ fn detecting_a_choice_and_a_signature_adds_their_fields() {
     let states: Vec<_> = s.get(id).unwrap().form[0].widgets.iter().filter_map(|w| w.on_state.clone()).collect();
     assert_eq!(states, ["Yes", "No"]);
 }
+
+/// A button's or the console's script adds and removes fields and sets the title, as one undoable step; a field's own
+/// script may not.
+#[test]
+fn scripts_add_and_remove_fields_and_set_the_title() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("f.pdf", None, Arc::new(one_line_page("/Font << /F1 4 0 R >>", "BT /F1 10 Tf 40 250 Td (Hello world) Tj ET")), None).unwrap();
+    s.apply(
+        id,
+        Edit::AddField {
+            page: 0,
+            rect: [40.0, 40.0, 200.0, 60.0],
+            kind: pdfcraft_forms::NewField::Text { multiline: false },
+            name: Some("old".into()),
+        },
+    )
+    .unwrap();
+    let o = s
+        .run_javascript(id, "this.addField('notes', 'text', 0, [40, 200, 240, 180]); this.removeField('old'); this.title = 'Forms'; console.println(this.getPageNthWord(0, 1));", None)
+        .unwrap();
+    assert_eq!(o.error, None, "{o:?}");
+    assert!(o.console.iter().any(|l| l == "world"), "{:?}", o.console);
+    let d = s.get(id).unwrap();
+    assert_eq!(d.form.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["notes"]);
+    let r = d.form[0].widgets[0].rect;
+    assert!((r[0] - 40.0).abs() < 0.5 && (r[3] - 200.0).abs() < 0.5, "{r:?}");
+    assert!(d.can_undo().is_some());
+    let o = s.run_javascript(id, "this.title", None).unwrap();
+    assert_eq!(o.result.as_deref(), Some("Forms"), "{o:?}");
+}

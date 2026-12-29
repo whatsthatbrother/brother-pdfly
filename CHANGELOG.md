@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Form scripts** can read and set the document's title, author, subject and keywords, read a page's words, and add or remove fields,
+  as forms made for Acrobat do.
 - **Detect form fields** finds about twice as many fields on printed forms: the cells of tables and ruled forms, choices printed as circles and
   signature lines, and it makes fewer that aren't there.
 - **Barcode fields**: Prepare form ▸ Barcode adds a QR Code, PDF417 or Data Matrix. It holds the values of the fields you choose and follows

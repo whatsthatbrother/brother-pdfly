@@ -214,6 +214,16 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 76 (2026-12-29), more of Acrobat's JavaScript, with tests:** scripts read the document's author, title, subject, keywords, creator,
+  producer, creation and change dates and `path`, and may set the first four; they read a page's words (`getPageNumWords`,
+  `getPageNthWord`), and add and remove fields (`addField`, `removeField`). What a script changes is one undoable step after it, and only a
+  button's or the console's script may change it: a field's own script is told so on the console (`crates/js/src/docprops.rs`).
+- **Limits of day 76:** a field `addField` makes is there once the script has ended: the call returns null, as it would in Adobe Reader, and
+  that script can't set its value or look; a later script can. Its type is one of text, button, check box, radio button, combo box, list box
+  and signature, without items or caption. `path` is the file's name under `/`: where the file is kept isn't told to scripts. The words are
+  read from the page as the file was last saved or opened, not with the script's own changes, and split as Brother Pdfly splits them, which
+  may differ from Acrobat's on some pages. Still missing: annotations (`getAnnots`, `addAnnot`), dialogs (`app.execDialog`), bookmarks,
+  page insertion and deletion, `mailDoc`.
 - **Day 75 (2026-12-29), finding form fields, with tests:** Detect form fields reads the cells of ruled forms and puts a field in the free part
   of each, under or beside its label (`crates/forms/src/detect/cells.rs`), also where a page draws its form in pieces (form XObjects). Circles
   that stand together become one group of radio buttons, a line for a signature a signature field, and rounded boxes and printed ☐ and ○ are

@@ -195,6 +195,8 @@ pub struct DocInfo {
     pub runtime_highlight: bool,
     /// The document's layers (optional content groups), for `getOCGs`, in the viewer's order.
     pub layers: Vec<crate::Layer>,
+    /// The pages' words, for `getPageNthWord`.
+    pub words: PageWords,
 }
 
 /// The icon a script's message shows: `app.alert`'s `nIcon` and `xfa.host.messageBox`'s
@@ -404,6 +406,80 @@ pub enum Request {
         name: String,
         hidden: bool,
     },
+    /// `this.addField(cName, cFieldType, nPageNum, oCoords)`: a field on `page` (0-based), `rect`
+    /// in the page's own user space.
+    AddField {
+        name: String,
+        kind: NewFieldKind,
+        page: usize,
+        rect: [f64; 4],
+    },
+    /// `this.removeField(cName)`.
+    RemoveField(String),
+    /// `this.author = …` and the like: `/Info` `key` (`Author`, `Title`, `Subject`, `Keywords`).
+    SetInfo {
+        key: String,
+        value: String,
+    },
+}
+
+/// The kinds of field `addField` makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewFieldKind {
+    Text,
+    Button,
+    CheckBox,
+    Radio,
+    Combo,
+    List,
+    Signature,
+}
+
+/// The words of each page, read when a script first asks (`getPageNthWord`) and kept for the run.
+#[derive(Clone, Default)]
+pub struct PageWords {
+    read: Option<std::sync::Arc<dyn Fn(usize) -> Vec<String> + Send + Sync>>,
+    kept: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<usize, std::sync::Arc<Vec<String>>>>>,
+}
+
+impl PageWords {
+    /// Words read by `read`, at most [`MAX_PAGE_WORDS`] a page.
+    pub fn new(read: impl Fn(usize) -> Vec<String> + Send + Sync + 'static) -> PageWords {
+        PageWords { read: Some(std::sync::Arc::new(read)), kept: Default::default() }
+    }
+
+    /// The words of `page`; none when nothing reads them.
+    pub fn page(&self, page: usize) -> std::sync::Arc<Vec<String>> {
+        let Some(read) = &self.read else { return Default::default() };
+        let mut kept = self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(words) = kept.get(&page) {
+            return words.clone();
+        }
+        let mut words = read(page);
+        words.truncate(MAX_PAGE_WORDS);
+        let words = std::sync::Arc::new(words);
+        if kept.len() < MAX_WORD_PAGES {
+            kept.insert(page, words.clone());
+        }
+        words
+    }
+}
+
+/// The most words a script reads on one page, and the pages whose words are kept.
+pub const MAX_PAGE_WORDS: usize = 100_000;
+const MAX_WORD_PAGES: usize = 64;
+
+impl std::fmt::Debug for PageWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.read.is_some() { "PageWords" } else { "PageWords(none)" })
+    }
+}
+
+/// Words are read from the document, so two snapshots of it have the same.
+impl PartialEq for PageWords {
+    fn eq(&self, _: &PageWords) -> bool {
+        true
+    }
 }
 
 /// A side panel a script can show or hide (`app.execMenuItem("ShowHideFileAttachment")`, …).

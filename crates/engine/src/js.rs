@@ -186,6 +186,12 @@ impl JsOutput {
                 Request::SpawnTemplate { .. } | Request::SetTemplateHidden { .. } => {
                     self.console.push("A field script asked to add or show a page from a template; only a button may change the pages".into())
                 }
+                Request::AddField { name, .. } | Request::RemoveField(name) => {
+                    notes.push(format!("A field script asked to add or remove the field {name}; only a button or the console may"))
+                }
+                Request::SetInfo { key, .. } => {
+                    notes.push(format!("A field script asked to change the document's {key}; only a button or the console may"))
+                }
                 Request::OpenDoc(path) => notes.push(format!(
                     "A field script asked to open the document {path}; only a button, a link or the console may open another document"
                 )),
@@ -587,6 +593,7 @@ impl JsRunner {
             icon_epoch: 0,
             icon_versions: Default::default(),
             layers: Vec::new(),
+            words: pdfcraft_js::PageWords::default(),
         };
         // Once XFA owns the form, the PDF container's scripts belong to its fallback view.
         // Keep them in the file and in Document JavaScripts, but do not initialize an
@@ -649,6 +656,33 @@ fn last_highlight(requests: &[Request]) -> Option<bool> {
 }
 
 /// The Info dictionary as `this.info` keys (lower-case).
+/// The words of `doc`'s pages as `getPageNthWord` gives them, read when a script asks.
+pub(crate) fn script_words(doc: &crate::Document) -> pdfcraft_js::PageWords {
+    let (bytes, password, pages) = (doc.bytes.clone(), doc.password.clone(), doc.info.pages.clone());
+    pdfcraft_js::PageWords::new(move |page| {
+        let Some(info) = pages.get(page) else { return Vec::new() };
+        let config = pdfcraft_render::RenderConfig { password: password.as_deref().map(std::sync::Arc::from), ..Default::default() };
+        let mut r = pdfcraft_render::PageRenderer::new(bytes.clone(), config);
+        let res = r.render(pdfcraft_render::RenderRequest { page, kind: pdfcraft_render::RequestKind::Text, scale: 1.0, ..Default::default() });
+        res.text.map(|t| page_words(&t, info).into_iter().map(|(w, _)| w).collect()).unwrap_or_default()
+    })
+}
+
+/// The field `addField` asks for, empty as Acrobat makes it.
+fn new_field(kind: pdfcraft_js::NewFieldKind, name: &str) -> pdfcraft_forms::NewField {
+    use pdfcraft_forms::NewField;
+    use pdfcraft_js::NewFieldKind as K;
+    match kind {
+        K::Text => NewField::Text { multiline: false },
+        K::Button => NewField::Button { caption: String::new() },
+        K::CheckBox => NewField::CheckBox,
+        K::Radio => NewField::Radio { group: Some(name.to_string()), export: "Yes".into() },
+        K::Combo => NewField::Combo { options: Vec::new(), editable: false },
+        K::List => NewField::List { options: Vec::new(), multi: false },
+        K::Signature => NewField::Signature,
+    }
+}
+
 fn info(cos: &pdfcraft_cos::Document) -> Vec<(String, String)> {
     let Some(d) = cos.trailer().get(b"Info").map(|i| cos.resolve(i)).and_then(|i| i.as_dict().cloned()) else { return Vec::new() };
     d.iter()
@@ -1235,6 +1269,7 @@ impl Session {
         runner.doc.zoom = doc.js_zoom;
         runner.doc.page = doc.js_page;
         runner.doc.layers = crate::live_scripts::js_layers(&doc.info);
+        runner.doc.words = script_words(doc);
         let fields = pdfcraft_forms::fields(&cos);
         let states = std::sync::Arc::new(fields.iter().map(|f| crate::live_scripts::live_state(doc, &cos, f, &runner.doc)).collect::<Vec<_>>());
         let event = match target {
@@ -1363,7 +1398,7 @@ impl Session {
         // names another field is refused that (CodeRabbit on #5332, [`may_change_pages`]).
         let button = may_change_pages;
         let mut pages = Vec::new();
-        let (mut over, mut overlaid, mut not_button) = (false, None, false);
+        let (mut over, mut overlaid, mut not_button, mut not_button_edit) = (false, None, false, false);
         for r in std::mem::take(&mut o.requests) {
             match r {
                 Request::SpawnTemplate { .. } | Request::SetTemplateHidden { .. } if !button => not_button = true,
@@ -1371,6 +1406,12 @@ impl Session {
                 Request::SpawnTemplate { overlay: true, name, .. } => overlaid = overlaid.or(Some(name)),
                 Request::SpawnTemplate { name, page, rename, overlay: false } => pages.push(Edit::SpawnTemplate { name, at: page, rename }),
                 Request::SetTemplateHidden { name, hidden } => pages.push(Edit::SetTemplateHidden { name, hidden }),
+                Request::AddField { .. } | Request::RemoveField(_) | Request::SetInfo { .. } if !button => not_button_edit = true,
+                Request::AddField { name, kind, page, rect } => {
+                    pages.push(Edit::AddField { page, rect, kind: new_field(kind, &name), name: Some(name) })
+                }
+                Request::RemoveField(name) => pages.push(Edit::DeleteField { name }),
+                Request::SetInfo { key, value } => pages.push(Edit::SetInfo { key, value }),
                 r => o.requests.push(r),
             }
         }
@@ -1380,6 +1421,10 @@ impl Session {
         }
         if not_button {
             o.console.push("A field script asked to add or show a page from a template; only a button may change the pages".into());
+        }
+        if not_button_edit {
+            o.console
+                .push("A field script asked to add or remove fields or change the document's information; only a button or the console may".into());
         }
         if over {
             o.console.push(format!("A script may add or show at most {MAX_TEMPLATE_PAGES} pages from templates at a time; the rest were left out"));

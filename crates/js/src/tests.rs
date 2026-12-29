@@ -4084,3 +4084,80 @@ fn submit_form_keeps_its_options_and_the_reset_after_it() {
     let o = go("this.submitForm({cURL: 'https://example.org/f', cSubmitAs: 'XDP'});", &Event::field("Mouse Up", "agree", ""));
     assert!(o.requests.is_empty() && o.error.is_some_and(|e| e.contains("XDP")));
 }
+
+/// The document's properties read from `/Info`; the four a script may set change later reads and are asked for.
+#[test]
+fn document_properties_are_read_and_written() {
+    let mut d = doc();
+    d.info.extend([("author".into(), "Ana".into()), ("producer".into(), "Maker".into()), ("creationdate".into(), "D:20240229133005+01'00'".into())]);
+    let o = run(
+        "console.println([this.title, this.author, this.producer, this.subject === '', this.path].join('|')); \
+         console.println(this.creationDate.toISOString() + ' ' + this.modDate); \
+         this.title = 'Invoice'; this.producer = 'Other'; console.println(this.title + ' ' + this.producer);",
+        &Event::field("Mouse Up", "agree", ""),
+        &d,
+        &fields(),
+        &[],
+        Limits::default(),
+    );
+    assert_eq!(o.error, None);
+    assert_eq!(o.console, ["Order|Ana|Maker|true|/order.pdf", "2024-02-29T12:30:05.000Z undefined", "Invoice Maker"]);
+    assert_eq!(o.requests, [Request::SetInfo { key: "Title".into(), value: "Invoice".into() }], "the producer is not the script's");
+}
+
+#[test]
+fn page_words_are_read_when_asked() {
+    let mut d = doc();
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    d.words = crate::PageWords::new(move |page| {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if page == 1 { vec!["Total:".into(), "(12.50)".into()] } else { Vec::new() }
+    });
+    let script = "var n = this.getPageNumWords(1); var w = []; for (var i = 0; i < n; i++) w.push(this.getPageNthWord(1, i)); \
+                  console.println(n + ' ' + w.join(',') + ' ' + this.getPageNthWord(1, 1, false) + ' ' + this.getPageNumWords(0));";
+    let o = run(script, &Event::field("Mouse Up", "agree", ""), &d, &fields(), &[], Limits::default());
+    assert_eq!(o.error, None);
+    assert_eq!(o.console, ["2 Total,12.50 (12.50) 0"]);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 2, "each page is read once");
+    for bad in ["this.getPageNthWord(1, 2)", "this.getPageNumWords(3)", "this.getPageNthWord(0.5, 0)"] {
+        assert!(run(bad, &Event::field("Mouse Up", "agree", ""), &d, &fields(), &[], Limits::default()).error.is_some(), "{bad}");
+    }
+}
+
+#[test]
+fn fields_are_added_and_removed_after_the_script() {
+    let mut d = doc();
+    d.page_boxes = vec![[[0.0, 0.0, 600.0, 800.0]; 5]; 3];
+    d.page_rotations = vec![0, 90, 0];
+    let o = run(
+        "var f = this.addField('notes', 'text', 0, [50, 700, 250, 680]); this.addField({cName: 'ok', cFieldType: 'checkbox', nPageNum: 1, oCoords: [10, 20, 30, 0]}); \
+         this.removeField('zip'); console.println(f + ' ' + (this.getField('notes') === null));",
+        &Event::field("Mouse Up", "agree", ""),
+        &d,
+        &fields(),
+        &[],
+        Limits::default(),
+    );
+    assert_eq!(o.error, None);
+    assert_eq!(o.console.last().map(String::as_str), Some("null true"), "the field is there after the script");
+    let [Request::AddField { name, kind, page: 0, rect }, Request::AddField { kind: k2, page: 1, rect: turned, .. }, Request::RemoveField(gone)] =
+        &o.requests[..]
+    else {
+        panic!("{:?}", o.requests)
+    };
+    assert_eq!((name.as_str(), *kind, *k2, gone.as_str()), ("notes", crate::NewFieldKind::Text, crate::NewFieldKind::CheckBox, "zip"));
+    assert_eq!(*rect, [50.0, 680.0, 250.0, 700.0]);
+    // On the turned page the box is upright in the page's own space: as wide as it was high.
+    assert!((turned[2] - turned[0] - 20.0).abs() < 1e-9 && (turned[3] - turned[1] - 20.0).abs() < 1e-9, "{turned:?}");
+    for bad in [
+        "this.addField('price', 'text', 0, [0, 20, 20, 0])",
+        "this.addField('x', 'slider', 0, [0, 20, 20, 0])",
+        "this.addField('x', 'text', 9, [0, 20, 20, 0])",
+        "this.addField('x', 'text', 0, [0, 0])",
+        "this.removeField('nope')",
+    ] {
+        let o = run(bad, &Event::field("Mouse Up", "agree", ""), &d, &fields(), &[], Limits::default());
+        assert!(o.error.is_some() && o.requests.is_empty(), "{bad}: {o:?}");
+    }
+}

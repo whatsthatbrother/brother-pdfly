@@ -9,7 +9,8 @@
 //! - the document (`this`, also the global object): `getField`, `numFields`,
 //!   `getNthFieldName`, `numPages`, `pageNum`, `documentFileName`, `info`, `resetForm`,
 //!   `calculateNow`, `getPageBox`, `print`, `submitForm`, `mailDoc`, `exportDataObject`, `templates`,
-//!   `getTemplate`, `spawnPageFromTemplate`.
+//!   `getTemplate`, `spawnPageFromTemplate`, `author`, `title`, `subject`, `keywords`, `creator`, `producer`,
+//!   `creationDate`, `modDate`, `path`, `getPageNumWords`, `getPageNthWord`, `addField`, `removeField`.
 //! - Template objects: `name`, `hidden` (setting it shows or hides the template's page), `spawn`.
 //! - Field objects: `name`, `type`, `doc`, `value`, `valueAsString`, `defaultValue`, `readonly`,
 //!   `required`, `display`, `hidden`, `numItems`, `getItemAt`, `currentValueIndices`,
@@ -39,6 +40,7 @@ use boa_engine::property::Attribute;
 use boa_engine::realm::Realm;
 use boa_engine::{Context, JsError, JsNativeError, JsObject, JsResult, JsString, JsValue, NativeFunction, Source, js_string};
 
+mod docprops;
 mod document;
 mod format;
 mod globals;
@@ -57,7 +59,7 @@ use globals::platform;
 use host::{arg, as_number, error, function, s, text};
 pub use model::{
     DISPLAY_HIDDEN, DISPLAY_NO_PRINT, DISPLAY_NO_VIEW, DISPLAY_VISIBLE, DocInfo, Event, FieldState, FieldType, Limits, Message, MessageButtons,
-    MessageIcon, Outcome, Panel, Request, Submit,
+    MessageIcon, NewFieldKind, Outcome, PageWords, Panel, Request, Submit,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use run::SCRIPT_STACK;
