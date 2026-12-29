@@ -149,7 +149,7 @@ impl Submission {
 }
 
 fn has_data(f: &Field) -> bool {
-    !matches!(f.kind, FieldKind::PushButton | FieldKind::Signature)
+    !matches!(f.kind, FieldKind::PushButton | FieldKind::Signature) && f.barcode.is_none()
 }
 
 fn filled(f: &Field) -> bool {

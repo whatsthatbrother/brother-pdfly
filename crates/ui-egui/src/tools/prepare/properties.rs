@@ -257,6 +257,9 @@ fn alignment(ui: &mut egui::Ui, quadding: &mut i64) {
 
 fn options_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
     use pdfcraft_engine::field_flags as ff;
+    if let Some(barcode) = d.barcode.as_mut() {
+        return super::tabs::barcode_options(ui, barcode);
+    }
     match d.kind {
         FormFieldKind::PushButton => text_row(ui, "caption", tl!("Label"), &mut d.caption),
         FormFieldKind::Text => {

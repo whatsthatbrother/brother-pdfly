@@ -467,7 +467,7 @@ fn stroke_op(fill: &str) -> String {
 
 /// Background and border from `/MK` and `/BS`; returns (content, border width). A round XFA
 /// check button's ([`is_round`]) are a circle inside the widget instead of its rectangle.
-fn frame(doc: &Document, wd: &Dict, w: f64, h: f64) -> (String, f64) {
+pub(crate) fn frame(doc: &Document, wd: &Dict, w: f64, h: f64) -> (String, f64) {
     let mk = wd.get(b"MK").map(|m| doc.resolve(m)).and_then(|m| m.as_dict().cloned());
     let mut c = String::new();
     if is_round(doc, wd) {
@@ -780,6 +780,8 @@ pub enum Overflow {
     Tall { lines: usize, room: usize, size: f64 },
     /// One line `height` points high (ascent to descent), with `room` for it, at `size` points.
     High { height: f64, room: f64, size: f64 },
+    /// More than a barcode of its size can hold.
+    Barcode,
 }
 
 impl std::fmt::Display for Overflow {
@@ -789,6 +791,7 @@ impl std::fmt::Display for Overflow {
                 write!(f, "the value does not fit: {} pt wide at {} pt, room for {} pt", fmt(*width), fmt(*size), fmt(*room))
             }
             Self::Tall { lines, room, size } => write!(f, "the value does not fit: {lines} lines at {} pt, room for {room}", fmt(*size)),
+            Self::Barcode => write!(f, "the data doesn't fit the barcode: make the field larger, or put less in it"),
             Self::High { height, room, size } => {
                 write!(f, "the value does not fit: {} pt high at {} pt, room for {} pt", fmt(*height), fmt(*size), fmt(*room))
             }
@@ -835,6 +838,14 @@ pub(crate) fn thai_refusal(doc: &Document, f: &Field, text: &str) -> Option<Stri
 
 /// [`field_appearance_drawn`], and whether the text drawn is cut off by the box.
 fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String], format: bool) -> (Stream, Option<char>, Option<Overflow>) {
+    let Some(barcode) = f.barcode else { return text_appearance_fit(doc, f, w, values, format) };
+    let widget = doc.get(w.obj);
+    let text = values.first().map(String::as_str).unwrap_or_default();
+    let (stream, cut) = crate::barcode::appearance(doc, widget.as_dict().unwrap_or(&Dict::new()), w.rect, barcode, text);
+    (stream, None, cut.then_some(Overflow::Barcode))
+}
+
+fn text_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String], format: bool) -> (Stream, Option<char>, Option<Overflow>) {
     let wobj = doc.get(w.obj);
     let wd = wobj.as_dict().cloned().unwrap_or_default();
     // The Format event: what is shown, not what is stored.

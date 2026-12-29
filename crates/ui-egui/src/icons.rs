@@ -84,6 +84,7 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("pin-off"),
     icon!("presentation"),
     icon!("printer"),
+    icon!("qr-code"),
     icon!("replace"),
     icon!("reply"),
     icon!("rows-3"),

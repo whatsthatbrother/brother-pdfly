@@ -625,13 +625,18 @@ pub fn tools() -> Vec<ToolDef> {
         t(
             "form_add_field",
             "Prepare form: add a field",
-            "Add a form field on a page. type: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature. rect in points from the top-left of the displayed page [x0, y0, x1, y1]. name defaults to Acrobat's next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1); a dotted name such as MASTER.first makes the field first under the parent field MASTER. Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
+            "Add a form field on a page. type: text, date, checkbox, radio, combo, list, button, image (a picture placeholder; fill it with form_set_image), signature, barcode (a text field drawn as a symbology: qr, the default, pdf417 or data_matrix; it holds the values of barcode_fields, by default every field the form has now, under their names unless barcode_names is false, or barcode_text, or what barcode_script sets event.value to; it is drawn again when they change). rect in points from the top-left of the displayed page [x0, y0, x1, y1]. name defaults to Acrobat's next free name (Text1, Check Box1, Group1, Dropdown1, List Box1, Button1, Image1, Signature1, Date1); a dotted name such as MASTER.first makes the field first under the parent field MASTER. Radio buttons join the radio group named by group (a new group otherwise) with the export value export. Returns the field's name. Undoable.",
         )
         .with(schema(
             json!({
                 "doc": doc(),
                 "page": { "type": "integer", "minimum": 1 },
-                "type": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "combo", "list", "button", "image", "signature"] },
+                "type": { "type": "string", "enum": ["text", "date", "checkbox", "radio", "combo", "list", "button", "image", "signature", "barcode"] },
+                "symbology": { "type": "string", "enum": ["qr", "pdf417", "data_matrix"], "description": "Barcode fields." },
+                "barcode_fields": { "type": "array", "items": { "type": "string" }, "description": "Barcode fields: the fields whose values it holds." },
+                "barcode_names": { "type": "boolean", "description": "With barcode_fields: a line with their names first (default true)." },
+                "barcode_text": { "type": "string", "description": "Barcode fields: a fixed text or web address." },
+                "barcode_script": { "type": "string", "description": "Barcode fields: a calculation script of your own that sets event.value." },
                 "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
                 "name": { "type": "string" },
                 "multiline": { "type": "boolean" },
@@ -715,6 +720,11 @@ pub fn tools() -> Vec<ToolDef> {
                 "caption": { "type": "string", "description": "Normal push-button label; an empty string clears it. Requires a single field." },
                 "widget": { "type": "integer", "minimum": 1, "description": "Widget whose caption, export value or check_style changes (1-based). Caption and export_value change widget 1 without it; check_style changes every widget. See form_fields.captions, export_values and check_styles." },
                 "read_only": { "type": "boolean" },
+                "symbology": { "type": "string", "enum": ["qr", "pdf417", "data_matrix"], "description": "Barcode fields." },
+                "barcode_fields": { "type": "array", "items": { "type": "string" }, "description": "Barcode fields: the fields whose values it holds." },
+                "barcode_names": { "type": "boolean", "description": "With barcode_fields: a line with their names first (default true)." },
+                "barcode_text": { "type": "string", "description": "Barcode fields: a fixed text or web address." },
+                "barcode_script": { "type": "string", "description": "Barcode fields: a calculation script of your own that sets event.value." },
                 "required": { "type": "boolean" },
                 "multiline": { "type": "boolean" },
                 "max_length": { "type": "integer", "minimum": 0 },

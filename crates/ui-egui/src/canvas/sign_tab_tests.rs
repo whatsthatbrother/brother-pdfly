@@ -76,6 +76,7 @@ fn field(name: &str, page: usize, rect: [f64; 4]) -> FormField {
         }],
         actions: Default::default(),
         button: None,
+        barcode: None,
     }
 }
 

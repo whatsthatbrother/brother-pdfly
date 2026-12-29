@@ -40,10 +40,11 @@ pub enum FieldTool {
     Button,
     Image,
     Date,
+    Barcode,
     Signature,
 }
 
-pub const FIELD_TOOLS: [FieldTool; 10] = [
+pub const FIELD_TOOLS: [FieldTool; 11] = [
     FieldTool::Text,
     FieldTool::TextTable,
     FieldTool::CheckBox,
@@ -53,6 +54,7 @@ pub const FIELD_TOOLS: [FieldTool; 10] = [
     FieldTool::Button,
     FieldTool::Image,
     FieldTool::Date,
+    FieldTool::Barcode,
     FieldTool::Signature,
 ];
 
@@ -68,6 +70,7 @@ impl FieldTool {
             FieldTool::Button => "form.add.button",
             FieldTool::Image => "form.add.image",
             FieldTool::Date => "form.add.date",
+            FieldTool::Barcode => "form.add.barcode",
             FieldTool::Signature => "form.add.signature",
         }
     }
@@ -87,6 +90,7 @@ impl FieldTool {
             FieldTool::Button => "Button",
             FieldTool::Image => "Image field",
             FieldTool::Date => "Date field",
+            FieldTool::Barcode => "Barcode",
             FieldTool::Signature => "Digital signature",
         }
     }
@@ -112,6 +116,8 @@ impl FieldTool {
             FieldTool::Button => NewField::Button { caption: String::new() },
             FieldTool::Image => NewField::Image,
             FieldTool::Date => NewField::Date,
+            // Of every field the form has; its properties choose.
+            FieldTool::Barcode => NewField::Barcode { symbology: pdfcraft_engine::Symbology::QrCode, data: None },
             FieldTool::Signature => NewField::Signature,
         }
     }
@@ -124,6 +130,7 @@ impl FieldTool {
             FieldTool::List => (144.0, 54.0),
             FieldTool::Button => (72.0, 22.0),
             FieldTool::Image => (144.0, 108.0),
+            FieldTool::Barcode => (108.0, 108.0),
             FieldTool::Signature => (180.0, 36.0),
             FieldTool::Date => (108.0, 22.0),
             FieldTool::Text | FieldTool::Combo => (144.0, 22.0),
@@ -181,6 +188,8 @@ pub struct PrepareView {
     gesture: Gesture,
     /// A plain press on a group member narrows it only if that press ends as a click.
     narrow_on_release: Option<(String, usize)>,
+    /// The barcode fields whose data doesn't fit, as they were last told of.
+    pub(crate) full_barcodes: Vec<String>,
     outcome: PrepareOutcome,
 }
 

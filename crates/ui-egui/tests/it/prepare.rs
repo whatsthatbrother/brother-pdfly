@@ -2659,3 +2659,46 @@ fn copied_fields_paste_into_another_document() {
     let first = again.iter().find(|f| f.name == "consent").unwrap();
     assert!((second.widgets[0].rect[0] - first.widgets[0].rect[0] - 18.0).abs() < 0.01);
 }
+
+/// A barcode drawn with its tool holds the form's fields; its properties choose others, or a text, and it can't be typed in.
+#[test]
+fn a_barcode_field_is_drawn_and_told_what_to_hold() {
+    use pdfcraft_engine::{BarcodeData, Symbology};
+    let mut h = harness();
+    let before = names(&h);
+    assert!(h.execute("form.add.barcode"));
+    h.run_steps(2);
+    let (a, b) = (at(&h, 40.0, 220.0), at(&h, 140.0, 320.0));
+    drag(&mut h, a, b);
+    assert_eq!(names(&h).last().map(String::as_str), Some("Barcode1"));
+    let code = |h: &Harness<'static, PdfCraftApp>| {
+        let s = h.state();
+        s.session.get(s.views[0].id).unwrap().form.iter().find(|f| f.name == "Barcode1").unwrap().clone()
+    };
+    let Some(BarcodeData::Fields { names: held, headings: true }) = code(&h).barcode_data() else { panic!("{:?}", code(&h).barcode_data()) };
+    assert!(held.contains(&"city".to_owned()) && held.iter().all(|n| before.contains(n)), "{held:?}");
+
+    open_props(&mut h, "Barcode1");
+    tab(&mut h, "Options");
+    pick(&mut h, "Barcode:", "Data Matrix");
+    h.get_by_label("Field values").click();
+    h.run_steps(2);
+    h.get_by_label("city").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let now = code(&h);
+    assert_eq!(now.barcode.unwrap().symbology, Symbology::DataMatrix);
+    let rest: Vec<String> = held.into_iter().filter(|n| n != "city").collect();
+    assert_eq!(now.barcode_data(), Some(BarcodeData::Fields { names: rest, headings: false }));
+
+    open_props(&mut h, "Barcode1");
+    tab(&mut h, "Options");
+    h.get_by_label("A text or web address").click();
+    h.run_steps(2);
+    retype_box(&mut h, "Text:", "https://example.org");
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    assert_eq!(code(&h).barcode_data(), Some(BarcodeData::Text("https://example.org".into())));
+    assert!(code(&h).read_only());
+}

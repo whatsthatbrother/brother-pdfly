@@ -1,0 +1,19 @@
+[package]
+name = "pdfcraft-barcode"
+description = "Two-dimensional barcodes for form fields: PDF417, QR Code and Data Matrix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# QR Code (MIT, no dependencies of its own).
+qrcodegen = "1.8"
+# Data Matrix ECC 200 (MIT OR Apache-2.0).
+datamatrix = "0.4"
+
+[dev-dependencies]
+# Reads the symbols back, with code that shares nothing with what writes them (Apache-2.0).
+rxing = { version = "0.9", default-features = false, features = ["qrcode", "datamatrix", "pdf417", "decoders", "encoding_rs"] }

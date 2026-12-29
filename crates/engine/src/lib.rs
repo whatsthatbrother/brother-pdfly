@@ -131,11 +131,11 @@ pub use pdfcraft_edit::{
     SpotsConverted, WATERMARK_PLACES, Watermark, ink_rename_refusal, spot_selection_refusal, watermark_anchor,
 };
 pub use pdfcraft_forms::{
-    BorderStyle, CalculatedField, CalculationIssue, CalculationOrder, CheckStyle, DocumentAction, DocumentTrigger, Field as FormField, FieldAction,
-    FieldChange, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook, LookPatch as FieldLookPatch, NewField, Submission,
-    SubmitFormat, TabOrder, Trigger as FieldTrigger, Widget as FormWidget, af as form_scripts, appearance as form_appearance,
-    appearance::auto_text_size_by as field_auto_text_size_by, appearance::comb_auto_text_size as field_comb_auto_text_size,
-    calculations_changed as form_calculations_changed, flags as field_flags,
+    Barcode, BarcodeData, BarcodeProps, BorderStyle, CalculatedField, CalculationIssue, CalculationOrder, CheckStyle, DocumentAction,
+    DocumentTrigger, Field as FormField, FieldAction, FieldChange, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook,
+    LookPatch as FieldLookPatch, NewField, Submission, SubmitFormat, Symbology, TabOrder, Trigger as FieldTrigger, Widget as FormWidget,
+    af as form_scripts, appearance as form_appearance, appearance::auto_text_size_by as field_auto_text_size_by,
+    appearance::comb_auto_text_size as field_comb_auto_text_size, calculations_changed as form_calculations_changed, flags as field_flags,
 };
 
 pub use pdfcraft_a11y as a11y;

@@ -245,6 +245,26 @@ impl PdfCraftApp {
     /// Apply an edit to the document of tab `i`, which need not be the active one (the old half
     /// of a side-by-side comparison), returning why it failed (already shown to the user).
     fn try_apply_edit_at(&mut self, ctx: &egui::Context, i: usize, edit: Edit) -> Result<(), pdfcraft_engine::EditError> {
+        let id = self.views.get(i).map(|v| v.id);
+        let done = self.apply_edit_in_tab(ctx, i, edit);
+        if let Some(id) = id.filter(|_| done.is_ok()) {
+            self.tell_of_full_barcodes(id);
+        }
+        done
+    }
+
+    /// Says when the data of a barcode has become too much for it: it is grey from then on, and the page doesn't say why.
+    fn tell_of_full_barcodes(&mut self, id: pdfcraft_engine::DocId) {
+        let Some(doc) = self.session.get(id) else { return };
+        let full = doc.full_barcodes();
+        let Some(view) = self.views.iter_mut().find(|v| v.id == id) else { return };
+        let known = std::mem::replace(&mut view.session.prepare.full_barcodes, full.clone());
+        if let Some(name) = full.iter().find(|name| !known.contains(name)) {
+            self.notify_fmt("The data doesn't fit the barcode {name}, so it is empty. Make the field larger, or put less in it.", &[("name", name)]);
+        }
+    }
+
+    fn apply_edit_in_tab(&mut self, ctx: &egui::Context, i: usize, edit: Edit) -> Result<(), pdfcraft_engine::EditError> {
         let Some(id) = self.views.get(i).map(|v| v.id) else { return Err(pdfcraft_engine::EditError::NoDocument) };
         // Taken whatever happens to this edit, so it never carries over to another.
         let across_pages = std::mem::take(&mut self.views[i].session.marks_across_pages).filter(|_| annotated_pages(&edit).is_some());

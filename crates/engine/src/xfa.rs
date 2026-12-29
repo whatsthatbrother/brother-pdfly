@@ -2219,6 +2219,7 @@ mod tests {
             widgets: Vec::new(),
             actions: pdfcraft_forms::af::Actions::default(),
             button: None,
+            barcode: None,
         }
     }
 

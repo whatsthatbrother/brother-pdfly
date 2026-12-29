@@ -14,6 +14,10 @@ Both licence texts and PdfCraft's [NOTICE](NOTICE) are kept unchanged in meaning
 bundled third-party material (fonts, icons, models; author, source, licence, SHA-256) is in
 [ATTRIBUTION.md](ATTRIBUTION.md), generated from [ATTRIBUTION.toml](ATTRIBUTION.toml).
 
+Beside what the per-file list names: the QR codes are made with `qrcodegen` (MIT) and the Data Matrix codes with `datamatrix`
+(MIT OR Apache-2.0), both unmodified; the PDF417 patterns are data from the `pdf417` crate (MIT,
+[licenses/pdf417-LICENSE.txt](licenses/pdf417-LICENSE.txt)).
+
 Brother Pdfly is not made, endorsed or supported by the ArtCraft Team. It ships none of the ArtCraft
 trademarks: the ArtCraft name, wordmark and logos (PdfCraft's `docs/brand/`) were removed, as their
 licence requires of modified versions.

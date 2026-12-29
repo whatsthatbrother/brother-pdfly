@@ -113,6 +113,16 @@ fn calculate_action(c: &crate::af::Calculate) -> Option<Object> {
 
 /// Change a field's properties (General and Options tabs) and redraw it.
 pub fn set_props(doc: &mut Document, name: &str, props: &FieldProps) -> Result<String, FormError> {
+    if let Some(barcode) = &props.barcode {
+        let f = fields(doc).into_iter().find(|f| f.name == name).ok_or_else(|| FormError::NoSuchField(name.into()))?;
+        if f.locked() && props.locked != Some(false) {
+            return invalid(format!("{name} is locked: unlock it first"));
+        }
+        let more = crate::barcode::set(doc, &f, barcode)?;
+        let calculate = more.calculate.or_else(|| props.calculate.clone());
+        let default_value = more.default_value.or_else(|| props.default_value.clone());
+        return set_props_target(doc, name, None, &FieldProps { calculate, default_value, barcode: None, ..props.clone() });
+    }
     set_props_target(doc, name, None, props)
 }
 
@@ -524,6 +534,7 @@ fn apply_widget_style_props(doc: &mut Document, f: &Field, name: &str, props: &F
             return invalid("the field is too small");
         }
         doc.update_dict(w.obj, |d| d.set(b"Rect".to_vec(), Object::Array(r.iter().map(|v| Object::Real(*v)).collect())))?;
+        crate::barcode::resized(doc, w, r)?;
     }
     Ok(())
 }

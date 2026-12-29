@@ -957,6 +957,12 @@ impl Document {
         f.widgets.iter().find_map(|w| pdfcraft_forms::appearance::value_overflow(&e.cos, f, w).map(|o| (w.page, o)))
     }
 
+    /// The barcode fields whose data is more than their size can hold, which show no barcode.
+    pub fn full_barcodes(&self) -> Vec<String> {
+        let barcodes = self.form.iter().filter(|f| f.barcode.is_some());
+        barcodes.filter(|f| self.field_overflow(&f.name).is_some()).map(|f| f.name.clone()).collect()
+    }
+
     /// Remove Hidden Information: what each category would remove.
     pub fn hidden_info(&self) -> Vec<(Hidden, usize)> {
         self.editor.as_ref().map(|e| pdfcraft_redact::sanitize::scan(&e.cos)).unwrap_or_default()

@@ -81,11 +81,15 @@ pub(crate) fn open(app: &mut PdfCraftApp, name: &str, widget: usize, tab: FieldT
     d.mixed_marks = styles.iter().any(|s| Some(s) != styles.first());
     let others: Vec<String> = doc.form.iter().filter(|x| x.name != name).map(|x| x.name.clone()).collect();
     d.others = others.clone();
+    if let Some(barcode) = d.barcode.as_mut() {
+        barcode.choices = doc.form.iter().filter(|f| f.fits_barcode()).map(|f| f.name.clone()).collect();
+    }
     d.actions = doc.field_actions(name);
     if let Some(o) = d.original.as_mut() {
         o.look = d.look;
         o.check_style = d.check_style;
         o.others = others;
+        o.barcode = d.barcode.clone();
         o.actions = d.actions.clone();
     }
     let dialog = FieldPropsDialog::new(d, app.recent_colours.clone());
@@ -259,6 +263,7 @@ impl StackDialog for FieldPropsDialog {
             "validate": format!("{:?}", d.validate),
             "calculate": format!("{:?}", d.calculate),
             "script_refused": d.script_refused,
+            "barcode": d.barcode.as_ref().map(|b| json!({ "symbology": b.symbology.id(), "holds": format!("{:?}", b.kind), "fields": b.fields, "text": b.text })),
             "actions": d.actions.iter().map(|(t, a)| json!({ "trigger": t.label(), "action": a.describe() })).collect::<Vec<_>>(),
         }))
     }

@@ -9077,3 +9077,36 @@ fn a_submit_action_reads_back_whole_and_picks_its_fields() {
     doc.update_dict(name, |d| d.set(b"Ff".to_vec(), Object::Int(i64::from(flags::NO_EXPORT)))).unwrap();
     assert!(sent(&doc, &action).is_empty());
 }
+
+/// A barcode's script gives its fields back whatever their names hold, and one that was changed by hand is left as a script.
+#[test]
+fn a_barcodes_fields_are_read_back_from_its_script() {
+    let mut doc = fixture();
+    let data = BarcodeData::Fields { names: vec!["name".into(), "a \"b\" \\ c]".into(), "é\n\u{2028}, [\"x".into()], headings: false };
+    let kind = NewField::Barcode { symbology: Symbology::Pdf417, data: Some(data.clone()) };
+    add_field(&mut doc, 0, [50.0, 100.0, 250.0, 180.0], &kind, Some("code")).unwrap();
+    let code = |doc: &Document| field(&fields(doc), "code").clone();
+    assert_eq!(code(&doc).barcode_data(), Some(data));
+    let Some(js) = code(&doc).actions.scripts.calculate else { panic!("no script") };
+    let edited = js.replace("join(\"\\t\")", "join(\";\")");
+    assert_ne!(js, edited);
+    let props = FieldProps { calculate: Some(crate::af::Calculate::Custom(edited.clone())), ..FieldProps::default() };
+    set_props(&mut doc, "code", &props).unwrap();
+    assert_eq!(code(&doc).barcode_data(), Some(BarcodeData::Script(edited)));
+}
+
+/// A barcode field with a `/PMD` as another program writes it: no value is typed in it, and it isn't sent with the form.
+#[test]
+fn a_barcode_of_another_program_is_known_and_takes_no_typing() {
+    let mut doc = fixture();
+    let name = field(&fields(&doc), "name").obj;
+    let mut pmd = Dict::new();
+    pmd.set(b"Symbology".to_vec(), Object::name("QRCode"));
+    pmd.set(b"ECC".to_vec(), Object::Real(3.0));
+    doc.update_dict(name, |d| d.set(b"PMD".to_vec(), Object::Dict(pmd))).unwrap();
+    let all = fields(&doc);
+    let f = field(&all, "name");
+    assert_eq!(f.barcode, Some(Barcode { symbology: Symbology::QrCode, level: Some(3) }));
+    assert!(f.read_only() && !f.fits_barcode());
+    assert!(!Submission { flags: Submission::EMPTY, ..Submission::web("") }.sent(&all).iter().any(|f| f.name == "name"));
+}

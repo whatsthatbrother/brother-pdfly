@@ -5212,11 +5212,11 @@ title = "Barcode fields (PDF417, QR, Data Matrix)"
 area = "F"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["form.add.barcode"]
+tools = ["form_add_field", "form_set_props", "form_fields"]
+evidence = ["crates/barcode/tests/it/main.rs::every_kind_reads_back_what_it_was_given", "crates/automation/tests/it/automation.rs::barcode_fields_through_tools", "crates/ui-egui/tests/it/prepare.rs::a_barcode_field_is_drawn_and_told_what_to_hold", "crates/forms/src/tests.rs::a_barcodes_fields_are_read_back_from_its_script", "crates/forms/src/tests.rs::a_barcode_of_another_program_is_known_and_takes_no_typing"]
+notes = "Holds the values of chosen fields (with their names or without), a text, or what a script gives; drawn again as they change; a field too small for its data stays grey and says so. Missing: captions, a chosen size of module, sets of barcode settings, compressed data; not tried with a scanner or in Acrobat."
 
 [[feature]]
 id = "form.props-general"

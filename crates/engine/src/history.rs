@@ -43,6 +43,9 @@ pub(crate) fn uses_scripts(edit: &Edit) -> bool {
         | Edit::ApplyScriptChanges { .. }
         | Edit::SetFieldScript { .. }
         | Edit::SetCalculationOrder { .. } => true,
+        // A barcode gathers its data with a script.
+        Edit::AddField { kind, .. } => kind.is_barcode(),
+        Edit::SetFieldProps { props, .. } => props.barcode.is_some(),
         Edit::Batch { edits, .. } => edits.iter().any(uses_scripts),
         _ => false,
     }

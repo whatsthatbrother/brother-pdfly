@@ -1,8 +1,8 @@
 use super::look::redraw_field;
 use super::tree::{add_to_page, attach, clash, detach, ensure_form, free_name, inherited, name_parts, top_names};
 use super::{
-    Dict, Document, Field, FieldKind, FormError, MIN_FIELD_SIDE, NewField, ObjRef, Object, PdfString, Widget, appearance, fields, flags, invalid,
-    page_refs, rgb,
+    BarcodeData, BarcodeProps, Dict, Document, Field, FieldKind, FieldProps, FormError, MIN_FIELD_SIDE, NewField, ObjRef, Object, PdfString, Widget,
+    appearance, fields, flags, invalid, page_refs, rgb,
 };
 
 fn widget_dict(page: ObjRef, rect: [f64; 4]) -> Dict {
@@ -136,6 +136,7 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
         NewField::Signature => {
             w.set(b"FT".to_vec(), Object::name("Sig"));
         }
+        NewField::Barcode { symbology, .. } => crate::barcode::make(&mut w, *symbology, rect),
     }
     let widget = doc.add(Object::Dict(w));
     match kind {
@@ -183,6 +184,11 @@ pub fn add_field(doc: &mut Document, page: usize, rect: [f64; 4], kind: &NewFiel
         _ => attach(doc, af, widget, &parts)?,
     }
     add_to_page(doc, page_ref, widget)?;
+    if let NewField::Barcode { data, .. } = kind {
+        let every = || BarcodeData::Fields { names: existing.iter().filter(|f| f.fits_barcode()).map(|f| f.name.clone()).collect(), headings: true };
+        let data = Some(data.clone().unwrap_or_else(every));
+        super::set_props(doc, &field_name, &FieldProps { barcode: Some(BarcodeProps { data, symbology: None }), ..FieldProps::default() })?;
+    }
     redraw_field(doc, &field_name)?;
     Ok(field_name)
 }

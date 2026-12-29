@@ -31,6 +31,8 @@ pub use look::{
 };
 pub(crate) use tree::{ensure_form, form_fonts_as_objects};
 
+use crate::{BarcodeData, BarcodeProps, Symbology};
+
 /// The smallest width and height of a field's widget, in points: a smaller one is refused.
 pub const MIN_FIELD_SIDE: f64 = 4.0;
 
@@ -63,9 +65,18 @@ pub enum NewField {
     /// An image field: an icon-only push button that asks for a picture when clicked.
     Image,
     Signature,
+    /// A barcode of `data`, or of every field the form has now.
+    Barcode {
+        symbology: Symbology,
+        data: Option<BarcodeData>,
+    },
 }
 
 impl NewField {
+    pub fn is_barcode(&self) -> bool {
+        matches!(self, NewField::Barcode { .. })
+    }
+
     fn base_name(&self) -> &'static str {
         match self {
             NewField::Text { .. } => "Text",
@@ -77,6 +88,7 @@ impl NewField {
             NewField::Button { .. } => "Button",
             NewField::Image => "Image",
             NewField::Signature => "Signature",
+            NewField::Barcode { .. } => "Barcode",
         }
     }
 }
@@ -134,6 +146,8 @@ pub struct FieldProps {
     /// turns the annotation relative to the page, and its `/Rect` stays in default user space), so
     /// a tall field turned 90 degrees holds text running up its long side.
     pub rotation: Option<(usize, i64)>,
+    /// Barcode fields: the kind of barcode and what it holds.
+    pub barcode: Option<BarcodeProps>,
 }
 
 /// A [`FormError::Invalid`] with message `m`.

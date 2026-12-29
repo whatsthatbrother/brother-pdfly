@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Barcode fields**: Prepare form ▸ Barcode adds a QR Code, PDF417 or Data Matrix. It holds the values of the fields you choose and follows
+  them as they are filled in, or a text such as a web address.
 - **Sending a form**: a form's Submit button works. Brother Pdfly shows where the form goes and what is in it, and sends it only after your yes;
   you can save the data as a file instead. Field Properties ▸ Actions chooses the format.
 - **Document actions**: a document can be given JavaScript to run before it is closed, saved or printed, and after it was.

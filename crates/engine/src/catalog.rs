@@ -370,6 +370,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                     item("Button", "square", "form.add.button", Ready),
                     item("Image field", "image", "form.add.image", Ready),
                     item("Date field", "clock-3", "form.add.date", Ready),
+                    item("Barcode", "qr-code", "form.add.barcode", Ready),
                     item("Digital signature", "signature", "form.add.signature", Ready),
                 ],
             },

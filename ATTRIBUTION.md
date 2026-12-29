@@ -4,10 +4,12 @@
 
 Every asset Brother Pdfly includes, bundles or uses to build its published material, with its author, source and licence. The policy is in [AGENTS.md](AGENTS.md) §1. The machine-readable list, with the SHA-256 of every asset, is [ATTRIBUTION.toml](ATTRIBUTION.toml). Licence texts are kept beside the assets and summarised in [NOTICE](NOTICE).
 
-## In this repository (158)
+## In this repository (160)
 
 | Asset | Title | Author | Licence | Source | Used for |
 |---|---|---|---|---|---|
+| `assets/icons/qr-code.svg` | Lucide icon "qr-code" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/qr-code.svg) | UI icon, embedded via crates/ui-egui/src/icons.rs |
+| `crates/barcode/src/patterns.rs` | PDF417 codeword patterns (as a Rust table) | Sofiane (pdf417 crate); the patterns themselves are defined by ISO/IEC 15438 | MIT | HL_TO_LL of the pdf417 crate 0.2.1, src/tables.rs (https://github.com/Sofiman/pdf417), reformatted into one row for each cluster; each pattern is checked against the standard's rule by the test in crates/barcode/src/pdf417.rs. Data only. The MIT notice is kept in the file header. | Draws PDF417 barcode fields |
 | `assets/icons/accessibility.svg` | Lucide icon "accessibility" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/accessibility.svg) | UI icon, embedded via crates/ui-egui/src/icons.rs |
 | `assets/icons/square-terminal.svg` | Lucide icon "square-terminal" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/square-terminal.svg) | UI icon, embedded via crates/ui-egui/src/icons.rs |
 | `assets/icons/file-code.svg` | Lucide icon "file-code" | Lucide Contributors (portions Cole Bemis, Feather) | ISC AND MIT | https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/file-code.svg) | UI icon, embedded via crates/ui-egui/src/icons.rs |

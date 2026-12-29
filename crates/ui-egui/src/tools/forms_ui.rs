@@ -1154,6 +1154,7 @@ mod tests {
             }],
             actions: Default::default(),
             button: None,
+            barcode: None,
         }
     }
 

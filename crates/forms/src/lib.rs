@@ -20,6 +20,7 @@ mod actions;
 pub mod af;
 pub mod appearance;
 mod author;
+mod barcode;
 mod calc_order;
 pub mod detect;
 mod scripting;
@@ -31,7 +32,9 @@ pub use author::{
     copyable_widget, delete_field, delete_field_object, delete_widget, duplicate_field, look, name_for_copy, paste_field, redraw_field,
     redraw_fields, set_button_icon, set_button_icon_target, set_props,
 };
+pub use barcode::{Barcode, BarcodeData, BarcodeProps};
 pub use calc_order::{CalculatedField, CalculationIssue, CalculationOrder, calculation_order, set_calculation_order};
+pub use pdfcraft_barcode::Symbology;
 pub use scripting::{
     DocumentTrigger, FieldChange, FieldEvent, NoScripts, PageEvent, PageScript, ScriptResult, Scripts, apply_script_changes, document_action_scripts,
     document_scripts, document_scripts_named, page_scripts, set_document_script, set_field_script,
@@ -193,6 +196,8 @@ pub struct Field {
     pub actions: af::Actions,
     /// Push buttons: what a click does.
     pub button: Option<af::ButtonAction>,
+    /// Text fields: the value is drawn as this barcode.
+    pub barcode: Option<Barcode>,
 }
 
 impl Field {
@@ -206,8 +211,9 @@ impl Field {
         self.has(flags::COMB) && !self.has(flags::MULTILINE) && !self.has(flags::PASSWORD) && self.max_len.is_some_and(|m| m > 0)
     }
 
+    /// Nobody types in it: a barcode's value comes from other fields or its author.
     pub fn read_only(&self) -> bool {
-        self.has(flags::READ_ONLY)
+        self.has(flags::READ_ONLY) || self.barcode.is_some()
     }
 
     /// Locked (Field Properties ▸ General ▸ Locked): its properties can't be changed.

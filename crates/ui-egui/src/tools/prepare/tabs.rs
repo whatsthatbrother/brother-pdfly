@@ -13,7 +13,7 @@ use craft::ui::list::{List, ListRow, RowEvent, TrailingFace, TrailingPart};
 use craft::ui::runtime::env::Label;
 use craft::ui::text::TextField;
 
-use super::draft::{ACTION_KINDS, ActionDraft, FieldDraft};
+use super::draft::{ACTION_KINDS, ActionDraft, BarcodeDraft, BarcodeKind, FieldDraft};
 use super::properties::{check, code_row, count_row, note, select_row, text_row};
 use super::{CalcOp, Calculate, DATE_PRESETS, Format, TIME_PRESETS, Validate, format_value};
 
@@ -409,6 +409,48 @@ pub(super) fn calculate_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
     if !matches!(d.calculate, Calculate::Custom(_)) {
         d.script_refused = false;
     }
+}
+
+/// The Options tab of a barcode field: its kind, and the fields, text or script it holds.
+pub(super) fn barcode_options(ui: &mut egui::Ui, d: &mut BarcodeDraft) {
+    use pdfcraft_engine::Symbology;
+    let kinds: Vec<Entry<Symbology>> = Symbology::ALL.iter().map(|s| Entry::new(*s, s.label())).collect();
+    select_row(ui, "barcode-kind", tl!("Barcode:"), &mut d.symbology, &kinds);
+    let options = [
+        (BarcodeKind::NamesAndValues, tl!("Field names and values")),
+        (BarcodeKind::Values, tl!("Field values")),
+        (BarcodeKind::Text, tl!("A text or web address")),
+        (BarcodeKind::Script, tl!("Custom calculation script:")),
+    ];
+    let mut kind = d.kind;
+    radios(ui, tl!("It holds"), &mut kind, &options, |ui, shown| match shown {
+        BarcodeKind::NamesAndValues | BarcodeKind::Values => barcode_fields(ui, d),
+        BarcodeKind::Text => code_row(ui, "barcode-text", tl!("Text:"), &mut d.text, 2, SCRIPT_LINES),
+        BarcodeKind::Script => code_row(ui, "barcode-script", tl!("Script:"), &mut d.script, 4, SCRIPT_LINES),
+    });
+    d.kind = kind;
+}
+
+/// The fields a barcode holds, ticked in the list of those it can.
+fn barcode_fields(ui: &mut egui::Ui, d: &mut BarcodeDraft) {
+    let (choices, fields) = (&d.choices, &mut d.fields);
+    if choices.is_empty() {
+        note(ui, tl!("The form has no other fields yet."));
+        return;
+    }
+    Stack::new().scroll(Scroll::vertical()).show(ui, |ui, _| {
+        for name in choices {
+            let mut on = fields.contains(name);
+            if check(ui, name, &mut on, true) {
+                fields.retain(|f| f != name);
+                if on {
+                    fields.push(name.clone());
+                }
+                // In the form's order, whichever was ticked first.
+                fields.sort_by_key(|f| choices.iter().position(|c| c == f));
+            }
+        }
+    });
 }
 
 /// The most lines a script box (Calculate's custom script, an Actions script) grows to before its text scrolls

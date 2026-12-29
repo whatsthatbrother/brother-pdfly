@@ -705,6 +705,24 @@ fn run_flatten(doc: &mut pdfcraft_cos::Document, comments: bool, fields: bool, c
     Ok(())
 }
 
+/// After a field was made or its properties changed. A `barcode` gets its data, which its calculation script gathers.
+fn field_authored(doc: &mut pdfcraft_cos::Document, cx: &mut EditCtx, barcode: bool) -> Result<(), EditError> {
+    invalidate_form_script_snapshot(cx);
+    if !barcode {
+        return Ok(());
+    }
+    match cx.js.as_mut() {
+        Some(js) => {
+            js.invalidate_calculations();
+            pdfcraft_forms::recalculate_with(doc, js)?;
+        }
+        None => {
+            pdfcraft_forms::recalculate(doc)?;
+        }
+    }
+    Ok(())
+}
+
 /// Forget cached calculation order and field metadata after changing the form structure.
 fn invalidate_form_script_snapshot(cx: &mut EditCtx) {
     if let Some(js) = cx.js.as_mut() {
@@ -1121,11 +1139,11 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::AddField { page, rect, kind, name } => {
             pdfcraft_forms::add_field(doc, *page, *rect, kind, name.as_deref())?;
-            invalidate_form_script_snapshot(cx);
+            field_authored(doc, cx, kind.is_barcode())?;
         }
         Edit::SetFieldProps { name, props } => {
             pdfcraft_forms::set_props(doc, name, props)?;
-            invalidate_form_script_snapshot(cx);
+            field_authored(doc, cx, props.barcode.is_some())?;
         }
         Edit::DuplicateField { name, pages } => {
             if pdfcraft_forms::duplicate_field(doc, name, pages)? == 0 {

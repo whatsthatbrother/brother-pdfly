@@ -754,7 +754,7 @@ fn walk(
     let button = (inh.ft.as_deref() == Some(b"Btn") && inh.ff.unwrap_or(0) & flags::PUSH_BUTTON != 0)
         .then(|| button_action(doc, d, &widget_refs, &mut seen.scripts))
         .flatten();
-    let widgets = widget_refs
+    let widgets: Vec<Widget> = widget_refs
         .into_iter()
         .filter_map(|w| {
             let wo = doc.get(w);
@@ -830,6 +830,10 @@ fn walk(
     if single {
         selected.truncate(1);
     }
+    let barcode = widgets.first().filter(|_| kind == FieldKind::Text).and_then(|w: &Widget| {
+        let widget = doc.get(w.obj);
+        crate::Barcode::read(doc, widget.as_dict()?, Some(d))
+    });
     out.push(Field {
         name: inh.name.clone(),
         obj: r,
@@ -847,6 +851,7 @@ fn walk(
         widgets,
         actions,
         button,
+        barcode,
     });
 }
 

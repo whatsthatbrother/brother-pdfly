@@ -423,6 +423,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("form.add.button", "Add a button", None, None, Modification, "square"),
     c("form.add.image", "Add an image field", None, None, Modification, "image"),
     c("form.add.date", "Add a date field", None, None, Modification, "clock-3"),
+    c("form.add.barcode", "Add a barcode field", None, None, Modification, "qr-code"),
     c("form.add.signature", "Add a digital signature field", None, None, Modification, "signature"),
     c("sign.digital", "Digitally sign", None, None, Document, "signature"),
     c("sign.certify", "Certify (visible signature)", None, None, Document, "badge-check"),

@@ -118,6 +118,13 @@ sha256 = "b9d2c1d909aa149996fd4c91dcb92b2362a04431640c1d200959da94caf8cde1"
 origin = "https://raw.githubusercontent.com/emilk/egui/0.36.2/crates/epaint_default_fonts/fonts/emoji-icon-font-mit-license.txt"
 
 [[document]]
+source = "licenses/pdf417-LICENSE.txt"
+licences = ["MIT"]
+destination = "licenses/pdf417-LICENSE.txt"
+sha256 = "02b68b1ae442d6fa2a84e3d2aebe31cbf7c42a4a2e1476c1726e38ac5bfe9470"
+origin = "https://static.crates.io/crates/pdf417/pdf417-0.2.1.crate (LICENSE)"
+
+[[document]]
 source = "licenses/prc-rs-LICENSE.txt"
 licences = ["MIT"]
 destination = "licenses/prc-rs-LICENSE.txt"

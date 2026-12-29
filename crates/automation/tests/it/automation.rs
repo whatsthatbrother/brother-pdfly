@@ -11558,6 +11558,53 @@ fn document_actions_and_chains_through_tools() {
     assert_eq!(r["actions"], json!([{ "menu": "NextPage", "trigger": "mouse_up" }, { "trigger": "mouse_up", "url": "https://example.org" }]));
 }
 
+/// A barcode field holds what the other fields say, is drawn again when they change, keeps that in the saved file, and
+/// says when it is too small. What it shows is read off the drawn page by a barcode reader.
+#[test]
+fn barcode_fields_through_tools() {
+    let dir = workdir("barcode-fields");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Order" }))["doc"].as_u64().unwrap();
+    let read = |a: &mut Automation, doc: u64, format: rxing::BarcodeFormat| {
+        let (width, height, pixels) = a.render_pixels(doc, 1, 3.0).unwrap();
+        let luma = pixels.as_ref().as_chunks::<4>().0.iter().map(|p| p[1]).collect();
+        let mut hints = rxing::DecodeHints { TryHarder: Some(true), ..Default::default() };
+        rxing::helpers::detect_in_luma_with_hints(luma, width, height, Some(format), &mut hints).map(|found| found.getText().to_owned()).ok()
+    };
+    for (name, y) in [("Name", 200), ("City", 230)] {
+        ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": "text", "rect": [40, y, 200, y + 20], "name": name }));
+    }
+    let r = ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": "barcode", "rect": [300, 200, 420, 320] }));
+    assert_eq!(r["field"], "Barcode1");
+    ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "Name": "Zoë \"Z\" Hoxha", "City": "Prishtinë" } }));
+    let qr = rxing::BarcodeFormat::QR_CODE;
+    assert_eq!(read(&mut a, doc, qr).as_deref(), Some("Name\tCity\nZoë \"Z\" Hoxha\tPrishtinë"));
+
+    let fields = ok(&mut a, "form_fields", json!({ "doc": doc }));
+    let code = fields["fields"].as_array().unwrap().iter().find(|f| f["name"] == "Barcode1").unwrap().clone();
+    assert_eq!((&code["type"], &code["symbology"], &code["barcode_fields"]), (&json!("barcode"), &json!("qr"), &json!(["Name", "City"])));
+
+    ok(
+        &mut a,
+        "form_set_props",
+        json!({ "doc": doc, "field": "Barcode1", "symbology": "data_matrix", "barcode_fields": ["City"], "barcode_names": false }),
+    );
+    assert_eq!(read(&mut a, doc, rxing::BarcodeFormat::DATA_MATRIX).as_deref(), Some("Prishtinë"));
+
+    ok(
+        &mut a,
+        "form_set_props",
+        json!({ "doc": doc, "field": "Barcode1", "symbology": "pdf417", "barcode_text": "https://example.org/a?b=1", "rect": [300, 200, 500, 260] }),
+    );
+    ok(&mut a, "form_reset", json!({ "doc": doc }));
+    ok(&mut a, "doc_save", json!({ "doc": doc, "path": "coded.pdf" }));
+    let saved = ok(&mut a, "doc_open", json!({ "path": "coded.pdf" }))["doc"].as_u64().unwrap();
+    assert_eq!(read(&mut a, saved, rxing::BarcodeFormat::PDF_417).as_deref(), Some("https://example.org/a?b=1"), "a fixed text outlives a reset");
+
+    let r = ok(&mut a, "form_set_props", json!({ "doc": saved, "field": "Barcode1", "barcode_text": "x".repeat(3000) }));
+    assert!(r["warnings"][0].as_str().unwrap().contains("doesn't fit"), "{r}");
+}
+
 #[test]
 fn what_a_form_would_send_through_tools() {
     let dir = workdir("form-submission");

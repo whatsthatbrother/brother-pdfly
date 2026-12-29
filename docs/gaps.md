@@ -214,6 +214,15 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 74 (2026-12-29), barcode fields, with tests:** Prepare form ▸ Barcode draws a QR Code, PDF417 or Data Matrix that holds what other fields
+  say, a fixed text or web address, or what a script makes, and is drawn again when they change (`crates/barcode`,
+  `crates/forms/src/barcode.rs`). The tests read the codes off the drawn page with a reader (rxing) that shares no code with what draws them. A
+  field with another program's `/PMD` is known as a barcode: it takes no typing, and isn't sent with the form.
+- **Limits of day 74:** not tried with a real scanner, on paper, or in Acrobat. A `/PMD`'s kind and error correction are followed; its size of
+  module, its rows and columns and its caption aren't, and the code fills the field instead, so another program's barcode changes its look when
+  its data does. Data that other programs compress first is not known as such. The code is redrawn by a calculation script, so not with
+  JavaScript turned off. Dates and numbers go in as they are kept, not as they are shown. A field added later isn't in a barcode until its
+  properties say so. XFA forms still show barcodes as text (day 78), and one-dimensional codes (Code 128, EAN) aren't fields.
 - **Day 73 (2026-12-29), sending a form, with tests:** a button's submit action and a script's `submitForm` send the form, each time after a
   question that shows the address, the format and the entries; what was shown is what is sent (`crates/engine/src/submit.rs`,
   `crates/ui-egui/src/workflows/submit_ui.rs`). Web form data, FDF, XFDF or the whole PDF, with the fields the action names; a field marked not
@@ -942,9 +951,8 @@ update the numbers.
 
 ### 15. Forms: JavaScript object model, actions, submit, XFA depth
 
-- **Missing:** the wider Acrobat JavaScript object model (annotations, layers, dialogs), document
-  actions, the Actions tab triggers that run JavaScript, form submission, the debugger, barcode
-  fields, rich-text values; XFA flattening and complete dynamic-form fidelity.
+- **Missing:** the wider Acrobat JavaScript object model (annotations, layers, dialogs), the
+  debugger, rich-text values; XFA flattening and complete dynamic-form fidelity.
 - **Evidence:** `form.js-host` partial, `form.document-actions`, `form.submit-form`,
   `edit.action-javascript`, `form.js-debugger`, `form.xfa-flatten` planned; XFA layout, FormCalc
   and data partial.

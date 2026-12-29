@@ -196,6 +196,40 @@ fn format_json(f: &Format) -> Value {
     }
 }
 
+/// The `symbology`, `barcode_fields` (with `barcode_names`), `barcode_text` and `barcode_script` arguments.
+fn barcode_arg(a: &Args) -> Result<pdfcraft_engine::BarcodeProps> {
+    use pdfcraft_engine::{BarcodeData, BarcodeProps, Symbology};
+    let symbology = match a.opt_str("symbology")? {
+        Some(id) => Some(Symbology::from_id(id).ok_or_else(|| bad(format!("unknown symbology {id:?} (qr, pdf417, data_matrix)")))?),
+        None => None,
+    };
+    let fields = a.get("barcode_fields").map(|_| a.strs("barcode_fields")).transpose()?;
+    let data = match (fields, a.opt_str("barcode_text")?, a.opt_str("barcode_script")?) {
+        (None, None, None) => None,
+        (Some(names), None, None) => {
+            let headings = a.opt_bool("barcode_names")?.unwrap_or(true);
+            Some(BarcodeData::Fields { names: names.into_iter().map(str::to_owned).collect(), headings })
+        }
+        (None, Some(text), None) => Some(BarcodeData::Text(text.to_owned())),
+        (None, None, Some(js)) => Some(BarcodeData::Script(js.to_owned())),
+        _ => return Err(bad("give one of barcode_fields, barcode_text and barcode_script")),
+    };
+    Ok(BarcodeProps { symbology, data })
+}
+
+/// Adds a warning for each barcode that shows nothing because its data doesn't fit.
+fn warn_of_full_barcodes(doc: &pdfcraft_engine::Document, out: &mut Value) {
+    let full = doc.full_barcodes();
+    if full.is_empty() {
+        return;
+    }
+    let texts = full.iter().map(|name| json!(format!("barcode field {name:?} is empty: its data doesn't fit; make it larger, or put less in it")));
+    match out.get_mut("warnings").and_then(Value::as_array_mut) {
+        Some(list) => list.extend(texts),
+        None => out["warnings"] = texts.collect(),
+    }
+}
+
 fn kind_name(k: FormFieldKind) -> &'static str {
     match k {
         FormFieldKind::Text => "text",
@@ -308,7 +342,7 @@ impl Automation {
                 let mut v = json!({
                     "name": f.name,
                     "field_id": pdfcraft_engine::js::field_object_id(f.obj),
-                    "type": kind_name(f.kind),
+                    "type": if f.barcode.is_some() { "barcode" } else { kind_name(f.kind) },
                     "value": match f.kind {
                         FormFieldKind::CheckBox => json!(!f.value.is_empty()),
                         FormFieldKind::List if f.has(field_flags::MULTI_SELECT) => json!(f.value),
@@ -325,6 +359,13 @@ impl Automation {
                 let o = &mut more;
                 if let Some(t) = &f.tooltip {
                     o.insert("tooltip".into(), json!(t));
+                }
+                if let Some(code) = f.barcode {
+                    o.insert("symbology".into(), json!(code.symbology.id()));
+                    if let Some(pdfcraft_engine::BarcodeData::Fields { names, headings }) = f.barcode_data() {
+                        o.insert("barcode_fields".into(), json!(names));
+                        o.insert("barcode_names".into(), json!(headings));
+                    }
                 }
                 if let Some(s) = doc.field_check_style(&f.name) {
                     o.insert("check_style".into(), json!(s.label().to_lowercase()));
@@ -454,6 +495,7 @@ impl Automation {
                 None => out["warnings"] = Value::Array(cut),
             }
         }
+        warn_of_full_barcodes(doc, &mut out);
         Ok(out)
     }
 
@@ -480,6 +522,10 @@ impl Automation {
             "button" => NewField::Button { caption: a.opt_str("caption")?.unwrap_or("").to_owned() },
             "image" => NewField::Image,
             "signature" => NewField::Signature,
+            "barcode" => {
+                let props = barcode_arg(a)?;
+                NewField::Barcode { symbology: props.symbology.unwrap_or(pdfcraft_engine::Symbology::QrCode), data: props.data }
+            }
             t => return Err(ToolError::InvalidArgs(format!("unknown field type {t:?}"))),
         };
         let r: Vec<f64> = a.get("rect").and_then(Value::as_array).map(|x| x.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -502,6 +548,7 @@ impl Automation {
             .find(|n| !before.contains(n))
             .or_else(|| a.opt_str("group").ok().flatten().and_then(|g| doc.form.iter().map(|f| &f.name).find(|n| *n == g)));
         out["field"] = json!(added);
+        warn_of_full_barcodes(doc, &mut out);
         Ok(out)
     }
 
@@ -635,6 +682,7 @@ impl Automation {
         // A rename also renames the field in the formulas that read it.
         let before = if a.get("name").is_some() { Some(self.doc(a)?.form.clone()) } else { None };
         let mut out = self.apply(a, edit)?;
+        warn_of_full_barcodes(self.doc(a)?, &mut out);
         if bulk {
             out["fields"] = json!(names);
         } else {
@@ -670,6 +718,7 @@ impl Automation {
         };
         Ok(FieldProps {
             rect,
+            barcode: Some(barcode_arg(a)?).filter(|b| *b != Default::default()),
             export_value: a
                 .opt_str("export_value")?
                 .map(|value| -> Result<_> {

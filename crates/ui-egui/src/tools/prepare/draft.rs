@@ -79,6 +79,68 @@ impl ActionDraft {
     }
 }
 
+/// What a barcode holds, as the Options tab chooses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BarcodeKind {
+    NamesAndValues,
+    Values,
+    Text,
+    Script,
+}
+
+/// Options tab of a barcode field. What each choice needs is kept while another is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BarcodeDraft {
+    pub symbology: pdfcraft_engine::Symbology,
+    pub kind: BarcodeKind,
+    pub fields: Vec<String>,
+    pub text: String,
+    pub script: String,
+    /// The fields it can hold.
+    pub choices: Vec<String>,
+}
+
+impl BarcodeDraft {
+    fn of(f: &FormField) -> Option<Self> {
+        use pdfcraft_engine::BarcodeData as D;
+        let mut d = Self {
+            symbology: f.barcode?.symbology,
+            kind: BarcodeKind::Text,
+            fields: Vec::new(),
+            text: String::new(),
+            script: String::new(),
+            choices: Vec::new(),
+        };
+        match f.barcode_data()? {
+            D::Fields { names, headings } => {
+                d.kind = if headings { BarcodeKind::NamesAndValues } else { BarcodeKind::Values };
+                d.fields = names;
+            }
+            D::Text(text) => d.text = text,
+            D::Script(js) => (d.kind, d.script) = (BarcodeKind::Script, js),
+        }
+        Some(d)
+    }
+
+    fn data(&self) -> pdfcraft_engine::BarcodeData {
+        use pdfcraft_engine::BarcodeData as D;
+        match self.kind {
+            BarcodeKind::Text => D::Text(self.text.clone()),
+            BarcodeKind::Script => D::Script(self.script.clone()),
+            kind => D::Fields { names: self.fields.clone(), headings: kind == BarcodeKind::NamesAndValues },
+        }
+    }
+
+    /// What changed since `before`.
+    fn props(&self, before: &Self) -> Option<pdfcraft_engine::BarcodeProps> {
+        let props = pdfcraft_engine::BarcodeProps {
+            symbology: (self.symbology != before.symbology).then_some(self.symbology),
+            data: Some(self.data()).filter(|data| *data != before.data()),
+        };
+        (props != Default::default()).then_some(props)
+    }
+}
+
 /// The Field Properties dialog's working copy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldDraft {
@@ -124,6 +186,8 @@ pub struct FieldDraft {
     /// Calculate tab: the last edit of the custom script was refused for its length (said until
     /// the next edit is taken, another calculation is chosen, or the dialog is opened again).
     pub script_refused: bool,
+    /// Barcode fields: the kind and what it holds.
+    pub barcode: Option<BarcodeDraft>,
     /// Every other field's name (the Calculate tab picks from them).
     pub others: Vec<String>,
     /// Actions tab: each trigger's action, and the one being added.
@@ -193,6 +257,7 @@ impl Default for FieldDraft {
             validate: Validate::default(),
             calculate: Calculate::default(),
             script_refused: false,
+            barcode: None,
             others: Vec::new(),
             actions: Vec::new(),
             new_action: ActionDraft::default(),
@@ -262,6 +327,7 @@ impl FieldDraft {
                 (c, _) => c.clone(),
             },
             script_refused: false,
+            barcode: BarcodeDraft::of(f),
             others: Vec::new(),
             actions: Vec::new(),
             new_action: ActionDraft::default(),
@@ -274,6 +340,7 @@ impl FieldDraft {
 
     pub fn title(&self) -> &'static str {
         match self.kind {
+            FormFieldKind::Text if self.barcode.is_some() => "Barcode Field Properties",
             FormFieldKind::Text => "Text Field Properties",
             FormFieldKind::CheckBox => "Check Box Properties",
             FormFieldKind::Radio => "Radio Button Properties",
@@ -289,7 +356,8 @@ impl FieldDraft {
         if self.kind != FormFieldKind::Signature {
             t.push((FieldTab::Options, "Options"));
         }
-        if matches!(self.kind, FormFieldKind::Text | FormFieldKind::Combo) {
+        // A barcode is no typed value: its script, if it has one, is on the Options tab.
+        if matches!(self.kind, FormFieldKind::Text | FormFieldKind::Combo) && self.barcode.is_none() {
             t.extend([(FieldTab::Format, "Format"), (FieldTab::Validate, "Validate"), (FieldTab::Calculate, "Calculate")]);
         }
         t.push((FieldTab::Actions, "Actions"));
@@ -328,6 +396,7 @@ impl FieldDraft {
             quadding: (self.quadding != o.quadding).then_some(self.quadding),
             locked: ch(self.locked, o.locked),
             actions: (self.actions != o.actions).then(|| self.actions.clone()),
+            barcode: self.barcode.as_ref().zip(o.barcode.as_ref()).and_then(|(now, before)| now.props(before)),
             default_value: (self.default != o.default).then(|| (!self.default.is_empty()).then(|| self.default.clone())),
         };
         (p != FieldProps::default()).then_some(p)

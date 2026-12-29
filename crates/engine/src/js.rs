@@ -2467,6 +2467,7 @@ mod widget_budget_review_tests {
             widgets: vec![widget; 140_000],
             actions: Default::default(),
             button: None,
+            barcode: None,
         };
         let resets = vec![Request::Reset(Vec::new()); 64];
         assert!(validate_reset_work(std::slice::from_ref(&field), &[], &resets).is_err());

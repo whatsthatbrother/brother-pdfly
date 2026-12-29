@@ -11,6 +11,28 @@
 # Adobe-authored non-visual technical data allowed by clean-room.md.
 
 [[asset]]
+path = "assets/icons/qr-code.svg"
+title = "Lucide icon \"qr-code\""
+author = "Lucide Contributors (portions Cole Bemis, Feather)"
+source = "https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icons/qr-code.svg)"
+licence = "ISC AND MIT"
+licence_file = "assets/icons/LICENSE-lucide.txt"
+kind = "icon"
+usage = "UI icon, embedded via crates/ui-egui/src/icons.rs"
+sha256 = "fad9363979cba26d4bb0fc2c9372c136ea99e6ef47d40420e6086048cda86634"
+
+[[asset]]
+path = "crates/barcode/src/patterns.rs"
+title = "PDF417 codeword patterns (as a Rust table)"
+author = "Sofiane (pdf417 crate); the patterns themselves are defined by ISO/IEC 15438"
+source = "HL_TO_LL of the pdf417 crate 0.2.1, src/tables.rs (https://github.com/Sofiman/pdf417), reformatted into one row for each cluster; each pattern is checked against the standard's rule by the test in crates/barcode/src/pdf417.rs. Data only. The MIT notice is kept in the file header."
+licence = "MIT"
+licence_file = "licenses/pdf417-LICENSE.txt"
+kind = "data"
+usage = "Draws PDF417 barcode fields"
+sha256 = "df2fe3068bbf2507be818dd561a30085ec651cbc1baedd472ef3a257a219b8b3"
+
+[[asset]]
 path = "assets/icons/accessibility.svg"
 title = "Lucide icon \"accessibility\""
 author = "Lucide Contributors (portions Cole Bemis, Feather)"
