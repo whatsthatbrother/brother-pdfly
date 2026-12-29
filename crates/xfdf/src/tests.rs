@@ -3400,7 +3400,7 @@ fn form_data_holds_only_what_the_action_asks_for() {
         let mut action = Submission { fields: vec![one.clone()], ..Default::default() };
         action.set_format(format);
         let data = form_data(&doc, &action, "private-name.pdf").unwrap();
-        assert_eq!(data_values(&data.body).unwrap().into_iter().map(|(name, _)| name).collect::<Vec<_>>(), [one.clone()], "{format:?}");
+        assert_eq!(data_values(&data.body).unwrap().into_iter().map(|(name, _)| name).collect::<Vec<_>>(), std::slice::from_ref(&one), "{format:?}");
         assert!(String::from_utf8_lossy(&data.body).contains("private-name"));
         action.flags |= Submission::NO_FILE_NAME;
         assert!(!String::from_utf8_lossy(&form_data(&doc, &action, "private-name.pdf").unwrap().body).contains("private-name"), "{format:?}");
