@@ -305,10 +305,12 @@ impl Automation {
         let list: Vec<Value> = found
             .iter()
             .map(|(p, c)| {
-                let (kind, comb) = match c.kind {
+                let (kind, comb) = match &c.kind {
                     pdfcraft_engine::detect::Kind::Text => ("text", None),
                     pdfcraft_engine::detect::Kind::CheckBox => ("checkbox", None),
-                    pdfcraft_engine::detect::Kind::Comb { cells } => ("text", Some(cells)),
+                    pdfcraft_engine::detect::Kind::Radio { .. } => ("radio", None),
+                    pdfcraft_engine::detect::Kind::Signature => ("signature", None),
+                    pdfcraft_engine::detect::Kind::Comb { cells } => ("text", Some(*cells)),
                 };
                 // From the top left of the page as it is shown, as every other tool gives it.
                 let rect = infos.get(*p).map_or(c.rect, |info| {
@@ -319,6 +321,9 @@ impl Automation {
                 let mut v = json!({ "page": p + 1, "kind": kind, "name": c.name, "rect": rect.map(|v| (v * 100.0).round() / 100.0) });
                 if let Some(cells) = comb {
                     v["comb"] = json!(cells);
+                }
+                if let pdfcraft_engine::detect::Kind::Radio { choice, .. } = &c.kind {
+                    v["choice"] = json!(choice);
                 }
                 v
             })

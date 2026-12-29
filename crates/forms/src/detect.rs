@@ -1,13 +1,15 @@
 //! Prepare a form ▸ automatic field detection: find where a printed form expects answers —
-//! underscore runs, rules (horizontal lines), empty boxes, rows of comb cells and small squares —
+//! underscore runs, rules (horizontal lines), the cells of tables, empty boxes, rows of comb cells, small squares and
+//! circles —
 //! and name each new field from the label next to it (Acrobat's auto-naming).
 //!
 //! [`detect`] is a pure function over the page's words and drawn shapes; [`page_shapes`] reads
 //! the shapes from a page's content, [`raster::shapes`] from a picture of the page (a scan).
 
 use pdfcraft_content::{Matrix, Pieces};
-use pdfcraft_cos::{DecodeBudget, Document, Object};
+use pdfcraft_cos::{DecodeBudget, Dict, Document, Object};
 
+mod cells;
 pub mod raster;
 
 /// A piece of text on the page, in user space.
@@ -23,6 +25,34 @@ pub struct Word {
 pub struct Shapes {
     pub boxes: Vec<[f64; 4]>,
     pub rules: Vec<[f64; 4]>,
+    /// Vertical segments: with the rules they make the cells of a table.
+    pub verticals: Vec<[f64; 4]>,
+    /// The areas filled, as they are painted over each other.
+    pub fills: Vec<([f64; 4], Tone)>,
+    /// Small circles, as the rectangles around them: the buttons of a printed choice.
+    pub circles: Vec<[f64; 4]>,
+    /// The middles of slanted lines: an area crossed by them is struck out, or a drawing.
+    pub slants: Vec<[f64; 2]>,
+}
+
+impl Shapes {
+    /// Whether slanted lines cross `rect`.
+    fn crossed(&self, rect: [f64; 4]) -> bool {
+        let inside = |p: &&[f64; 2]| p[0] > rect[0] && p[0] < rect[2] && p[1] > rect[1] && p[1] < rect[3];
+        self.slants.iter().take(MAX_DETECTION_BOXES).filter(inside).nth(1).is_some()
+    }
+
+    /// Whether `rect` is on a dark colour, or is filled with grey itself: a grey sheet far larger than it is only the
+    /// form's paper.
+    fn shaded(&self, rect: [f64; 4]) -> bool {
+        let [x, y] = [(rect[0] + rect[2]) / 2.0, mid(rect)];
+        let over = |r: &[f64; 4]| x > r[0] && x < r[2] && y > r[1] && y < r[3];
+        self.fills.iter().rev().take(MAX_DETECTION_BOXES).find(|(r, _)| over(r)).is_some_and(|(r, tone)| match tone {
+            Tone::Light => false,
+            Tone::Grey => r[3] - r[1] <= (rect[3] - rect[1]) * 3.0,
+            Tone::Dark => true,
+        })
+    }
 }
 
 /// What detection proposes.
@@ -30,6 +60,13 @@ pub struct Shapes {
 pub enum Kind {
     Text,
     CheckBox,
+    /// A signature: a line or box whose label asks for one.
+    Signature,
+    /// One of several circles to choose from; those of one `group` share their field and its name.
+    Radio {
+        group: usize,
+        choice: String,
+    },
     /// A row of touching cells, one character each: a text field with the comb flag and
     /// `cells` as its character limit.
     Comb {
@@ -53,6 +90,9 @@ const MAX_RECT_POINTS: usize = 16;
 /// rectangle inputs examined for check-box labels. Count inputs before filtering or deduplication:
 /// repeated or irrelevant rectangles must not defeat the bound on pairwise comparisons.
 pub const MAX_DETECTION_BOXES: usize = 2000;
+
+/// The tallest word that can be a label, in points.
+const MAX_LABEL_HEIGHT: f64 = 40.0;
 
 /// Graphics states saved (`q`) and kept at once while detecting; deeper saves are counted, not kept.
 const MAX_SAVES: usize = 256;
@@ -113,6 +153,12 @@ impl Saves {
 struct DetectionPath {
     points: Vec<[f64; 2]>,
     rules: Vec<[f64; 4]>,
+    verticals: Vec<[f64; 4]>,
+    /// Where each curve starts and ends.
+    curves: Vec<[[f64; 2]; 2]>,
+    /// It has a straight line that is neither level nor upright.
+    slanted: bool,
+    slants: Vec<[f64; 2]>,
     complex: bool,
     closed: bool,
 }
@@ -120,9 +166,84 @@ struct DetectionPath {
 impl DetectionPath {
     fn finish(&mut self, paths: &mut Vec<Self>) {
         let path = std::mem::take(self);
-        if !path.rules.is_empty() || (!path.complex && path.points.len() >= 4) {
+        if !path.rules.is_empty()
+            || !path.verticals.is_empty()
+            || !path.curves.is_empty()
+            || path.slanted
+            || (!path.complex && path.points.len() >= 4)
+        {
             paths.push(path);
         }
+    }
+
+    /// A straight line from `a` to `b`.
+    fn line(&mut self, a: [f64; 2], b: [f64; 2]) {
+        // Continuing after closepath is not a single four-edge rectangle.
+        if self.closed {
+            self.complex = true;
+        }
+        if !self.complex {
+            if self.points.len() > MAX_RECT_POINTS {
+                self.complex = true;
+            } else {
+                if self.points.is_empty() {
+                    self.points.push(a);
+                }
+                self.points.push(b);
+            }
+        }
+        let (across, up) = ((a[0] - b[0]).abs(), (a[1] - b[1]).abs());
+        if up < 0.5 && across > 1.0 {
+            self.rules.push([a[0].min(b[0]), a[1], a[0].max(b[0]), a[1]]);
+        } else if across < 0.5 && up > 1.0 {
+            self.verticals.push([a[0], a[1].min(b[1]), a[0], a[1].max(b[1])]);
+        } else if up > 1.0 && across > 1.0 {
+            self.slanted = true;
+            self.slants.push([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+        }
+    }
+
+    /// The rectangle around the curves' ends, and the longest side a curve has.
+    fn curved_bounds(&self) -> ([f64; 4], f64) {
+        let mut r = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        let mut longest = 0.0f64;
+        for [a, b] in &self.curves {
+            for p in [a, b] {
+                r = [r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])];
+            }
+            longest = longest.max((a[0] - b[0]).abs()).max((a[1] - b[1]).abs());
+        }
+        (r, longest)
+    }
+
+    /// The rectangle, when this is one with rounded corners.
+    fn rounded(&self) -> Option<[f64; 4]> {
+        let sides = self.rules.len() + self.verticals.len();
+        if self.slanted || !(4..=8).contains(&self.curves.len()) || !(2..=8).contains(&sides) || self.rules.is_empty() {
+            return None;
+        }
+        let (r, corner) = self.curved_bounds();
+        let on_side = |l: &[f64; 4]| {
+            let near = |a: f64, b: f64| (a - b).abs() < 0.75;
+            (l[1] == l[3] && (near(l[1], r[1]) || near(l[1], r[3]))) || (l[0] == l[2] && (near(l[0], r[0]) || near(l[0], r[2])))
+        };
+        let small = corner <= 12.0 && corner <= (r[2] - r[0]).min(r[3] - r[1]) * 0.5 + 0.1;
+        (small && self.rules.iter().chain(&self.verticals).all(on_side)).then_some(r)
+    }
+
+    /// The rectangle around a small circle or a lying oval.
+    fn circle(&self) -> Option<[f64; 4]> {
+        if self.slanted || !self.rules.is_empty() || !self.verticals.is_empty() || !(2..=8).contains(&self.curves.len()) {
+            return None;
+        }
+        let (first, last) = (self.curves.first()?, self.curves.last()?);
+        let closed = (first[0][0] - last[1][0]).abs() < 0.5 && (first[0][1] - last[1][1]).abs() < 0.5;
+        let r = self.curved_bounds().0;
+        let (w, h) = (r[2] - r[0], r[3] - r[1]);
+        // Two half circles have their ends on one line: too little to tell a circle by. Some forms print ovals.
+        let round = (5.0..=16.0).contains(&h) && w > h - 1.0 && w <= h * 2.6;
+        let evenly = self.curves.iter().all(|[a, b]| (a[0] - b[0]).hypot(a[1] - b[1]) > h * 0.35);
+        (closed && round && evenly).then_some(r)
     }
 
     fn rectangle(&self, implicitly_closed: bool) -> Option<[f64; 4]> {
@@ -193,8 +314,7 @@ pub fn page_shapes(doc: &Document, page: usize) -> Shapes {
 /// [`page_shapes`], decoding against `budget`: a stream `/Contents` lists again is charged again,
 /// and one past what is left reads as empty.
 pub(crate) fn shapes_within(doc: &Document, page: usize, budget: &mut DecodeBudget) -> Shapes {
-    let mut out = Shapes::default();
-    let Some(p) = pdfcraft_model::pages(doc).into_iter().nth(page) else { return out };
+    let Some(p) = pdfcraft_model::pages(doc).into_iter().nth(page) else { return Shapes::default() };
     let list: Vec<Object> = match p.dict.get(b"Contents").map(|c| doc.resolve(c)) {
         Some(c) => match &*c {
             Object::Array(a) => a.clone(),
@@ -209,124 +329,280 @@ pub(crate) fn shapes_within(doc: &Document, page: usize, budget: &mut DecodeBudg
             pieces.push(budget.decode(s).unwrap_or_default());
         }
     }
-    let mut ctm = Matrix::IDENTITY;
-    let mut saves = Saves::default();
-    let mut path_boxes: Vec<[f64; 4]> = Vec::new();
-    let mut subpaths: Vec<DetectionPath> = Vec::new();
-    let mut path = DetectionPath::default();
-    let mut cur: Option<[f64; 2]> = None;
     let joined = Pieces::join(&pieces);
     drop(pieces);
-    // An operator at a time: dense content (`n n n …`) parsed whole holds about 80 bytes for each
-    // byte it decoded.
-    for op in pdfcraft_content::ops(joined.data()) {
-        match op.op.as_slice() {
-            b"q" => saves.save(ctm),
-            b"Q" => saves.restore(&mut ctm),
-            b"cm" => {
-                if let Some(m) = op.nums::<6>() {
-                    ctm = Matrix(m).then(&ctm);
-                    saves.moved();
-                }
-            }
-            // Painted where the matrix isn't known: dropped, as `n` drops a path.
-            b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" if saves.unknown => {
-                path_boxes.clear();
-                subpaths.clear();
-                path = DetectionPath::default();
-                cur = None;
-            }
-            b"re" => {
-                path.finish(&mut subpaths);
-                if let Some([x, y, w, h]) = op.nums::<4>() {
-                    path_boxes.push(ctm.bbox([x.min(x + w), y.min(y + h), x.max(x + w), y.max(y + h)]));
-                    let (x, y) = ctm.apply(x, y);
-                    cur = Some([x, y]);
-                    path.complex = true;
-                    path.points.push([x, y]);
-                }
-            }
-            b"m" => {
-                path.finish(&mut subpaths);
-                cur = op.nums::<2>().map(|[x, y]| {
-                    let (a, b) = ctm.apply(x, y);
-                    [a, b]
-                });
-                if let Some(p) = cur {
-                    path.points.push(p);
-                }
-            }
-            b"l" => {
-                if let (Some(a), Some([x, y])) = (cur, op.nums::<2>()) {
-                    // Continuing after closepath is not a single four-edge rectangle.
-                    if path.closed {
-                        path.complex = true;
+    let mut reader = ShapeReader { doc, budget, forms: 0, out: Shapes::default() };
+    let resources = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+    let paint = Paint { fill: Fill::BLACK, stroke: Fill::BLACK, opaque: true };
+    reader.read(joined.data(), &resources, Matrix::IDENTITY, paint, 0);
+    reader.out
+}
+
+/// The most form XObjects one page is followed into, and how deep in each other.
+const MAX_FORMS: usize = 2000;
+const MAX_FORM_DEPTH: usize = 6;
+
+/// How an area is filled. Forms print what is not to be filled in on grey, and headings on a dark colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Light,
+    Grey,
+    Dark,
+}
+
+/// What a page fills with, as far as detection asks: whether nothing is written on it, and whether its space counts ink,
+/// so that more of it is darker.
+#[derive(Clone, Copy)]
+struct Fill {
+    tone: Tone,
+    white: bool,
+    ink: bool,
+}
+
+impl Fill {
+    const BLACK: Fill = Fill { tone: Tone::Dark, white: false, ink: false };
+
+    /// The colour `parts` of the current space. Grey is where a form asks for nothing; a light tint of another colour can
+    /// be where it does.
+    fn set(&mut self, parts: &[f64]) {
+        let [r, g, b] = match parts {
+            [v] if self.ink => [1.0 - v; 3],
+            [v] => [*v; 3],
+            [r, g, b] => [*r, *g, *b],
+            [c, m, y, k] => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
+            _ => [1.0; 3],
+        };
+        let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+        let light = 0.3 * r + 0.59 * g + 0.11 * b;
+        self.tone = match light {
+            ..0.45 => Tone::Dark,
+            ..0.975 if high - low < 0.06 => Tone::Grey,
+            _ => Tone::Light,
+        };
+        self.white = low > 0.98;
+    }
+}
+
+/// What a page paints with: its two colours, and whether its fills hide what is under them.
+#[derive(Clone, Copy)]
+struct Paint {
+    fill: Fill,
+    stroke: Fill,
+    opaque: bool,
+}
+
+/// Reads the shapes of a page's content, and of the forms it draws.
+struct ShapeReader<'a> {
+    doc: &'a Document,
+    budget: &'a mut DecodeBudget,
+    forms: usize,
+    out: Shapes,
+}
+
+/// The path being built.
+#[derive(Default)]
+struct Building {
+    boxes: Vec<[f64; 4]>,
+    subpaths: Vec<DetectionPath>,
+    path: DetectionPath,
+    cur: Option<[f64; 2]>,
+}
+
+impl ShapeReader<'_> {
+    fn read(&mut self, content: &[u8], resources: &Dict, start: Matrix, paint: Paint, depth: usize) {
+        let mut ctm = start;
+        let mut saves = Saves::default();
+        let mut paint = paint;
+        let mut paints: Vec<Paint> = Vec::new();
+        let mut building = Building::default();
+        // An operator at a time: dense content (`n n n …`) parsed whole holds about 80 bytes for each
+        // byte it decoded.
+        for op in pdfcraft_content::ops(content) {
+            match op.op.as_slice() {
+                b"q" => {
+                    if saves.lost == 0 && paints.len() < MAX_SAVES {
+                        paints.push(paint);
                     }
-                    let (bx, by) = ctm.apply(x, y);
-                    let b = [bx, by];
-                    if !path.complex {
-                        if path.points.len() > MAX_RECT_POINTS {
-                            path.complex = true;
-                        } else {
-                            if path.points.is_empty() {
-                                path.points.push(a);
-                            }
-                            path.points.push(b);
-                        }
+                    saves.save(ctm);
+                }
+                b"Q" => {
+                    if saves.lost == 0 {
+                        paint = paints.pop().unwrap_or(paint);
                     }
-                    if (a[1] - b[1]).abs() < 0.5 && (a[0] - b[0]).abs() > 1.0 {
-                        path.rules.push([a[0].min(b[0]), a[1], a[0].max(b[0]), a[1]]);
-                    }
-                    cur = Some(b);
+                    saves.restore(&mut ctm);
                 }
-            }
-            b"c" | b"v" | b"y" => {
-                path.complex = true;
-                let end = if op.op.as_slice() == b"c" { op.nums::<6>().map(|v| [v[4], v[5]]) } else { op.nums::<4>().map(|v| [v[2], v[3]]) };
-                if let Some([x, y]) = end {
-                    let (x, y) = ctm.apply(x, y);
-                    cur = Some([x, y]);
-                }
-            }
-            b"h" => {
-                path.closed = true;
-                cur = path.points.first().copied().or(cur);
-            }
-            b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" => {
-                if matches!(op.op.as_slice(), b"s" | b"b" | b"b*") {
-                    path.closed = true;
-                }
-                path.finish(&mut subpaths);
-                let filled = !matches!(op.op.as_slice(), b"S" | b"s");
-                let mut path_rules = Vec::new();
-                for subpath in subpaths.drain(..) {
-                    if let Some(rect) = subpath.rectangle(filled) {
-                        path_boxes.push(rect);
-                    } else {
-                        path_rules.extend(subpath.rules);
+                b"cm" => {
+                    if let Some(m) = op.nums::<6>() {
+                        ctm = Matrix(m).then(&ctm);
+                        saves.moved();
                     }
                 }
-                for r in path_boxes.drain(..) {
-                    // A very flat filled rectangle is a rule.
-                    if r[3] - r[1] < 1.5 && r[2] - r[0] > 1.0 {
-                        out.rules.push([r[0], (r[1] + r[3]) / 2.0, r[2], (r[1] + r[3]) / 2.0]);
-                    } else {
-                        out.boxes.push(r);
+                b"Do" if !saves.unknown => {
+                    if let Some(name) = op.name(0) {
+                        self.form(resources, name, ctm, paint, depth);
                     }
                 }
-                out.rules.append(&mut path_rules);
-                cur = None;
+                // Painted where the matrix isn't known: dropped, as `n` drops a path.
+                b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" if saves.unknown => building = Building::default(),
+                b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" => building.paint(&op, paint, &mut self.out),
+                b"n" => building = Building::default(),
+                _ => {
+                    self.colour(&op, resources, &mut paint);
+                    building.step(&op, &ctm);
+                }
             }
-            b"n" => {
-                path_boxes.clear();
-                subpaths.clear();
-                path = DetectionPath::default();
-                cur = None;
+        }
+    }
+
+    /// An operator that sets what is painted with.
+    fn colour(&self, op: &pdfcraft_content::Op, resources: &Dict, paint: &mut Paint) {
+        let name = op.op.as_slice();
+        let side = if name.first().is_some_and(u8::is_ascii_uppercase) { &mut paint.stroke } else { &mut paint.fill };
+        match name {
+            b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"G" | b"RG" | b"K" | b"SC" | b"SCN" => {
+                side.ink &= matches!(name, b"sc" | b"scn" | b"SC" | b"SCN");
+                let parts: Vec<f64> = op.operands.iter().filter_map(Object::as_f64).take(5).collect();
+                side.set(&parts);
+            }
+            b"cs" | b"CS" => *side = Fill { ink: op.name(0).is_some_and(|name| self.counts_ink(resources, name)), ..Fill::BLACK },
+            b"gs" => {
+                let states = resources.get(b"ExtGState").map(|g| self.doc.resolve(g));
+                let state = states.as_ref().and_then(|g| g.as_dict()?.get(op.name(0)?)).map(|g| self.doc.resolve(g));
+                if let Some(alpha) = state.as_ref().and_then(|g| self.doc.resolve(g.as_dict()?.get(b"ca")?).as_f64()) {
+                    paint.opaque = alpha > 0.95;
+                }
             }
             _ => {}
         }
     }
-    out
+
+    /// Whether colour space `name` counts ink (a spot colour), so that 1 is its full colour and not white.
+    fn counts_ink(&self, resources: &Dict, name: &[u8]) -> bool {
+        let spaces = resources.get(b"ColorSpace").map(|c| self.doc.resolve(c));
+        let space = spaces.as_ref().and_then(|c| c.as_dict()?.get(name)).map(|c| self.doc.resolve(c));
+        let kind = space.as_ref().and_then(|c| c.as_array()?.first()).map(|k| self.doc.resolve(k));
+        kind.is_some_and(|k| matches!(k.as_name(), Some(b"Separation" | b"DeviceN")))
+    }
+
+    /// The shapes of form XObject `name`, drawn with `ctm`.
+    fn form(&mut self, resources: &Dict, name: &[u8], ctm: Matrix, paint: Paint, depth: usize) {
+        if depth >= MAX_FORM_DEPTH || self.forms >= MAX_FORMS {
+            return;
+        }
+        let objects = resources.get(b"XObject").map(|x| self.doc.resolve(x));
+        let Some(object) = objects.as_ref().and_then(|x| x.as_dict()?.get(name)).map(|x| self.doc.resolve(x)) else { return };
+        let Object::Stream(stream) = &*object else { return };
+        if stream.dict.name(b"Subtype") != Some(b"Form") {
+            return;
+        }
+        self.forms += 1;
+        let numbers = stream.dict.get(b"Matrix").map(|m| self.doc.resolve(m));
+        let numbers: Vec<f64> =
+            numbers.as_ref().and_then(|m| m.as_array()).map(|m| m.iter().filter_map(|v| self.doc.resolve(v).as_f64()).collect()).unwrap_or_default();
+        let matrix = <[f64; 6]>::try_from(numbers).map_or(ctm, |m| Matrix(m).then(&ctm));
+        let own = stream.dict.get(b"Resources").map(|r| self.doc.resolve(r)).and_then(|r| r.as_dict().cloned());
+        let Ok(content) = self.budget.decode(stream) else { return };
+        self.read(&content, own.as_ref().unwrap_or(resources), matrix, paint, depth + 1);
+    }
+}
+
+impl Building {
+    /// A path construction operator.
+    fn step(&mut self, op: &pdfcraft_content::Op, ctm: &Matrix) {
+        match op.op.as_slice() {
+            b"re" => {
+                self.path.finish(&mut self.subpaths);
+                if let Some([x, y, w, h]) = op.nums::<4>() {
+                    self.boxes.push(ctm.bbox([x.min(x + w), y.min(y + h), x.max(x + w), y.max(y + h)]));
+                    let (x, y) = ctm.apply(x, y);
+                    self.cur = Some([x, y]);
+                    self.path.complex = true;
+                    self.path.points.push([x, y]);
+                }
+            }
+            b"m" => {
+                self.path.finish(&mut self.subpaths);
+                self.cur = op.nums::<2>().map(|[x, y]| {
+                    let (a, b) = ctm.apply(x, y);
+                    [a, b]
+                });
+                if let Some(p) = self.cur {
+                    self.path.points.push(p);
+                }
+            }
+            b"l" => {
+                if let (Some(a), Some([x, y])) = (self.cur, op.nums::<2>()) {
+                    let (bx, by) = ctm.apply(x, y);
+                    self.path.line(a, [bx, by]);
+                    self.cur = Some([bx, by]);
+                }
+            }
+            b"c" | b"v" | b"y" => {
+                let end = if op.op.as_slice() == b"c" { op.nums::<6>().map(|v| [v[4], v[5]]) } else { op.nums::<4>().map(|v| [v[2], v[3]]) };
+                if let Some([x, y]) = end {
+                    let (x, y) = ctm.apply(x, y);
+                    if let Some(from) = self.cur {
+                        self.path.curves.push([from, [x, y]]);
+                    }
+                    self.cur = Some([x, y]);
+                }
+                self.path.complex = true;
+            }
+            b"h" => {
+                self.path.closed = true;
+                self.cur = self.path.points.first().copied().or(self.cur);
+            }
+            _ => {}
+        }
+    }
+
+    /// The path is painted by `op`.
+    fn paint(&mut self, op: &pdfcraft_content::Op, paint: Paint, out: &mut Shapes) {
+        let Self { mut boxes, mut subpaths, mut path, .. } = std::mem::take(self);
+        if matches!(op.op.as_slice(), b"s" | b"b" | b"b*") {
+            path.closed = true;
+        }
+        path.finish(&mut subpaths);
+        let filled = !matches!(op.op.as_slice(), b"S" | b"s");
+        let stroked = !matches!(op.op.as_slice(), b"f" | b"F" | b"f*");
+        // White on paper, or a veil over what is there, draws no line and no box.
+        let drawn = (stroked && !paint.stroke.white) || (filled && paint.opaque && !paint.fill.white);
+        let (mut rules, mut verticals) = (Vec::new(), Vec::new());
+        for mut subpath in subpaths {
+            if drawn {
+                out.slants.append(&mut subpath.slants);
+            }
+            if let Some(rect) = subpath.rectangle(filled).or_else(|| subpath.rounded()) {
+                boxes.push(rect);
+            } else if let Some(rect) = subpath.circle() {
+                if drawn {
+                    out.circles.push(rect);
+                }
+            } else if drawn {
+                rules.extend(subpath.rules);
+                verticals.extend(subpath.verticals);
+            }
+        }
+        for r in boxes {
+            let (w, h) = (r[2] - r[0], r[3] - r[1]);
+            // A very flat filled rectangle is a rule, a very narrow one a vertical line.
+            if (h < 1.5 && w > 1.0 || w < 1.5 && h > 1.0) && !drawn {
+                continue;
+            }
+            if h < 1.5 && w > 1.0 {
+                out.rules.push([r[0], (r[1] + r[3]) / 2.0, r[2], (r[1] + r[3]) / 2.0]);
+            } else if w < 1.5 && h > 1.0 {
+                out.verticals.push([(r[0] + r[2]) / 2.0, r[1], (r[0] + r[2]) / 2.0, r[3]]);
+            } else {
+                out.boxes.push(r);
+                if filled && paint.opaque {
+                    out.fills.push((r, paint.fill.tone));
+                }
+            }
+        }
+        out.rules.append(&mut rules);
+        out.verticals.append(&mut verticals);
+    }
 }
 
 fn mid(r: [f64; 4]) -> f64 {
@@ -520,6 +796,143 @@ fn checkbox_label(words: &[Word], rect: [f64; 4], boxes: &[[f64; 4]], used: &mut
     }
 }
 
+/// Whether `text` is a printed box to tick, `Some(true)` for a circle.
+pub fn printed_box(text: &str) -> Option<bool> {
+    let mut chars = text.trim().chars();
+    match (chars.next(), chars.next()) {
+        (Some('\u{2610}' | '\u{25A1}' | '\u{274F}' | '\u{2750}' | '\u{2751}' | '\u{2752}' | '\u{25FB}' | '\u{2B1C}'), None) => Some(false),
+        (Some('\u{25CB}' | '\u{25EF}' | '\u{2B58}' | '\u{274D}'), None) => Some(true),
+        _ => None,
+    }
+}
+
+/// The square in the middle of a printed box's glyph.
+fn glyph_square(r: [f64; 4]) -> [f64; 4] {
+    let (x, y, half) = ((r[0] + r[2]) / 2.0, mid(r), ((r[2] - r[0]).min(r[3] - r[1]) / 2.0).max(3.0));
+    [x - half, y - half, x + half, y + half]
+}
+
+/// Whether a number or a word is printed in square `r`, which then marks a line of the form and is not to be ticked.
+fn numbered(labels: &[Word], r: [f64; 4]) -> bool {
+    labels.iter().any(|w| {
+        let m = [(w.rect[0] + w.rect[2]) / 2.0, mid(w.rect)];
+        let within = m[0] > r[0] && m[0] < r[2] && m[1] > r[1] && m[1] < r[3];
+        within && (w.text.chars().any(|c| c.is_ascii_digit()) || w.text.chars().filter(|c| c.is_alphanumeric()).count() >= 2)
+    })
+}
+
+/// A blank or a line whose label asks for a signature is a signature field.
+fn line_kind(label: &str) -> Kind {
+    let label = label.to_lowercase();
+    let asks = ["signature", "sign here", "unterschrift", "nënshkrimi", "handtekening", "assinatura"];
+    if label.chars().count() <= 60 && asks.iter().any(|a| label.contains(a)) { Kind::Signature } else { Kind::Text }
+}
+
+/// The label of a field on the line at `y`: like [`label_for`], but one printed right under the line, where signatures
+/// and addresses have theirs, comes before one above it.
+fn line_label(words: &[Word], rect: [f64; 4], y: f64) -> String {
+    let same_line = |w: &Word| (mid(w.rect) - mid(rect)).abs() < 11.0 && w.rect[2] <= rect[0] + 1.0 && rect[0] - w.rect[2] < 24.0;
+    if words.iter().any(|w| same_line(w) && !clean(&w.text).is_empty()) {
+        return label_for(words, rect);
+    }
+    let under = |w: &&Word| w.rect[3] <= y + 2.0 && y - w.rect[3] <= 6.0 && w.rect[0] >= rect[0] - 4.0 && w.rect[0] < rect[2];
+    let mut below: Vec<&Word> = words.iter().filter(under).collect();
+    below.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+    let mut picked: Vec<&str> = Vec::new();
+    let mut x = f64::INFINITY;
+    for w in below {
+        if w.rect[0] - x > 24.0 {
+            break;
+        }
+        picked.push(w.text.as_str());
+        x = w.rect[2];
+    }
+    let label = clean(&picked.join(" "));
+    if label.is_empty() { label_for(words, rect) } else { label }
+}
+
+/// The printed circles as fields: those that stand together, in a row or under each other, are the buttons of one
+/// choice, and one alone is ticked like a square.
+fn choices(
+    labels: &[Word],
+    printed: impl Iterator<Item = [f64; 4]>,
+    squares: &[[f64; 4]],
+    used: &mut std::collections::HashSet<usize>,
+) -> Vec<(Kind, [f64; 4], String)> {
+    let mut circles: Vec<[f64; 4]> = Vec::new();
+    for r in printed.take(MAX_CIRCLES) {
+        if !circles.iter().any(|c| rectangles_overlap(*c, r)) && !numbered(labels, r) {
+            circles.push(r);
+        }
+    }
+    let circles = sort_reading_order(circles, |r| *r);
+    let all: Vec<[f64; 4]> = circles.iter().chain(squares).copied().collect();
+    let names: Vec<String> = circles.iter().map(|r| checkbox_label(labels, *r, &all, used)).collect();
+    let groups = together(&circles);
+    let mut out = Vec::new();
+    for (i, (r, name)) in circles.iter().zip(names).enumerate() {
+        let group = groups.get(i).copied().unwrap_or(i);
+        let members = groups.iter().filter(|g| **g == group).count();
+        // A circle no words stand by is a drawing.
+        if members < 2 && !name.is_empty() {
+            out.push((Kind::CheckBox, *r, name));
+        } else if members >= 2 {
+            let first = circles.get(group).copied().unwrap_or(*r);
+            let place = groups.iter().take(i).filter(|g| **g == group).count() + 1;
+            let twin = out.iter().any(|(k, _, _)| matches!(k, Kind::Radio { group: g, choice } if *g == group && *choice == name));
+            let choice = if name.is_empty() || twin { format!("{name} {place}").trim().to_string() } else { name };
+            out.push((Kind::Radio { group, choice }, *r, question(labels, first)));
+        }
+    }
+    out
+}
+
+/// The most circles looked at on a page.
+const MAX_CIRCLES: usize = 500;
+
+/// For each circle, in reading order, the first one of its choice.
+fn together(circles: &[[f64; 4]]) -> Vec<usize> {
+    let mut group: Vec<usize> = (0..circles.len()).collect();
+    let row = |a: &[f64; 4], b: &[f64; 4]| (mid(*a) - mid(*b)).abs() < 3.0;
+    // Along a row: a gap much wider than the one before starts another question.
+    let (mut start, mut narrow) = (0usize, f64::INFINITY);
+    for (i, pair) in circles.windows(2).enumerate() {
+        let [a, b] = pair else { continue };
+        let gap = b[0] - a[2];
+        let next_gap = circles.get(i + 2).filter(|c| row(b, c)).map_or(f64::INFINITY, |c| c[0] - b[2]);
+        if row(a, b) && gap < 180.0 && gap < narrow * 2.5 && (narrow.is_finite() || gap < next_gap * 2.5) {
+            narrow = narrow.min(gap);
+            if let Some(g) = group.get_mut(i + 1) {
+                *g = start;
+            }
+        } else {
+            (start, narrow) = (i + 1, f64::INFINITY);
+        }
+    }
+    // Down a column: circles alone on their rows, one line under another.
+    for i in 1..circles.len() {
+        let alone = |n: usize| circles.get(n).is_some_and(|r| circles.iter().enumerate().all(|(m, o)| m == n || !row(r, o)));
+        if let (Some(a), Some(b)) = (circles.get(i - 1), circles.get(i))
+            && alone(i - 1)
+            && alone(i)
+            && (a[0] - b[0]).abs() < 2.0
+            && a[1] - b[3] < 14.0
+            && let Some(first) = group.get(i - 1).copied()
+            && let Some(g) = group.get_mut(i)
+        {
+            *g = first;
+        }
+    }
+    group
+}
+
+/// What the choice that starts with circle `r` asks: the words before it on its line, or over it.
+fn question(labels: &[Word], r: [f64; 4]) -> String {
+    let before: Vec<Word> = labels.iter().filter(|w| w.rect[2] <= r[0] + 1.0 || w.rect[1] >= r[3] - 1.0).cloned().collect();
+    // The number of a line says nothing.
+    Some(label_for(&before, r)).filter(|l| l.chars().filter(|c| c.is_alphabetic()).count() >= 2).unwrap_or_default()
+}
+
 /// Rows of two or more touching cells of one size, as (the row's rect, cell count). Two is
 /// enough: dates split into day and month groups of two cells. Cells are square or taller
 /// than wide; an empty table of wider cells is not a comb.
@@ -656,12 +1069,15 @@ pub fn detect(words: &[Word], shapes: &Shapes, existing: &[[f64; 4]], taken: &[S
     };
     // Text that isn't underscores (labels), and underscore runs (blanks).
     let (blanks, labels): (Vec<&Word>, Vec<&Word>) = words.iter().partition(|w| w.text.len() >= 3 && w.text.chars().all(|c| c == '_'));
-    let labels: Vec<Word> = labels.into_iter().cloned().collect();
+    let (printed, labels): (Vec<&Word>, Vec<&Word>) = labels.into_iter().partition(|w| printed_box(&w.text).is_some());
+    let printed_as = |circle: bool| printed.iter().filter(move |w| printed_box(&w.text) == Some(circle)).map(|w| glyph_square(w.rect));
+    // Words taller than any label (a watermark across the page) cover what is under them, and say nothing about it.
+    let labels: Vec<Word> = labels.into_iter().filter(|w| w.rect[3] - w.rect[1] <= MAX_LABEL_HEIGHT).cloned().collect();
     for b in blanks {
         let h = (b.rect[3] - b.rect[1]).max(10.0);
         let rect = [b.rect[0], b.rect[1], b.rect[2], b.rect[1] + (h * 1.4).clamp(12.0, 22.0)];
-        let l = label_for(&labels, rect);
-        push(Kind::Text, rect, l, &mut out);
+        let l = line_label(&labels, rect, b.rect[1]);
+        push(line_kind(&l), rect, l, &mut out);
     }
     // Comb boxes (postcodes, dates, IBANs): one text field per row of cells, found before
     // check boxes so the cells don't each become one.
@@ -676,14 +1092,17 @@ pub fn detect(words: &[Word], shapes: &Shapes, existing: &[[f64; 4]], taken: &[S
     // `existing` contains geometry only: a small square widget of any type reserves its label.
     // Cap examined inputs, not accepted boxes, so duplicates cannot keep this pass running.
     let mut checkboxes: Vec<[f64; 4]> = Vec::new();
-    for r in boxes.iter().chain(existing.iter()).take(MAX_DETECTION_BOXES) {
+    for r in boxes.iter().copied().chain(printed_as(false)).chain(existing.iter().copied()).take(MAX_DETECTION_BOXES) {
         let (w, h) = (r[2] - r[0], r[3] - r[1]);
         if (5.0..=20.0).contains(&w)
             && (5.0..=20.0).contains(&h)
             && (w / h - 1.0).abs() < 0.25
-            && !out.iter().map(|c| &c.rect).chain(checkboxes.iter()).any(|e| overlaps(*e, *r))
+            && !shapes.shaded(r)
+            && !shapes.crossed(r)
+            && !numbered(&labels, r)
+            && !out.iter().map(|c| &c.rect).chain(checkboxes.iter()).any(|e| overlaps(*e, r))
         {
-            checkboxes.push(*r);
+            checkboxes.push(r);
         }
     }
     let checkboxes = sort_reading_order(checkboxes, |r| *r);
@@ -692,20 +1111,30 @@ pub fn detect(words: &[Word], shapes: &Shapes, existing: &[[f64; 4]], taken: &[S
         let l = checkbox_label(&labels, *r, &checkboxes, &mut used_words);
         push(Kind::CheckBox, *r, l, &mut out);
     }
+    for (kind, rect, l) in choices(&labels, shapes.circles.iter().copied().chain(printed_as(true)), &checkboxes, &mut used_words) {
+        push(kind, rect, l, &mut out);
+    }
+    // The cells of tables and ruled forms, each with the part of it that is free.
+    let cells = cells::all(shapes);
+    for room in cells::rooms(&cells, shapes, &labels) {
+        let l = room.label.unwrap_or_else(|| label_for(&labels, room.rect));
+        push(line_kind(&l), room.rect, l, &mut out);
+    }
     // Empty boxes big enough to write in: text fields inside them.
-    for r in boxes {
+    for r in boxes.iter().filter(|r| !shapes.shaded(**r)) {
         let (w, h) = (r[2] - r[0], r[3] - r[1]);
         let has_text = labels.iter().any(|x| overlaps(x.rect, *r));
         if w >= 40.0 && (12.0..=60.0).contains(&h) && !has_text {
             let inner = [r[0] + 1.0, r[1] + 1.0, r[2] - 1.0, r[3] - 1.0];
             let l = label_for(&labels, *r);
-            push(Kind::Text, inner, l, &mut out);
+            push(line_kind(&l), inner, l, &mut out);
         }
     }
     // Rules: a text field sitting on the line.
     for r in &shapes.rules {
         let w = r[2] - r[0];
-        if w < 40.0 {
+        // The edge of a table's cells is no line to write on: their rooms are found already.
+        if w < 40.0 || cells::on_edge(&cells, *r) {
             continue;
         }
         // A line that underlines text (or a table border with text on it) isn't a blank.
@@ -713,19 +1142,28 @@ pub fn detect(words: &[Word], shapes: &Shapes, existing: &[[f64; 4]], taken: &[S
         if labels.iter().any(|x| overlaps(x.rect, rect)) {
             continue;
         }
-        let l = label_for(&labels, rect);
-        push(Kind::Text, rect, l, &mut out);
+        let l = line_label(&labels, rect, r[1]);
+        push(line_kind(&l), rect, l, &mut out);
     }
     let mut out = sort_reading_order(out, |c| c.rect);
     // Unique names (Acrobat numbers repeats); unlabelled fields get Text1, Check Box1, …
     // A linear membership scan inside each suffix retry makes a page of unnamed squares
     // cubic even after bounding the geometric passes.
     let mut used: std::collections::HashSet<String> = taken.iter().cloned().collect();
+    let mut groups: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
     for c in &mut out {
+        if let Kind::Radio { group, .. } = &c.kind
+            && let Some(name) = groups.get(group)
+        {
+            c.name.clone_from(name);
+            continue;
+        }
         let base = if c.name.is_empty() {
             match c.kind {
                 Kind::Text | Kind::Comb { .. } => "Text".to_string(),
                 Kind::CheckBox => "Check Box".to_string(),
+                Kind::Signature => "Signature".to_string(),
+                Kind::Radio { .. } => "Group".to_string(),
             }
         } else {
             c.name.clone()
@@ -737,6 +1175,9 @@ pub fn detect(words: &[Word], shapes: &Shapes, existing: &[[f64; 4]], taken: &[S
             name = format!("{base}{n}");
         }
         used.insert(name.clone());
+        if let Kind::Radio { group, .. } = c.kind {
+            groups.insert(group, name.clone());
+        }
         c.name = name;
     }
     out
@@ -772,7 +1213,7 @@ mod work_bound_tests {
                         [x, 0.0, x + 10.0, 10.0]
                     })
                     .collect();
-                let mut shapes = Shapes { boxes, rules: Vec::new() };
+                let mut shapes = Shapes { boxes, rules: Vec::new(), ..Default::default() };
                 let run = |shapes: &Shapes| {
                     if existing_only { detect(&[], &Shapes::default(), &shapes.boxes, &[]) } else { detect(&[], shapes, &[], &[]) }
                 };
@@ -810,6 +1251,7 @@ mod work_bound_tests {
                 })
                 .collect(),
             rules: Vec::new(),
+            ..Default::default()
         };
         // An exclusion beyond both budgets must still suppress the last drawn candidate.
         let exclusion = [59_970.0, 0.0, 59_980.0, 10.0];
@@ -857,6 +1299,7 @@ mod work_bound_tests {
                 })
                 .collect(),
             rules: Vec::new(),
+            ..Default::default()
         };
         COMPARISONS.set(0);
         INDEX_VISITS.set(0);

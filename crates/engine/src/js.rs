@@ -1463,8 +1463,10 @@ pub(crate) fn words_with(text: &pdfcraft_render::PageText, map: impl Fn(f32, f32
     let mut last_line = u32::MAX;
     // A space glyph ends the word before it.
     let mut gap = false;
-    // Whether the last word is an underscore run (a form's blank), which other glyphs don't join.
+    // Whether the last word is an underscore run (a form's blank) or a printed box or circle, which other glyphs don't
+    // join.
     let mut last_under = false;
+    let mut last_box = false;
     for (i, g) in text.glyphs.iter().enumerate() {
         let line = text.line_of.get(i).copied().unwrap_or(0);
         if g.text.trim().is_empty() {
@@ -1472,10 +1474,18 @@ pub(crate) fn words_with(text: &pdfcraft_render::PageText, map: impl Fn(f32, f32
             continue;
         }
         let under = g.text.chars().all(|c| c == '_');
+        let boxed = pdfcraft_forms::detect::printed_box(&g.text).is_some();
         #[cfg(test)]
         UNDERSCORE_CHARS_READ.with(|n| n.set(n.get() + g.text.len()));
-        let breaks = words.is_empty() || gap || line != last_line || text.space_before.get(i).copied().unwrap_or(false) || last_under != under;
+        let breaks = words.is_empty()
+            || gap
+            || line != last_line
+            || text.space_before.get(i).copied().unwrap_or(false)
+            || last_under != under
+            || last_box
+            || boxed;
         gap = false;
+        last_box = boxed;
         last_line = line;
         match words.last_mut() {
             Some((w, r)) if !breaks => {
@@ -1548,13 +1558,20 @@ impl Session {
         if found.is_empty() {
             return Ok(Vec::new());
         }
-        let names = found.iter().map(|(_, c, _)| c.name.clone()).collect();
+        // The buttons of one choice are one field.
+        let mut names: Vec<String> = Vec::with_capacity(found.len());
+        let mut listed = std::collections::HashSet::new();
+        names.extend(found.iter().map(|(_, c, _)| &c.name).filter(|n| listed.insert(*n)).cloned());
         let mut edits = Vec::with_capacity(found.len());
         for (page, c, turn) in found {
             let tall = if turn % 180 == 0 { c.rect[3] - c.rect[1] } else { c.rect[2] - c.rect[0] };
             let (kind, comb) = match c.kind {
                 pdfcraft_forms::detect::Kind::Text => (pdfcraft_forms::NewField::Text { multiline: tall > 30.0 }, None),
                 pdfcraft_forms::detect::Kind::CheckBox => (pdfcraft_forms::NewField::CheckBox, None),
+                pdfcraft_forms::detect::Kind::Signature => (pdfcraft_forms::NewField::Signature, None),
+                pdfcraft_forms::detect::Kind::Radio { choice, .. } => {
+                    (pdfcraft_forms::NewField::Radio { group: Some(c.name.clone()), export: choice }, None)
+                }
                 pdfcraft_forms::detect::Kind::Comb { cells } => (pdfcraft_forms::NewField::Text { multiline: false }, Some(cells)),
             };
             // The page already draws the line or box the field sits on, so the field gets no

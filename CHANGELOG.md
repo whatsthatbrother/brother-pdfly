@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Detect form fields** finds about twice as many fields on printed forms: the cells of tables and ruled forms, choices printed as circles and
+  signature lines, and it makes fewer that aren't there.
 - **Barcode fields**: Prepare form ▸ Barcode adds a QR Code, PDF417 or Data Matrix. It holds the values of the fields you choose and follows
   them as they are filled in, or a text such as a web address.
 - **Sending a form**: a form's Submit button works. Brother Pdfly shows where the form goes and what is in it, and sends it only after your yes;

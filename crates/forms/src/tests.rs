@@ -4074,6 +4074,7 @@ fn detection_finds_blanks_rules_boxes_and_names_them() {
     let shapes = Shapes {
         boxes: vec![[56.0, 600.0, 68.0, 612.0], [50.0, 500.0, 300.0, 540.0], [40.0, 20.0, 560.0, 780.0]],
         rules: vec![[370.0, 699.0, 500.0, 699.0], [50.0, 748.0, 100.0, 748.0]],
+        ..Default::default()
     };
     let found = detect(&words, &shapes, &[], &["Comments".into()]);
     let names: Vec<(&str, &Kind)> = found.iter().map(|c| (c.name.as_str(), &c.kind)).collect();
@@ -4100,7 +4101,7 @@ fn detection_makes_a_row_of_touching_cells_one_comb_field() {
     let mut boxes: Vec<[f64; 4]> = row(5, 120.0, 200.0, 18.0, 22.0).collect();
     boxes.extend(row(10, 120.0, 100.0, 16.0, 20.0).rev());
     boxes.push([50.0, 40.0, 62.0, 52.0]);
-    let found = detect(&words, &Shapes { boxes, rules: Vec::new() }, &[], &[]);
+    let found = detect(&words, &Shapes { boxes, rules: Vec::new(), ..Default::default() }, &[], &[]);
     let got: Vec<(&str, &Kind, [f64; 4])> = found.iter().map(|c| (c.name.as_str(), &c.kind, c.rect)).collect();
     assert_eq!(
         got,
@@ -4116,6 +4117,7 @@ fn detection_makes_a_row_of_touching_cells_one_comb_field() {
     let apart = Shapes {
         boxes: vec![[50.0, 40.0, 62.0, 52.0], [66.0, 40.0, 78.0, 52.0], [80.0, 40.0, 92.0, 52.0], [92.0, 40.0, 102.0, 52.0]],
         rules: Vec::new(),
+        ..Default::default()
     };
     let kinds: Vec<Kind> = detect(&[], &apart, &[], &[]).into_iter().map(|c| c.kind).collect();
     assert_eq!(kinds, [Kind::CheckBox, Kind::CheckBox, Kind::CheckBox, Kind::CheckBox]);
@@ -4126,8 +4128,10 @@ fn detection_makes_a_row_of_touching_cells_one_comb_field() {
         })
     };
     for (cw, ch) in [(24.0, 18.0), (28.0, 20.0)] {
-        let table = detect(&[], &Shapes { boxes: grid(cw, ch).collect(), rules: Vec::new() }, &[], &[]);
-        assert!(table.is_empty(), "{cw} x {ch}: {table:?}");
+        let table = detect(&[], &Shapes { boxes: grid(cw, ch).collect(), rules: Vec::new(), ..Default::default() }, &[], &[]);
+        // Each of its cells is a place to write.
+        assert_eq!(table.len(), 9, "{cw} x {ch}: {table:?}");
+        assert!(table.iter().all(|c| c.kind == Kind::Text), "{cw} x {ch}: {table:?}");
     }
 }
 
@@ -4162,7 +4166,7 @@ fn page_shapes_preserves_content_piece_boundaries() {
         assert_eq!(shapes, empty, "an unterminated comment hides the next piece's first line");
         assert_eq!(detect(&[], &shapes, &[], &[]), Vec::<Candidate>::new());
     }
-    let visible = Shapes { boxes: vec![[40.0, 120.0, 340.0, 150.0]], rules: vec![] };
+    let visible = Shapes { boxes: vec![[40.0, 120.0, 340.0, 150.0]], rules: vec![], ..Default::default() };
     for ending in [b"% trailing\n".as_slice(), b"% trailing\r", b"% trailing\r\n"] {
         let shapes = read(&[ending, b"40 120 300 30 re S\n"]);
         assert_eq!(shapes, visible);
@@ -4171,7 +4175,7 @@ fn page_shapes_preserves_content_piece_boundaries() {
     assert_eq!(read(&[b"40 120", b"", b"300 30", b"re", b"S"]), visible);
     assert_eq!(
         read(&[b"q 2 0 0 2 0 0 cm 10 10", b"60 20 re", b"S Q 10 20 m 100 20 l S"]),
-        Shapes { boxes: vec![[20.0, 20.0, 140.0, 60.0]], rules: vec![[10.0, 20.0, 100.0, 20.0]] }
+        Shapes { boxes: vec![[20.0, 20.0, 140.0, 60.0]], rules: vec![[10.0, 20.0, 100.0, 20.0]], ..Default::default() }
     );
     assert_eq!(read(&[]), empty);
     assert_eq!(read(&[b""]), empty);
@@ -5052,7 +5056,7 @@ fn detection_names_check_boxes_from_the_nearer_neighbouring_label() {
     use crate::detect::*;
     let w = |t: &str, x0: f64, y0: f64, x1: f64| Word { text: t.into(), rect: [x0, y0, x1, y0 + 10.0] };
     let names_of = |words: &[Word], boxes: &[[f64; 4]]| -> Vec<String> {
-        detect(words, &Shapes { boxes: boxes.to_vec(), rules: Vec::new() }, &[], &[])
+        detect(words, &Shapes { boxes: boxes.to_vec(), rules: Vec::new(), ..Default::default() }, &[], &[])
             .into_iter()
             .map(|c| {
                 assert_eq!(c.kind, Kind::CheckBox);
@@ -5124,8 +5128,12 @@ fn detection_names_check_boxes_from_the_nearer_neighbouring_label() {
     // An existing check-box widget still claims its own label so a neighbouring unlabelled box
     // does not steal it.
     let existing = [[100.0, 400.0, 110.0, 410.0]];
-    let remaining =
-        detect(&[w("Monsieur", 115.0, 400.0, 155.0)], &Shapes { boxes: vec![[178.0, 400.0, 188.0, 410.0]], rules: Vec::new() }, &existing, &[]);
+    let remaining = detect(
+        &[w("Monsieur", 115.0, 400.0, 155.0)],
+        &Shapes { boxes: vec![[178.0, 400.0, 188.0, 410.0]], rules: Vec::new(), ..Default::default() },
+        &existing,
+        &[],
+    );
     assert_eq!(remaining.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Check Box1"]);
 
     // A stray punctuation token right after the first box does not pull the next box's label in.
@@ -5144,7 +5152,7 @@ fn detection_bounds_many_small_squares_before_pairwise_work() {
             [x, y, x + 10.0, y + 10.0]
         })
         .collect();
-    let shapes = Shapes { boxes, rules: Vec::new() };
+    let shapes = Shapes { boxes, rules: Vec::new(), ..Default::default() };
     let found = detect(&[], &shapes, &[], &["Check Box1".into(), "Check Box3".into()]);
     assert_eq!(found.len(), MAX_DETECTION_BOXES);
     assert!(found.iter().all(|c| c.kind == Kind::CheckBox));
@@ -5152,7 +5160,7 @@ fn detection_bounds_many_small_squares_before_pairwise_work() {
     assert_eq!(found.get(1).unwrap().name, "Check Box4");
     assert_eq!(found.last().unwrap().name, format!("Check Box{}", MAX_DETECTION_BOXES + 2));
     assert_eq!(found.iter().map(|c| &c.name).collect::<std::collections::HashSet<_>>().len(), found.len());
-    let prefix = Shapes { boxes: shapes.boxes.iter().take(MAX_DETECTION_BOXES).copied().collect(), rules: Vec::new() };
+    let prefix = Shapes { boxes: shapes.boxes.iter().take(MAX_DETECTION_BOXES).copied().collect(), rules: Vec::new(), ..Default::default() };
     assert_eq!(found, detect(&[], &prefix, &[], &["Check Box1".into(), "Check Box3".into()]));
 }
 
@@ -5166,7 +5174,7 @@ fn detection_box_budget_counts_rejected_inputs_and_keeps_existing_exclusions() {
     let mut boxes = vec![first; MAX_DETECTION_BOXES - 1];
     boxes.push(last);
     boxes.push([60.0, 30.0, 70.0, 40.0]);
-    let shapes = Shapes { boxes, rules: Vec::new() };
+    let shapes = Shapes { boxes, rules: Vec::new(), ..Default::default() };
     assert_eq!(detect(&[], &shapes, &[], &[]).iter().map(|c| c.rect).collect::<Vec<_>>(), [first, last]);
     let mut existing = vec![[90.0, 0.0, 100.0, 10.0]; MAX_DETECTION_BOXES];
     existing.push(last);
@@ -9109,4 +9117,160 @@ fn a_barcode_of_another_program_is_known_and_takes_no_typing() {
     assert_eq!(f.barcode, Some(Barcode { symbology: Symbology::QrCode, level: Some(3) }));
     assert!(f.read_only() && !f.fits_barcode());
     assert!(!Submission { flags: Submission::EMPTY, ..Submission::web("") }.sent(&all).iter().any(|f| f.name == "name"));
+}
+
+/// What detection finds on a page that draws `content`, with the words given by their left bottom corner and right end.
+fn detected(content: &str, words: &[(&str, f64, f64, f64)]) -> Vec<crate::detect::Candidate> {
+    let words: Vec<_> = words.iter().map(|(t, x, y, end)| crate::detect::Word { text: (*t).into(), rect: [*x, *y, *end, y + 8.0] }).collect();
+    crate::detect::detect(&words, &detection_test_shapes(content.as_bytes()), &[], &[])
+}
+
+fn within(inner: [f64; 4], outer: [f64; 4]) -> bool {
+    inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3]
+}
+
+/// Two rows of two cells drawn as separate lines, with no line down the outer sides, as tax forms are.
+const RULED: &str = "50 200 m 350 200 l S 50 230 m 350 230 l S 50 260 m 350 260 l S 200 200 m 200 260 l S";
+
+#[test]
+fn detection_puts_a_field_in_each_cell_of_a_ruled_form_under_its_label() {
+    let found = detected(
+        RULED,
+        &[
+            ("First", 52.0, 251.0, 70.0),
+            ("name", 72.0, 251.0, 92.0),
+            ("City", 202.0, 251.0, 218.0),
+            ("Street", 52.0, 221.0, 78.0),
+            ("Zip", 202.0, 221.0, 214.0),
+        ],
+    );
+    let names: Vec<&str> = found.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["First name", "City", "Street", "Zip"], "{found:?}");
+    for (c, cell) in
+        found.iter().zip([[50.0, 230.0, 200.0, 251.0], [200.0, 230.0, 350.0, 251.0], [50.0, 200.0, 200.0, 221.0], [200.0, 200.0, 350.0, 221.0]])
+    {
+        assert!(c.kind == crate::detect::Kind::Text && within(c.rect, cell), "{c:?} in {cell:?}");
+    }
+}
+
+#[test]
+fn detection_leaves_out_cells_that_are_not_for_an_answer() {
+    // A heading over an empty cell: only the cell under it is filled in.
+    let headed = detected(RULED, &[("Name", 52.0, 251.0, 80.0), ("Age", 202.0, 251.0, 220.0)]);
+    assert!(headed.len() == 2 && headed.iter().all(|c| c.rect[3] <= 230.0), "{headed:?}");
+    assert_eq!(headed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Name", "Age"]);
+    // A table that has its data.
+    let data = [("Paris", 52.0, 241.0, 75.0), ("75", 202.0, 241.0, 212.0), ("Lyon", 52.0, 211.0, 75.0), ("69", 202.0, 211.0, 212.0)];
+    assert!(detected(RULED, &data).is_empty(), "{:?}", detected(RULED, &data));
+    let labels = [("City", 52.0, 251.0, 70.0), ("Zip", 202.0, 251.0, 220.0), ("Name", 52.0, 221.0, 75.0), ("Age", 202.0, 221.0, 220.0)];
+    let all = detected(RULED, &labels).len();
+    assert_eq!(all, 4);
+    // Grey, and struck out with slanted lines.
+    let grey = format!("0.8 g 200 200 150 30 re f {RULED}");
+    let struck = format!("{RULED} 210 200 m 230 230 l S 240 200 m 260 230 l S 270 200 m 290 230 l S");
+    for content in [grey, struck] {
+        let found = detected(&content, &labels);
+        assert!(found.len() == 3 && !found.iter().any(|c| c.name == "Age"), "{content}: {found:?}");
+    }
+    // Grey paper under the whole form is no such cell, and white lines aren't seen.
+    assert_eq!(detected(&format!("0.8 g 0 0 400 400 re f {RULED}"), &labels).len(), 4);
+    assert!(detected(&format!("1 G {RULED}"), &labels).is_empty());
+}
+
+#[test]
+fn detection_reads_the_forms_a_page_draws() {
+    let mut doc = fixture();
+    let page = pdfcraft_model::pages(&doc)[0].obj;
+    let mut dict = Dict::default();
+    dict.set(b"Subtype".to_vec(), Object::Name(b"Form".to_vec()));
+    dict.set(b"Matrix".to_vec(), Object::Array([1, 0, 0, 1, 5, 7].map(Object::Int).to_vec()));
+    let form = doc.add(Object::Stream(pdfcraft_cos::Stream::flate(dict, b"10 10 100 20 re S")));
+    let mut own = Dict::default();
+    own.set(b"F".to_vec(), Object::Ref(form));
+    let mut resources = Dict::default();
+    resources.set(b"XObject".to_vec(), Object::Dict(own));
+    let stream = doc.add(Object::Stream(pdfcraft_cos::Stream::flate(Dict::default(), b"q 2 0 0 2 0 0 cm /F Do Q")));
+    doc.update_dict(page, |d| {
+        d.set(b"Contents".to_vec(), Object::Ref(stream));
+        d.set(b"Resources".to_vec(), Object::Dict(resources.clone()));
+    })
+    .unwrap();
+    assert_eq!(crate::detect::page_shapes(&doc, 0).boxes, [[30.0, 34.0, 230.0, 74.0]]);
+    // One that draws itself ends.
+    let mut endless = Dict::default();
+    endless.set(b"Subtype".to_vec(), Object::Name(b"Form".to_vec()));
+    endless.set(b"Resources".to_vec(), Object::Dict(resources));
+    doc.set(form, Object::Stream(pdfcraft_cos::Stream::flate(endless, b"10 10 100 20 re S /F Do /F Do")));
+    let boxes = crate::detect::page_shapes(&doc, 0).boxes;
+    assert!(boxes.len() > 1 && boxes.iter().all(|b| *b == boxes[0]), "{}", boxes.len());
+}
+
+/// A circle of radius 5 around a point, as drawing programs write it.
+fn circle(x: f64, y: f64) -> String {
+    let (r, k) = (5.0, 2.76);
+    format!(
+        "{} {y} m {} {} {} {} {x} {} c {} {} {} {} {} {y} c {} {} {} {} {x} {} c {} {} {} {} {} {y} c h S ",
+        x + r,
+        x + r,
+        y + k,
+        x + k,
+        y + r,
+        y + r,
+        x - k,
+        y + r,
+        x - r,
+        y + k,
+        x - r,
+        x - r,
+        y - k,
+        x - k,
+        y - r,
+        y - r,
+        x + k,
+        y - r,
+        x + r,
+        y - k,
+        x + r
+    )
+}
+
+#[test]
+fn detection_makes_printed_circles_the_buttons_of_one_choice() {
+    use crate::detect::Kind;
+    let content: String =
+        [(200.0, 304.0), (240.0, 304.0), (55.0, 204.0), (55.0, 184.0), (55.0, 164.0), (55.0, 84.0)].map(|(x, y)| circle(x, y)).concat();
+    let words = [
+        ("Resident?", 100.0, 300.0, 150.0),
+        ("Yes", 208.0, 300.0, 222.0),
+        ("No", 248.0, 300.0, 260.0),
+        ("Single", 64.0, 200.0, 90.0),
+        ("Married", 64.0, 180.0, 95.0),
+        ("Widowed", 64.0, 160.0, 98.0),
+        ("Amended", 64.0, 80.0, 100.0),
+    ];
+    let found = detected(&content, &words);
+    let choices: Vec<(&str, Option<&str>)> =
+        found.iter().map(|c| (c.name.as_str(), if let Kind::Radio { choice, .. } = &c.kind { Some(choice.as_str()) } else { None })).collect();
+    assert_eq!(choices[..2], [("Resident", Some("Yes")), ("Resident", Some("No"))]);
+    assert_eq!(choices[2..5].iter().map(|c| c.1).collect::<Vec<_>>(), [Some("Single"), Some("Married"), Some("Widowed")]);
+    assert!(choices[2..5].iter().all(|c| c.0 == choices[2].0 && c.0 != "Resident"), "one field: {choices:?}");
+    assert_eq!((found[5].name.as_str(), &found[5].kind), ("Amended", &Kind::CheckBox), "a lone circle is ticked");
+}
+
+#[test]
+fn detection_knows_signature_lines_rounded_boxes_and_printed_squares() {
+    use crate::detect::Kind;
+    // The label of a signature stands under its line.
+    let signed = detected("50 100 m 250 100 l S", &[("Signature", 50.0, 89.0, 90.0)]);
+    assert!(matches!(&signed[..], [c] if c.kind == Kind::Signature && c.name == "Signature" && c.rect[1] >= 100.0), "{signed:?}");
+    let rounded = "55 100 m 195 100 l 198 100 200 102 200 105 c 200 115 l 200 118 198 120 195 120 c 55 120 l 52 120 50 118 50 115 c 50 105 l 50 102 52 100 55 100 c h S";
+    let boxed = detected(rounded, &[("Phone", 20.0, 106.0, 46.0)]);
+    assert!(matches!(&boxed[..], [c] if c.name == "Phone" && within(c.rect, [50.0, 100.0, 200.0, 120.0])), "{boxed:?}");
+    let glyphs = detected("", &[("\u{2610}", 50.0, 100.0, 58.0), ("Agree", 62.0, 100.0, 90.0)]);
+    assert!(matches!(&glyphs[..], [c] if c.kind == Kind::CheckBox && c.name == "Agree"), "{glyphs:?}");
+    // A square with a line's number in it is not to be ticked.
+    assert!(detected("50 100 12 12 re S", &[("7", 53.0, 102.0, 58.0)]).is_empty());
+    // A watermark over the page hides nothing.
+    let mark = crate::detect::Word { text: "COPY".into(), rect: [0.0, 0.0, 400.0, 400.0] };
+    assert_eq!(crate::detect::detect(&[mark], &detection_test_shapes(b"50 100 150 20 re S"), &[], &[]).len(), 1);
 }

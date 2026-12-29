@@ -18924,3 +18924,53 @@ fn planning_untagged_artifacts_on_a_read_only_document_is_refused() {
     assert!(matches!(planned, Err(EditError::NotPermitted(_))), "{planned:?}");
     assert_eq!(planned.err(), s.apply(id, Edit::MarkUntaggedArtifact { pages: Vec::new() }).err(), "the plan is refused as the edit is");
 }
+
+/// Circles to choose from become one group of radio buttons, and a line for a signature a signature field.
+#[test]
+fn detecting_a_choice_and_a_signature_adds_their_fields() {
+    let circle = |x: f64, y: f64| {
+        let (r, k) = (5.0, 2.76);
+        format!(
+            "{} {y} m {} {} {} {} {x} {} c {} {} {} {} {} {y} c {} {} {} {} {x} {} c {} {} {} {} {} {y} c h S ",
+            x + r,
+            x + r,
+            y + k,
+            x + k,
+            y + r,
+            y + r,
+            x - k,
+            y + r,
+            x - r,
+            y + k,
+            x - r,
+            x - r,
+            y - k,
+            x - k,
+            y - r,
+            y - r,
+            x + k,
+            y - r,
+            x + r,
+            y - k,
+            x + r
+        )
+    };
+    let text = |x: i32, y: i32, t: &str| format!("BT /F1 10 Tf {x} {y} Td ({t}) Tj ET ");
+    let body = [
+        text(60, 200, "Resident:"),
+        circle(135.0, 204.0),
+        text(144, 200, "Yes"),
+        circle(185.0, 204.0),
+        text(194, 200, "No"),
+        "60 100 m 260 100 l S ".into(),
+        text(60, 88, "Signature"),
+    ]
+    .concat();
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("choice.pdf", None, Arc::new(one_line_page("/Font << /F1 4 0 R >>", &body)), None).unwrap();
+    assert_eq!(s.auto_detect_fields(id, &[]).unwrap(), ["Resident", "Signature"], "a choice is one field");
+    let fields: Vec<_> = s.get(id).unwrap().form.iter().map(|f| (f.name.clone(), f.kind, f.widgets.len())).collect();
+    assert_eq!(fields, [("Resident".to_string(), FormFieldKind::Radio, 2), ("Signature".to_string(), FormFieldKind::Signature, 1)]);
+    let states: Vec<_> = s.get(id).unwrap().form[0].widgets.iter().filter_map(|w| w.on_state.clone()).collect();
+    assert_eq!(states, ["Yes", "No"]);
+}
