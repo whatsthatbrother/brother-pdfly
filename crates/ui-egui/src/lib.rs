@@ -105,6 +105,7 @@ pub(crate) mod brand;
 pub(crate) mod colour_picker;
 pub mod confined_files;
 pub mod fonts;
+pub mod form_entries;
 mod frame_guard;
 mod hooks;
 pub(crate) mod icons;
@@ -329,6 +330,8 @@ pub struct PdfCraftApp {
     pub show_form_field_reminder: bool,
     /// Preferences ▸ Highlight fields for newly opened forms (saved as `highlight_fields`).
     pub(crate) highlight_fields: bool,
+    /// Preferences ▸ Forms: what was typed into form fields, offered again (saved as `form_entries`, off by default).
+    pub form_entries: form_entries::FormEntries,
     /// The unit page sizes and margins are shown in (Preferences ▸ Documents and view).
     pub units: units::Unit,
     /// Whether page-defined art, trim and bleed boxes are shown.

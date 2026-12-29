@@ -283,6 +283,8 @@ struct FieldHost<'a> {
     laid: Option<FieldLayout>,
     /// How far down the wheel took the text.
     scrolled: Option<f32>,
+    /// What was typed before, to go on from what is typed at the end of the text.
+    complete: Option<&'a crate::form_entries::FormEntries>,
 }
 
 impl FieldHost<'_> {
@@ -305,7 +307,7 @@ impl TextEditorHost for FieldHost<'_> {
         self.text
     }
 
-    fn replace(&mut self, range: Range<usize>, text: &str, _kind: EditKind) -> Option<TextReplacement> {
+    fn replace(&mut self, range: Range<usize>, text: &str, kind: EditKind) -> Option<TextReplacement> {
         let len = self.text.chars().count();
         if range.start > range.end || range.end > len {
             return None;
@@ -331,6 +333,23 @@ impl TextEditorHost for FieldHost<'_> {
         self.laid = None;
         self.scrolled = None;
         let end = range.start + kept;
+        // Typed at the end of the text: the rest of an earlier entry follows, selected, so typing on replaces it and
+        // leaving the field keeps it.
+        if kind == EditKind::Typed
+            && kept > 0
+            && end == self.text.chars().count()
+            && self.room.is_none()
+            && let Some(entry) = self.complete.and_then(|c| c.suggest(self.text))
+        {
+            let rest: String = entry.chars().skip(end).collect();
+            let fits = self.field.max_len.is_none_or(|max| end + rest.chars().count() <= max);
+            if fits {
+                self.text.push_str(&rest);
+                self.laid = None;
+                let full = self.text.chars().count();
+                return Some(TextReplacement::new(range.start..end, TextSelection::new(full, end)));
+            }
+        }
         Some(TextReplacement::new(range.start..end, TextSelection::caret_at(end)))
     }
 
@@ -447,7 +466,7 @@ pub(crate) fn show(
     doc: &Document,
     form: &[FormField],
     info: &DocInfo,
-    today: (i64, u32, u32),
+    (today, entries): ((i64, u32, u32), Option<&crate::form_entries::FormEntries>),
     pages: PageGeometry<'_>,
 ) -> Option<egui::Id> {
     let focus = session.forms.focus.as_ref()?;
@@ -474,8 +493,26 @@ pub(crate) fn show(
         let focus = session.forms.focus.as_mut()?;
         let scrolled = focus.scrolled();
         let Focus { text, selection, wheel, .. } = focus;
-        let mut host =
-            FieldHost { ctx: ui.ctx().clone(), view: body.view, field: f, widget: w, geo, room, text, caret: selection.caret, laid: None, scrolled };
+        // Plain text of one line only: not a password, a comb or a date, whose characters have their places.
+        let plain = f.kind == FormFieldKind::Text
+            && !f.has(field_flags::PASSWORD)
+            && !f.has(field_flags::MULTILINE)
+            && !f.is_comb()
+            && !matches!(f.actions.format, pdfcraft_engine::form_scripts::Format::Date(_));
+        let complete = entries.filter(|_| plain);
+        let mut host = FieldHost {
+            ctx: ui.ctx().clone(),
+            view: body.view,
+            field: f,
+            widget: w,
+            geo,
+            room,
+            text,
+            caret: selection.caret,
+            laid: None,
+            scrolled,
+            complete,
+        };
         // PLAN: paints through an egui `Painter` with black text, as pdf-forms-w7's `paint_page` does; both move to the `Draw` tokens and the field's `/DA` colour together.
         let painter = ui.painter_at(rect.intersect(body.rect));
         painter.rect_filled(rect, CornerRadius::ZERO, FIELD_FILL);

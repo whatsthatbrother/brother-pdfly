@@ -1649,6 +1649,13 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "trigger": { "type": "string", "enum": ["will_close", "will_save", "did_save", "will_print", "did_print"] }, "script": { "type": "string" } }),
                 &["doc", "trigger"],
             )),
+        t("js_all_scripts", "All scripts", "Every JavaScript of the document as one text: document-level scripts, document actions, and each field's keystroke, format, validate, calculate and mouse_up scripts, each under a heading line such as `// ==== Field total: Calculate ====`. left_out names scripts that aren't in it, and why.")
+            .ro()
+            .cmd("tools.all_scripts")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t("js_set_all_scripts", "Set all scripts", "Write back `text` as js_all_scripts gives it: a script whose text changed is replaced, an emptied one removed, a new heading adds one; a heading taken out leaves its script as it is. One undoable step; nothing changes if any heading is wrong.")
+            .cmd("tools.all_scripts")
+            .with(schema(json!({ "doc": doc(), "text": { "type": "string" } }), &["doc", "text"])),
         t("form_set_script", "Set a field's JavaScript", "Field Properties ▸ Run custom script: set field's JavaScript for event keystroke, format, validate or calculate (the field's actions; calculated fields join the calculation order) or mouse_up (a button's action). Omit script to remove it. The scripts use Acrobat's object model (event.value, event.rc, getField, util.printf, …) and run when the field changes. Undoable.")
             .cmd("form.prepare")
             .with(schema(

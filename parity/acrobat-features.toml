@@ -4972,11 +4972,11 @@ title = "Auto-complete from previous entries"
 area = "F"
 tier = "P2"
 milestone = "M6"
-status = "planned"
+status = "partial"
 commands = []
 tools = []
-evidence = []
-notes = ""
+evidence = ["crates/ui-egui/src/form_entries.rs::entries_are_offered_newest_first_and_only_when_on", "crates/ui-egui/tests/it/forms.rs::what_was_typed_before_is_offered_when_asked_for"]
+notes = "Preferences ▸ Appearance ▸ Suggest what I typed before in form fields (off by default): text typed into single-line text fields is kept in the settings file (at most 300 entries; not from passwords, combs, dates; no text with nine or more digits) and its newest entry that goes on from what is typed is put after it, selected. Turning it off forgets them. Not yet: a list to pick from, entries by field name, removing one entry."
 
 [[feature]]
 id = "form.required-fields"
@@ -5538,11 +5538,11 @@ title = "Edit all JavaScripts in one editor"
 area = "F"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["tools.all_scripts"]
+tools = ["js_all_scripts", "js_set_all_scripts"]
+evidence = ["crates/engine/src/tests.rs::all_scripts_are_edited_as_one_text", "crates/ui-egui/tests/it/javascript.rs::all_scripts_are_edited_in_one_text", "crates/automation/tests/it/automation.rs::all_scripts_through_tools"]
+notes = "All scripts… (tools.all_scripts; js_all_scripts, js_set_all_scripts): document scripts, document actions and each field's keystroke, format, validate, calculate and Mouse Up scripts in one text under heading lines; OK writes what changed as one undoable step, a wrong heading changes nothing. Not in it (named as left out): other mouse and focus actions, a Mouse Up that runs several actions, page, link and bookmark actions, the open action."
 
 [[feature]]
 id = "form.js-security"

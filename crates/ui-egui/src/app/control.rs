@@ -79,6 +79,13 @@ impl PdfCraftApp {
         let view = self.active.and_then(|i| self.views.get_mut(i));
         match (key, view) {
             ("hotbar-tools", _) => self.hotbar.set_tools(value)?,
+            // Preferences ▸ Suggest what I typed before in form fields; off forgets what was kept.
+            ("form_entries", _) => {
+                self.form_entries.on = value != "off";
+                if !self.form_entries.on {
+                    self.form_entries.list.clear();
+                }
+            }
             ("language", _) => {
                 let language = i18n::normalize_pref(value).ok_or_else(|| {
                     let codes: Vec<&str> = std::iter::once(i18n::AUTO).chain(i18n::Lang::all().map(i18n::Lang::code)).collect();

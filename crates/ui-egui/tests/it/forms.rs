@@ -3091,3 +3091,38 @@ fn ctrl_enter_starts_a_new_line_in_a_field() {
     h.run_steps(3);
     assert_eq!(value(&h, "notes"), ["one\ntwo"]);
 }
+
+/// With the preference on, what was typed into a field is offered in another: its rest follows what is typed, selected,
+/// so typing on replaces it and leaving keeps it. Off, nothing is kept or offered.
+#[test]
+fn what_was_typed_before_is_offered_when_asked_for() {
+    let mut h = harness();
+    h.state_mut().set_option(&egui::Context::default(), "form_entries", "on").unwrap();
+    click_field(&mut h, "name", 0);
+    h.event(egui::Event::Text("Prishtina".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Tab);
+    h.run_steps(4);
+    assert_eq!(h.state().form_entries.list, ["Prishtina"]);
+    click_field(&mut h, "city", 0);
+    h.event(egui::Event::Text("Pri".into()));
+    h.run_steps(2);
+    let focus = h.state().views[0].session.forms.focus.clone().unwrap();
+    assert_eq!((focus.text.as_str(), focus.selection.range()), ("Prishtina", 3..9), "the rest is offered, selected");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    click_field(&mut h, "city", 0);
+    h.event(egui::Event::Text("Pri".into()));
+    h.run_steps(1);
+    h.event(egui::Event::Text("z".into()));
+    h.run_steps(1);
+    assert_eq!(h.state().views[0].session.forms.focus.as_ref().map(|f| f.text.clone()).as_deref(), Some("Priz"), "typing on replaces it");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.state_mut().set_option(&egui::Context::default(), "form_entries", "off").unwrap();
+    assert!(h.state().form_entries.list.is_empty(), "turned off, it is forgotten");
+    click_field(&mut h, "city", 0);
+    h.event(egui::Event::Text("Pri".into()));
+    h.run_steps(2);
+    assert_eq!(h.state().views[0].session.forms.focus.as_ref().map(|f| f.text.clone()).as_deref(), Some("Pri"));
+}

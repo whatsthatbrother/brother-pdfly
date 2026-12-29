@@ -18922,3 +18922,20 @@ fn extract_delete_requires_a_destination_and_preserves_its_output() {
         assert_eq!(page_text(&mut a, extracted), ["Page 2"]);
     }
 }
+
+/// All scripts through tools: read as one text, a changed script written back, a wrong heading refused.
+#[test]
+fn all_scripts_through_tools() {
+    let dir = workdir("all-scripts");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": "text", "rect": [20, 20, 120, 42], "name": "total" }));
+    ok(&mut a, "form_set_script", json!({ "doc": doc, "field": "total", "event": "calculate", "script": "event.value = 1;" }));
+    let r = ok(&mut a, "js_all_scripts", json!({ "doc": doc }));
+    assert_eq!(r["scripts"], json!(["Field total: Calculate"]));
+    let text = r["text"].as_str().unwrap().replace("event.value = 1;", "event.value = 2;");
+    let r = ok(&mut a, "js_set_all_scripts", json!({ "doc": doc, "text": text }));
+    assert_eq!(r["changed"], json!(["Field total: Calculate"]));
+    assert!(ok(&mut a, "js_all_scripts", json!({ "doc": doc }))["text"].as_str().unwrap().contains("event.value = 2;"));
+    assert!(a.call("js_set_all_scripts", &json!({ "doc": doc, "text": "// ==== Field nope: Format ====\nx" })).is_err());
+}

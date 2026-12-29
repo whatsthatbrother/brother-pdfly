@@ -1339,6 +1339,8 @@ struct PageBodyCx<'a> {
     redact_hover: ([f64; 3], f64),
     form: &'a Arc<Vec<pdfcraft_engine::FormField>>,
     today: (i64, u32, u32),
+    /// What was typed into fields before, while the person wants it offered.
+    form_entries: Option<&'a crate::form_entries::FormEntries>,
     units: crate::units::Unit,
     /// The grid's step in points, while it shows.
     grid: Option<f64>,
@@ -1966,7 +1968,7 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
         }
     }
     // The focused field's editor, and the Fill & Sign text being typed, over their pages.
-    if let Some(editor) = crate::forms_ui::editor::show(ui, body, session, cx.doc, cx.form, cx.info, cx.today, cx.geometry(body))
+    if let Some(editor) = crate::forms_ui::editor::show(ui, body, session, cx.doc, cx.form, cx.info, (cx.today, cx.form_entries), cx.geometry(body))
         && session.forms.focus.is_some()
         && (*field_arrived || focus::is_focused(ui.ctx(), parts_out.response.id) || ui.memory(|memory| memory.focused().is_none()))
     {
@@ -2388,6 +2390,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         redact_hover: (app.redact_prefs.hover_fill, app.redact_prefs.opacity),
         form: &form,
         today: app.session.today(),
+        form_entries: app.form_entries.on.then_some(&app.form_entries),
         units: app.units,
         grid,
         shown_boxes: &shown_boxes,

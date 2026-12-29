@@ -259,6 +259,7 @@ struct PrefsDraft {
     single_keys: bool,
     show_form_field_reminder: bool,
     highlight_fields: bool,
+    remember_form_entries: bool,
     always_default_view: bool,
     text_links: bool,
     selection_footer_percent: u8,
@@ -308,6 +309,7 @@ impl PrefsDraft {
             single_keys: app.user_keys.single,
             show_form_field_reminder: app.show_form_field_reminder,
             highlight_fields: app.highlight_fields,
+            remember_form_entries: app.form_entries.on,
             always_default_view: app.always_default_view,
             text_links: app.text_links,
             selection_footer_percent: app.selection_footer_percent,
@@ -362,6 +364,7 @@ impl PrefsDraft {
             single_keys: false,
             show_form_field_reminder: true,
             highlight_fields: true,
+            remember_form_entries: false,
             always_default_view: false,
             text_links: true,
             selection_footer_percent: 0,
@@ -750,6 +753,7 @@ impl PreferencesModel for Prefs<'_> {
             ("view.safe_view", PrefValue::Choice(id)) => d.safe_view = lookup(&safe_view_table(), &id).unwrap_or(d.safe_view),
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
+            ("appearance.form_entries", PrefValue::Bool(v)) => d.remember_form_entries = v,
             ("appearance.reading.mode", PrefValue::Choice(id)) => {
                 if id == "custom" {
                     // The custom colours chosen before come back; without any, Custom starts
@@ -909,6 +913,7 @@ impl PreferencesModel for Prefs<'_> {
                 d.custom_reading_colors = fresh.custom_reading_colors;
                 d.custom_reading_params = fresh.custom_reading_params;
                 d.highlight_fields = fresh.highlight_fields;
+                d.remember_form_entries = fresh.remember_form_entries;
             }
             "documents" => {
                 d.default_mode = fresh.default_mode;
@@ -1036,6 +1041,11 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.user_keys.single = d.single_keys;
         self.app.show_form_field_reminder = d.show_form_field_reminder;
         self.app.highlight_fields = d.highlight_fields;
+        // Turned off, what was kept is forgotten.
+        self.app.form_entries.on = d.remember_form_entries;
+        if !d.remember_form_entries {
+            self.app.form_entries.list.clear();
+        }
         self.app.always_default_view = d.always_default_view;
         self.app.text_links = d.text_links;
         self.app.set_selection_footer_percent(d.selection_footer_percent);
@@ -1173,6 +1183,11 @@ impl Prefs<'_> {
         let display = vec![
             RowSpec::new("appearance.edge_shadows", tl!("Show Page Edge Shadows"), RowKind::Bool(d.show_page_edge_shadows)),
             RowSpec::new("appearance.highlight_fields", tl!("Highlight fields"), RowKind::Bool(d.highlight_fields)),
+            RowSpec::new(
+                "appearance.form_entries",
+                tl!("Suggest what I typed before in form fields (kept on this computer; turning it off forgets it)"),
+                RowKind::Bool(d.remember_form_entries),
+            ),
         ];
         PageSpec::custom("appearance", tl_ctx!("theme", "Appearance"))
             .group(GroupSpec::new(None, display))

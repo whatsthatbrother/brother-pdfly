@@ -19004,3 +19004,43 @@ fn scripts_add_and_remove_fields_and_set_the_title() {
     let o = s.run_javascript(id, "this.title", None).unwrap();
     assert_eq!(o.result.as_deref(), Some("Forms"), "{o:?}");
 }
+
+/// Every script as one text: changing, emptying and adding under headings writes back as one step; a wrong heading or
+/// field changes nothing.
+#[test]
+fn all_scripts_are_edited_as_one_text() {
+    use crate::all_scripts::ScriptPlace;
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let id = s.open("f.pdf", None, Arc::new(one_line_page("/Font << /F1 4 0 R >>", "BT /F1 10 Tf 40 250 Td (Form) Tj ET")), None).unwrap();
+    for (name, y) in [("price", 40.0), ("total", 80.0)] {
+        let kind = pdfcraft_forms::NewField::Text { multiline: false };
+        s.apply(id, Edit::AddField { page: 0, rect: [40.0, y, 200.0, y + 20.0], kind, name: Some(name.into()) }).unwrap();
+    }
+    s.apply(id, Edit::SetDocumentScript { name: "init".into(), script: Some("var rate = 2;".into()) }).unwrap();
+    s.apply(id, Edit::SetFieldScript { name: "total".into(), event: "calculate".into(), script: Some("event.value = 1;".into()) }).unwrap();
+    let all = s.all_scripts(id).unwrap();
+    assert_eq!(all.places, [ScriptPlace::Document("init".into()), ScriptPlace::Field { name: "total".into(), event: "calculate" }]);
+    assert!(all.text.contains("// ==== Field total: Calculate ====\nevent.value = 1;"), "{}", all.text);
+    assert!(s.set_all_scripts(id, &all.text).unwrap().is_empty(), "unchanged text changes nothing");
+    let edited = all.text.replace("event.value = 1;", "event.value = 2 * rate;").replace("var rate = 2;", "")
+        + "// ==== Field price: Validate ====\nevent.rc = event.value > 0;\n";
+    let changed = s.set_all_scripts(id, &edited).unwrap();
+    assert_eq!(changed.len(), 3, "{changed:?}");
+    let again = s.all_scripts(id).unwrap();
+    assert_eq!(
+        again.places,
+        [ScriptPlace::Field { name: "price".into(), event: "validate" }, ScriptPlace::Field { name: "total".into(), event: "calculate" }]
+    );
+    assert!(again.text.contains("event.value = 2 * rate;"));
+    s.undo(id).unwrap();
+    assert_eq!(s.all_scripts(id).unwrap(), all, "one step undoes it all");
+    for wrong in [
+        "// ==== Field nope: Calculate ====\nx",
+        "// ==== Page 1: Open ====\nx",
+        "stray\n",
+        "// ==== Document script: a ====\n1\n// ==== Document script: a ====\n2",
+    ] {
+        assert!(s.set_all_scripts(id, wrong).is_err(), "{wrong}");
+    }
+    assert_eq!(s.all_scripts(id).unwrap(), all);
+}

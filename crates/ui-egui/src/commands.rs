@@ -1130,6 +1130,7 @@ impl PdfCraftApp {
             "tools.js_console" => crate::js_dialogs::open_console(self),
             "tools.document_js" => crate::js_dialogs::open_document_scripts(self),
             "tools.document_actions" => crate::js_dialogs::open_document_actions(self),
+            "tools.all_scripts" => crate::js_dialogs::open_all_scripts(self),
             "a11y.report" => self.show_accessibility_report(),
             "a11y.autotag" => {
                 if self.apply_edit(ctx, pdfcraft_engine::Edit::AutoTagText) {

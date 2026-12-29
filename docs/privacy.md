@@ -7,7 +7,9 @@ your documents, their contents and their names to no one, unless you send a form
 
 **What stays on your computer.** The app keeps your settings, a list of recently opened files, saved signatures and
 stamps, log files about faults, and copies of unsaved work to bring back after a crash. You can empty the list of
-recent files in the app, and delete all of it by deleting the app's settings folder. The Microsoft Store edition keeps
+recent files in the app, and delete all of it by deleting the app's settings folder. If you turn on Preferences ▸
+Appearance ▸ Suggest what I typed before in form fields, what you type into form text fields is kept there too, to be
+offered again; nothing is kept from password fields, nor any text with nine digits or more, and turning it off deletes it. The Microsoft Store edition keeps
 it in its own package folder, which Windows deletes with the app.
 
 **When the app uses the internet.**

@@ -547,7 +547,7 @@ pub fn document_scripts_named(doc: &Document) -> Vec<(String, String)> {
 
 /// A document-level action trigger whose JavaScript the viewer runs (ISO 32000-2 §12.6.3,
 /// Table 199): the catalog's `/OpenAction`, or its `/AA` entries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DocumentTrigger {
     /// The catalog `/OpenAction`, once the document has opened.
     Open,

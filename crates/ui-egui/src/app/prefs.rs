@@ -203,6 +203,8 @@ impl PdfCraftApp {
             always_default_view: Some(self.always_default_view),
             show_form_field_reminder: Some(self.show_form_field_reminder),
             highlight_fields: Some(self.highlight_fields),
+            remember_form_entries: Some(self.form_entries.on),
+            form_entries: Some(self.form_entries.to_json()),
             comments_panel_closed: Some(self.comments_panel_closed),
             right_panel_closed: Some(self.right_panel_closed),
             ocr: json_text(&self.ocr_draft.to_pref()),
@@ -568,6 +570,12 @@ impl PdfCraftApp {
         }
         if let Some(on) = b.highlight_fields {
             self.highlight_fields = on;
+        }
+        if let Some(on) = b.remember_form_entries {
+            self.form_entries.on = on;
+        }
+        if let Some(json) = &b.form_entries {
+            self.form_entries.read_json(json);
         }
         if let Some(closed) = b.comments_panel_closed {
             self.comments_panel_closed = closed;

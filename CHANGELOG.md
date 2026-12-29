@@ -4,6 +4,8 @@
 
 ### Added
 
+- **All scripts…** shows every script of a document in one editor, to read and change them together.
+- **Suggestions in form fields** (Preferences ▸ Appearance, off by default): what you typed before is offered again as you type.
 - **Form scripts** can read and set the document's title, author, subject and keywords, read a page's words, and add or remove fields,
   as forms made for Acrobat do.
 - **Detect form fields** finds about twice as many fields on printed forms: the cells of tables and ruled forms, choices printed as circles and

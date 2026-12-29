@@ -28,6 +28,28 @@ pub enum JsDialog {
     DocumentScripts(DocJsDraft),
     /// Document Actions with its scripts as edited.
     DocumentActions(Box<DocActionsDraft>),
+    /// Every script as one text.
+    AllScripts(Box<AllScriptsDraft>),
+}
+
+/// All scripts: the text being edited, what isn't in it, and why the last OK was refused.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AllScriptsDraft {
+    pub text: String,
+    left_out: Vec<String>,
+    refused: Option<String>,
+}
+
+/// Opens All scripts with the document's scripts.
+pub(crate) fn open_all_scripts(app: &mut PdfCraftApp) {
+    let Some((_, id)) = app.active_ids() else { return };
+    match app.session.all_scripts(id) {
+        Ok(all) => {
+            let draft = AllScriptsDraft { text: all.text, left_out: all.left_out, refused: None };
+            app.js_dialog = Some(JsDialog::AllScripts(Box::new(draft)));
+        }
+        Err(e) => app.notify_fmt("The scripts can't be edited: {error}", &[("error", &e.to_string())]),
+    }
 }
 
 /// Document Actions: the script of each trigger, and the one shown.
@@ -82,6 +104,10 @@ pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         JsDialog::DocumentActions(mut draft) => {
             document_actions(app, ui, &mut open, &mut draft);
             JsDialog::DocumentActions(draft)
+        }
+        JsDialog::AllScripts(mut draft) => {
+            all_scripts(app, ui, &mut open, &mut draft);
+            JsDialog::AllScripts(draft)
         }
     };
     // A run may have opened a dialog of its own; that one wins.
@@ -249,5 +275,32 @@ fn document_actions(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, d
         .collect();
     if !edits.is_empty() {
         app.apply_edit(ui.ctx(), Edit::Batch { label: "Edit document actions".into(), edits });
+    }
+}
+
+fn all_scripts(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, draft: &mut AllScriptsDraft) {
+    let buttons = [FooterButton::new(tl!("OK"), DialogRole::Accept).stays_open(true), FooterButton::new(tl!("Cancel"), DialogRole::Cancel)];
+    let shown = Dialog::new(tl!("All scripts")).opened(Bind::bound(&mut *open)).buttons(buttons.to_vec()).show(ui, |ui, _cx| {
+        Text::new(tl!("Each script starts with a line that says where it is kept. Empty a script to remove it.")).shade(Shade::Muted).show(ui);
+        if !draft.left_out.is_empty() {
+            let left = crate::i18n::fmt(tl!("Not here: {scripts}"), &[("scripts", &draft.left_out.join("; "))]);
+            Text::new(left).shade(Shade::Muted).show(ui);
+        }
+        TextField::new(tl!("Scripts"), Bind::bound(&mut draft.text)).lines(20).max_lines(24).mono().width_chars(90).tab_inserts(true).show(ui);
+        if let Some(why) = &draft.refused {
+            Text::new(crate::i18n::fmt(tl!("Not saved: {reason}"), &[("reason", why)])).show(ui);
+        }
+    });
+    if shown.output.picked != Some(0) {
+        return;
+    }
+    let Some((_, id)) = app.active_ids() else { return };
+    match app.session.all_scripts_edit(id, &draft.text) {
+        Ok((edit, _)) => {
+            if edit.is_none_or(|edit| app.apply_edit(ui.ctx(), edit)) {
+                *open = false;
+            }
+        }
+        Err(e) => draft.refused = Some(e.to_string()),
     }
 }

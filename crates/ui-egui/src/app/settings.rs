@@ -101,6 +101,10 @@ pub struct Behavior {
     pub always_default_view: Option<bool>,
     pub show_form_field_reminder: Option<bool>,
     pub highlight_fields: Option<bool>,
+    /// Whether what is typed into form fields is kept and offered again.
+    pub remember_form_entries: Option<bool>,
+    /// JSON text: what was typed into form fields, newest first.
+    pub form_entries: Option<String>,
     pub comments_panel_closed: Option<bool>,
     pub right_panel_closed: Option<bool>,
     /// JSON text: the Scan & OCR choices.
@@ -711,6 +715,8 @@ pub fn import_json(text: &str) -> (PdfCraftSettings, Vec<SectionError>) {
             always_default_view: r.bool("always_default_view"),
             show_form_field_reminder: r.bool("show_form_field_reminder"),
             highlight_fields: r.bool("highlight_fields"),
+            remember_form_entries: r.bool("remember_form_entries"),
+            form_entries: r.text("form_entries"),
             comments_panel_closed: r.bool("comments_panel_closed"),
             right_panel_closed: r.bool("right_panel_closed"),
             ocr: r.text("ocr"),

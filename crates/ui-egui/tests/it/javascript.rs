@@ -953,3 +953,34 @@ fn clicking_duplicate_image_buttons_imports_only_into_the_clicked_field() {
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
+
+/// All scripts: the document's scripts in one text; an edit under a heading is written back with OK, and a wrong heading
+/// is refused in the dialog, which stays open.
+#[test]
+fn all_scripts_are_edited_in_one_text() {
+    let mut h = harness();
+    let id = h.state().active_ids().unwrap().1;
+    h.state_mut().session.apply(id, pdfcraft_engine::Edit::SetDocumentScript { name: "init".into(), script: Some("var a = 1;".into()) }).unwrap();
+    assert!(h.execute("tools.all_scripts"));
+    h.run_steps(2);
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "All scripts");
+    let field = || egui::accesskit::Role::MultilineTextInput;
+    h.get_by_role_and_label(field(), "Scripts").click();
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("// ==== Page 9: Open ====\nx".into()));
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::Dialog, "All scripts");
+    assert_eq!(h.state().session.get(id).unwrap().document_scripts(), [("init".to_string(), "var a = 1;".to_string())], "nothing changed");
+    h.get_by_role_and_label(field(), "Scripts").click();
+    h.run_steps(1);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("// ==== Document script: init ====\nvar a = 2;".into()));
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    assert_eq!(h.state().session.get(id).unwrap().document_scripts(), [("init".to_string(), "var a = 2;".to_string())]);
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Dialog, "All scripts").is_none(), "OK closed it");
+}

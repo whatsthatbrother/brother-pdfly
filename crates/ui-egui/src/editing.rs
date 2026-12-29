@@ -1618,6 +1618,16 @@ impl PdfCraftApp {
                 view.lock_offer_dismissed = false;
             }
         }
+        // What was typed into a text field, not a password, is offered again when the person wants it.
+        if typed
+            && self.form_entries.on
+            && let Some(draft) = committed.as_ref()
+            && let Some(field) = doc_id.and_then(|id| self.session.get(id)).and_then(|doc| doc.form.iter().find(|f| f.name == draft.name))
+            && field.kind == pdfcraft_engine::FormFieldKind::Text
+            && !field.has(pdfcraft_engine::field_flags::PASSWORD)
+        {
+            self.form_entries.remember(&draft.text);
+        }
         // Tab can wrap to the same field (including another widget of that field).
         // Its new editor was opened before this edit ran, so it still holds the old
         // value. Refresh from the accepted form before Save can commit that stale draft.

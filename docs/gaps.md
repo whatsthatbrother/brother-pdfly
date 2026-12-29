@@ -214,6 +214,19 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 77 (2026-12-29), all scripts in one editor and suggestions in fields, with tests:** All scripts… shows every script of the document
+  as one text, each under a line that says where it is kept: the document's scripts, its actions before and after closing, saving and printing,
+  and each field's keystroke, format, validate, calculate and Mouse Up scripts (`crates/engine/src/all_scripts.rs`). OK writes back what changed
+  as one undoable step; an emptied script is removed, a new heading adds one, and a wrong heading or field changes nothing and is said in the
+  dialog. Agents have `js_all_scripts` and `js_set_all_scripts`. Preferences ▸ Appearance ▸ Suggest what I typed before in form fields keeps
+  what is typed into text fields on this computer and offers it again: typing the start of an earlier entry puts its rest after it, selected,
+  so typing on replaces it and leaving the field keeps it (`crates/ui-egui/src/form_entries.rs`).
+- **Limits of day 77:** a field's scripts for Mouse Down, Enter, Exit, Focus and Blur, a Mouse Up that runs several actions, page actions,
+  links and bookmarks aren't in All scripts, which names those it leaves out; the open action isn't either. A heading taken out of the text
+  leaves its script as it was. Suggestions: off by default; kept in the settings file in plain text, at most 300 entries; nothing from password
+  fields, fields of several lines, combs and dates, and no entry with nine digits or more (card and account numbers). Only the newest entry
+  that goes on is offered, not a list to pick from, and entries aren't kept by field name. Turning it off forgets them all; there is no way
+  to remove one alone.
 - **Day 76 (2026-12-29), more of Acrobat's JavaScript, with tests:** scripts read the document's author, title, subject, keywords, creator,
   producer, creation and change dates and `path`, and may set the first four; they read a page's words (`getPageNumWords`,
   `getPageNthWord`), and add and remove fields (`addField`, `removeField`). What a script changes is one undoable step after it, and only a

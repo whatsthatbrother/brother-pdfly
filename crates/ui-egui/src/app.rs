@@ -362,6 +362,7 @@ impl PdfCraftApp {
             view_defaults: Default::default(),
             show_form_field_reminder: true,
             highlight_fields: true,
+            form_entries: Default::default(),
             units: Default::default(),
             show_page_boxes: false,
             blank_paper: crate::paper::Paper::system(),

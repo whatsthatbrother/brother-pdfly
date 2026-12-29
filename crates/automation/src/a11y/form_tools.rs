@@ -193,6 +193,19 @@ impl Automation {
         Ok(json!({ "actions": list }))
     }
 
+    pub(crate) fn js_all_scripts(&self, a: &Args) -> Result<Value> {
+        let all = self.session.all_scripts(self.doc(a)?.id)?;
+        let places: Vec<String> = all.places.iter().map(|p| p.heading()).collect();
+        Ok(json!({ "text": all.text, "scripts": places, "left_out": all.left_out }))
+    }
+
+    pub(crate) fn js_set_all_scripts(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let changed = self.session.set_all_scripts(id, a.str("text")?)?;
+        let changed: Vec<String> = changed.iter().map(|p| p.heading()).collect();
+        Ok(json!({ "changed": changed }))
+    }
+
     pub(crate) fn js_set_document_action(&mut self, a: &Args) -> Result<Value> {
         let id = a.str("trigger")?;
         let trigger = pdfcraft_engine::DocumentTrigger::from_id(id).ok_or_else(|| ToolError::InvalidArgs(format!("unknown trigger {id:?}")))?;
