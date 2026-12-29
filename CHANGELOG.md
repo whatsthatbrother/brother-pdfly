@@ -8,6 +8,8 @@
   footnotes, and tables with their colours, lines and merged cells. Drawings made of lines are still left out.
 - **Export to PowerPoint** makes slides that look like the pages: every text, picture and table where it stands, with its colours, to be moved
   and edited on its own.
+- **HTML and Markdown exports** have lists, links to web and mail addresses and better tables, and read columns one after the other. HTML keeps
+  the colours of a table's cells and cells over several rows.
 - **Word, Excel and PowerPoint files** can be put into Insert pages, Combine files and Create ▸ Multiple files as they are. LibreOffice, which
   has to be installed, converts them in the background.
 - **Scanned pages** are exported as text: their text is recognized first, in the background, and the PDF stays as it is. The app says which

@@ -85,8 +85,8 @@ features total).
 | Excel (`.xlsx`), XML Spreadsheet 2003 | yes | `.xlsx` only: tables with amounts and days as values, and the text around them, a sheet per page | partial | `create.export-xlsx` partial |
 | PowerPoint (`.pptx`) | yes | a slide per page with every text, picture, table and plain coloured box where it stands; first page sets presentation dimensions; no curved shapes or title placeholders | partial | `create.export-pptx` partial |
 | RTF | yes | yes | basic | `create.export-rtf` |
-| HTML (single page, multiple pages) | yes | single file with headings, paragraphs, images, tables | basic | `create.export-html` partial |
-| Markdown | no | CommonMark with pipe tables: headings, bold and italic, tables, page rules; no menu item, images, lists or links | basic | `create.export-markdown` partial (not an Acrobat export; #1595, #5208) |
+| HTML (single page, multiple pages) | yes | single file with headings, paragraphs, lists, links, images, tables with joined cells and colours | partial | `create.export-html` partial |
+| Markdown | no | CommonMark with pipe tables: headings, bold and italic, lists, links, tables, page rules; no images | partial | `create.export-markdown` partial (not an Acrobat export; #1595, #5208) |
 | Plain text | yes | yes (reading order) | good (word-F1 0.98 vs `pdftotext`; reading order is scored separately, because F1 cannot see it) | `create.export-text`, `xtask text-oracle` |
 | Accessible text (from tags) | yes | no | none | `create.export-accessible-text` planned |
 | PNG, JPEG, TIFF | yes | yes | good | `create.export-png`, `create.export-jpeg-tiff` |

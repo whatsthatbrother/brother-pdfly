@@ -10,9 +10,9 @@ use craft_wordmodel::section::NumFormat;
 
 use crate::as_docx::{rgb8, room_for};
 use crate::as_html::language_tag;
-use crate::as_word::{Marker, marker_of};
+use crate::as_word::{Marker, in_order, marker_of};
 use crate::grid_look::{GridLook, behind, cell_runs};
-use crate::layout::{Block, Image, Page, Run, Table, body_size, reading_order};
+use crate::layout::{Block, Image, Page, Run, Table, body_size};
 use crate::page_parts::{Details, What, centre, holds, parts_of, take, union};
 use crate::sheet_tables::SheetTable;
 
@@ -215,25 +215,16 @@ fn read<'a>(pages: &'a [Page], details: &[Details]) -> Vec<Web<'a>> {
         let anchors = anchors(details);
         let mut taken = take(page, details, &HashSet::new());
         let grids = std::mem::take(&mut taken.grids);
-        let mut parts = Vec::new();
-        for part in parts_of(page, details, &taken, grids, body, true) {
-            let rect = part.rect;
-            let (high, web) = match part.what {
-                What::Picture(im) => ((rect[3] - rect[1]).max(body), Web::Picture(im)),
-                What::Grid(table) => (body, Web::Table(grid(&table, page, details, &anchors))),
-                What::Table(table) => (body, Web::Table(plain(&table))),
-                What::Text { runs, level } => {
-                    let size = runs.first().map_or(body, |r| r.block.size);
-                    (size, Web::Para { spans: linked(spans_of(&runs), rect, &anchors), level })
-                }
-            };
-            parts.push((rect, high, (rect[0], web)));
-        }
         let from = out.len();
         let mut lefts = Vec::new();
-        for (left, web) in reading_order(page, parts) {
-            lefts.push(left);
-            out.push(web);
+        for part in in_order(page, parts_of(page, details, &taken, grids, body, true), body) {
+            lefts.push(part.rect[0]);
+            out.push(match part.what {
+                What::Picture(im) => Web::Picture(im),
+                What::Grid(table) => Web::Table(grid(&table, page, details, &anchors)),
+                What::Table(table) => Web::Table(plain(&table)),
+                What::Text { runs, level } => Web::Para { spans: linked(spans_of(&runs), part.rect, &anchors), level },
+            });
         }
         list_items(out.get_mut(from..).unwrap_or_default(), &lefts);
     }

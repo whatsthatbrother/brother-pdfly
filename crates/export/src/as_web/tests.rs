@@ -89,3 +89,26 @@ fn a_table_keeps_its_cells() {
     assert!(html.contains("<td style=\"background:#00FF00\">Work</td>"), "{html}");
     assert_eq!(markdown, "| Floor | Work | Sum |\n| --- | --- | --- |\n| First | Cables | 35.00 |\n|  | Lamps | 5.00 |\n");
 }
+
+/// Two columns of text are read one after the other, and what stands under both after them.
+#[test]
+fn a_heading_under_two_columns_comes_after_both() {
+    let long = "words of a column that fill its whole line up to the end";
+    let mut lines = Vec::new();
+    for (side, x) in [("left", 50.0), ("right", 320.0)] {
+        let text = (0..6).map(|n| format!("{side} {n} {long}")).collect::<Vec<_>>();
+        lines.extend(text.iter().enumerate().map(|(n, t)| row(t, [x, x + 230.0], 700.0 - 12.0 * n as f64)));
+    }
+    let paragraph = |side: &str, x: f64| Block {
+        rect: [x, 634.0, x + 230.0, 706.0],
+        ..row(&(0..6).map(|n| format!("{side} {n} {long}")).collect::<Vec<_>>().join(" "), [x, x + 230.0], 0.0)
+    };
+    let under = row("Costs", [50.0, 90.0], 615.0);
+    let (mut p, mut d) = page(vec![paragraph("left", 50.0), under.clone(), paragraph("right", 320.0)]);
+    lines.push(under);
+    d.pieces = lines;
+    p.width = 600.0;
+    let (_, markdown) = both(&p, &d);
+    let at = |text: &str| markdown.find(text).unwrap();
+    assert!(at("left 5") < at("right 0") && at("right 5") < at("Costs"), "{markdown}");
+}

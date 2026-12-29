@@ -150,6 +150,32 @@ fn bands<'a, 't>(mut parts: Vec<Part<'a, 't>>) -> Vec<Band<'a, 't>> {
     out
 }
 
+/// The parts of a page in reading order: a column of text to its end before the one beside it, and what stands under all
+/// the columns after them.
+pub(crate) fn in_order<'a, 't>(page: &Page, parts: Vec<Part<'a, 't>>, body: f64) -> Vec<Part<'a, 't>> {
+    let sized = |part: Part<'a, 't>| {
+        let high = match &part.what {
+            What::Picture(_) => (part.rect[3] - part.rect[1]).max(body),
+            What::Text { runs, .. } => runs.first().map_or(body, |run| run.block.size),
+            What::Grid(_) | What::Table(_) => body,
+        };
+        (part.rect, high, part)
+    };
+    if parts.len() > MAX_PARTS || page.blocks.iter().any(|b| b.rotation.abs() > 0.1) {
+        return reading_order(page, parts.into_iter().map(sized).collect());
+    }
+    let mut out = Vec::new();
+    for band in bands(parts) {
+        let parts = band.parts.into_iter().flatten();
+        if band.text {
+            out.extend(parts);
+        } else {
+            out.extend(reading_order(page, parts.map(sized).collect()));
+        }
+    }
+    out
+}
+
 /// Where the page's text stands, from edge to edge.
 fn frame_of(bands: &[Band], page: &Page) -> [f64; 4] {
     let parts = || bands.iter().flat_map(|b| b.parts.iter().flatten());

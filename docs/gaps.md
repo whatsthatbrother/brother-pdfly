@@ -214,6 +214,13 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 70 (2026-12-29), export options, HTML and Markdown, with tests:** File ▸ Export ▸ Export with options chooses the format, the pages,
+  pictures, and whether scans are read and in which language; all but the pages are remembered, and the menu's own exports follow them. HTML
+  and Markdown (now in the menu) have the tables of the Excel export, lists, also one inside another, and links to web and mail addresses;
+  columns are read one after the other (`crates/export/src/as_web.rs`). HTML has cells over several rows, their colours and right-aligned amounts.
+- **Limits of day 70:** Markdown has no pictures or colours, and shows a cell over several rows once with empty cells under it; links inside
+  the document are left out; a paragraph cut by a page or column end stays in two; headers and page numbers stay in the text; a page laid out
+  with lines everywhere can still come out as one large table.
 - **Day 69 (2026-12-28), Office files where pages are put together, with tests:** Word, Excel, PowerPoint, OpenDocument and RTF files can be
   picked and dropped in Insert pages, Combine files and Create ▸ Multiple files, not only opened (`create.from-office`). The installed
   LibreOffice converts them in the background, with a progress card and Cancel (`crates/ui-egui/src/workflows/office_import.rs`); the files

@@ -10,7 +10,7 @@ mod pictures;
 mod placed;
 
 pub(crate) use lists::{Marker, marker_of};
-pub(crate) use placed::{raised, stand};
+pub(crate) use placed::{in_order, raised, stand};
 
 use super::as_docx::{rgb8, room_for};
 use super::as_html::{allowed, language_tag};

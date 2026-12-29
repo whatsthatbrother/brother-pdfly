@@ -237,4 +237,28 @@ mod tests {
         assert!(job.scans().is_empty());
         assert_eq!(text(&job.run(reader, |_, _| true).unwrap()).trim(), "Typed words");
     }
+
+    /// Web and mail addresses go along with their words; a script or a file on this computer does not.
+    #[test]
+    fn links_to_the_web_are_exported() {
+        let link = |rect: &str, action: &str| format!("<< /Type /Annot /Subtype /Link /Rect [{rect}] /A << {action} >> >>");
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Annots [{} {} {}] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
+            link("18 195 100 215", "/S /URI /URI (https://example.com/a)"),
+            link("18 145 100 165", "/S /JavaScript /JS (x = 1;)"),
+            link("18 95 100 115", "/S /URI /URI (file:///etc/passwd)"),
+        );
+        let pdf = pdfcraft_testkit::Pdf::new()
+            .obj("<< /Type /Catalog /Pages 2 0 R >>")
+            .obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+            .obj(&page)
+            .stream("", b"BT /F1 12 Tf 20 200 Td (Our site) Tj 0 -50 Td (A script) Tj 0 -50 Td (A file) Tj ET")
+            .build();
+        let mut s = Session::new();
+        let id = s.open("links.pdf", None, Arc::new(pdf), None).unwrap();
+        let run = |format| text(&s.office_job(id, OfficeOptions::new(format)).unwrap().run(reader, |_, _| true).unwrap());
+        assert_eq!(run(OfficeFormat::Markdown), "[Our site](https://example.com/a)\n\nA script\n\nA file\n");
+        let html = run(OfficeFormat::Html);
+        assert!(html.contains("<a href=\"https://example.com/a\">Our site</a>") && html.matches("href").count() == 1, "{html}");
+    }
 }

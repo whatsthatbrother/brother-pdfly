@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::as_word::marker_of;
 use crate::layout::{Block, Image, Page, Run, Table, flowing_paragraphs, para_level, tables};
-use crate::sheet_tables::{SheetTable, find, rows_of};
+use crate::sheet_tables::{SheetCell, SheetTable, find, rows_of};
 
 /// What a page shows besides its paragraphs. Empty for a page only its paragraphs are known of.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,6 +71,17 @@ pub(crate) struct Taken {
     pub(crate) fonts: Vec<String>,
 }
 
+/// Whether the rows are those of a table of contents: dots lead from most titles to their page. A spreadsheet has use for
+/// them as cells; elsewhere they are lines of text.
+fn is_contents(grid: &SheetTable) -> bool {
+    let leads = |cell: &&SheetCell| {
+        let text = cell.block.as_ref().map_or("", |b| b.text.as_str());
+        text.chars().rev().filter(|c| !c.is_whitespace()).take_while(|c| matches!(c, '.' | '\u{2026}' | '\u{B7}')).count() >= 4
+    };
+    let rows: HashSet<usize> = grid.cells.iter().filter(leads).map(|cell| cell.row).collect();
+    rows.len() * 2 > grid.rows
+}
+
 /// The tables of the page's pieces, and its paragraphs without them. A paragraph that runs into a table gives it the
 /// pieces that are the table's; where the two don't hold the same letters, the table is left to the paragraphs.
 pub(crate) fn take(page: &Page, details: &Details, skip: &HashSet<usize>) -> Taken {
@@ -125,6 +136,9 @@ pub(crate) fn take(page: &Page, details: &Details, skip: &HashSet<usize>) -> Tak
         let ids: Vec<usize> = grid.cells.iter().flat_map(|c| c.ids.iter().copied()).collect();
         // A table without lines that takes the middle out of a paragraph beside it is none.
         let ruled = grid.cells.iter().any(|c| c.edges.contains(&true));
+        if !ruled && is_contents(&grid) {
+            continue;
+        }
         let mut of: HashMap<usize, usize> = HashMap::new();
         for i in &ids {
             if let (Some(b), Some(piece)) = (owner.get(*i).copied().flatten(), details.pieces.get(*i)) {
