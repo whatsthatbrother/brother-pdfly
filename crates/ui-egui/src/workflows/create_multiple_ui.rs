@@ -52,7 +52,8 @@ impl PdfCraftApp {
                     continue;
                 }
             };
-            if kind == SourceKind::Pdf {
+            // An Office document comes as the PDF LibreOffice made of it, under its own name.
+            if kind == SourceKind::Pdf && !super::office_import::office_name(&name) {
                 refused.push(format!("{name} ({})", tl!("already a PDF")));
                 continue;
             }

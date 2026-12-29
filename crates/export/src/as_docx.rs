@@ -4,6 +4,7 @@
 
 use super::as_word::{Meta, word_doc};
 use super::layout::{Image, Page};
+use super::page_parts::Details;
 pub(crate) fn image_mime(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
         "png" => "image/png",
@@ -58,8 +59,14 @@ pub fn docx(pages: &[Page], title: &str) -> Vec<u8> {
 /// it): the default language of its text, so Word checks the spelling in that language rather
 /// than in its own. A language that is not a well formed tag is left out.
 pub fn docx_with_language(pages: &[Page], title: &str, language: Option<&str>) -> Vec<u8> {
+    docx_with_details(pages, &[], title, language)
+}
+
+/// [`docx_with_language`] with what each page shows besides its paragraphs: then the document keeps the pages' margins,
+/// columns, lists, notes and running heads, and its tables their lines and colours.
+pub fn docx_with_details(pages: &[Page], details: &[Details], title: &str, language: Option<&str>) -> Vec<u8> {
     craft_docx::set_application_name(APPLICATION);
     // Writing a document built here fails only on a hostile size the mapping already bounds; an
     // empty result is what the export returned for a package it couldn't finish.
-    craft_docx::write(&word_doc(pages, &Meta { title, language, font: FONT })).unwrap_or_default()
+    craft_docx::write(&word_doc(pages, details, &Meta { title, language, font: FONT })).unwrap_or_default()
 }

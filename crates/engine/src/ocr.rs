@@ -26,6 +26,7 @@ use crate::{DocId, Edit, EditError, Session};
 
 pub mod dictionary;
 pub mod engines;
+pub(crate) mod even;
 pub(crate) mod layer;
 
 /// Bound recognition/review inputs before cloning or planning glyphs.

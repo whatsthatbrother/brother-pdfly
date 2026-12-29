@@ -27,6 +27,10 @@ pub enum ProgressKey {
     Optimize,
     /// An export.
     Export,
+    /// An export to Word, Excel, PowerPoint, HTML, RTF or Markdown.
+    OfficeExport,
+    /// Office files being made into PDFs to insert, combine or create from.
+    OfficeImport,
     /// A long action.
     Action,
     /// A print job being spooled.
@@ -65,7 +69,8 @@ pub enum ProgressRequest {
 pub fn title(key: ProgressKey) -> String {
     match key {
         ProgressKey::Optimize => tl!("Optimizing").to_owned(),
-        ProgressKey::Export => tl!("Exporting").to_owned(),
+        ProgressKey::Export | ProgressKey::OfficeExport => tl!("Exporting").to_owned(),
+        ProgressKey::OfficeImport => tl!("Converting files").to_owned(),
         ProgressKey::Action => tl!("Working").to_owned(),
         ProgressKey::Print => tl!("Printing").to_owned(),
         ProgressKey::ScanClean => tl!("Cleaning up scans").to_owned(),
@@ -218,6 +223,8 @@ fn route(app: &mut PdfCraftApp, end: &NoticeEnd) {
     match key {
         ProgressKey::Optimize => app.cancel_optimize(),
         ProgressKey::ScanClean => app.cancel_scan_clean(),
+        ProgressKey::OfficeExport => app.cancel_office_export(),
+        ProgressKey::OfficeImport => app.cancel_office_imports(),
         ProgressKey::Compare => app.cancel_compare(),
         ProgressKey::RedactSearch => app.cancel_redact_search(),
         ProgressKey::Ocr if app.ocr_batch.is_some() => app.cancel_ocr_batch(),

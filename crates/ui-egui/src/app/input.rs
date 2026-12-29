@@ -153,7 +153,7 @@ impl PdfCraftApp {
             .collect();
         let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) else { return };
         view.insert_at = Some(at);
-        self.insert_each(ctx, read);
+        self.insert_read(ctx, read);
     }
 }
 

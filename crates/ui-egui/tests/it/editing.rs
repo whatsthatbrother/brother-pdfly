@@ -3304,6 +3304,8 @@ fn copying_out_of_a_document_honours_its_security() {
         "export.pptx",
         "export.html",
         "export.rtf",
+        "export.markdown",
+        "export.options",
         "export.all_images",
     ] {
         // A fresh window per command: the notice of the one before would still be showing.

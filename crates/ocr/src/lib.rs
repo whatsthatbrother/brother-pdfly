@@ -294,6 +294,8 @@ impl PlacedWord {
 /// Helvetica's ascender and descender (em fractions): a word box spans about this much.
 const BOX_EM: f64 = 0.93;
 const DESCENT: f64 = 0.21;
+/// How far the box of a word set in a planned (Type3) face reaches above and below the baseline, in em fractions.
+pub const FACE_EXTENT: (f64, f64) = (BOX_EM - DESCENT, -DESCENT);
 /// Helvetica's cap height and x-height (em fractions).
 const CAP_HEIGHT: f64 = 0.718;
 const X_HEIGHT: f64 = 0.523;
@@ -301,7 +303,7 @@ const X_HEIGHT: f64 = 0.523;
 /// How far `text`'s ink reaches above and below the baseline, in em fractions: a word box is
 /// tight around the ink, so "DT" spans the cap height only, "sun" the x-height, and "gap" reaches
 /// down to the descender. Text without letters or digits keeps the full ascender-descender span.
-fn ink_extent(text: &str) -> (f64, f64) {
+pub fn ink_extent(text: &str) -> (f64, f64) {
     if !text.chars().any(char::is_alphanumeric) {
         return (BOX_EM - DESCENT, -DESCENT);
     }
@@ -468,7 +470,7 @@ pub fn text_layer(words: &[PlacedWord], plan: &pdfcraft_fonts::TextPlan) -> Vec<
         // descenders or not) spans the box, so the text is as tall as the scanned word. Planned
         // (Type3) words: those Helvetica letter heights do not describe the face, so the box spans
         // the ascender-descender height. Either way the width is stretched to fit the word.
-        let (top, bottom) = if runs.is_some() { (BOX_EM - DESCENT, -DESCENT) } else { ink_extent(&w.text) };
+        let (top, bottom) = if runs.is_some() { FACE_EXTENT } else { ink_extent(&w.text) };
         let em = [w.up[0] / (top - bottom), w.up[1] / (top - bottom)];
         let o = [w.origin[0] - em[0] * bottom, w.origin[1] - em[1] * bottom];
         match &runs {

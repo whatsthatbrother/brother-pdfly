@@ -6,10 +6,11 @@ use chrono::{DateTime, Datelike, Timelike, Utc};
 #[cfg(not(target_arch = "wasm32"))]
 use super::{MAX_FOLDER_DEPTH, MAX_FOLDER_FILES};
 
-/// The PDFs, images and text files in `dir` (and, if `recursive`, the folders inside it, not
+/// The PDFs, images, text files and Office documents in `dir` (and, if `recursive`, the folders inside it, not
 /// following links), in natural order, at most [`MAX_FOLDER_FILES`]; and whether there were more.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn combinable_in(dir: &std::path::Path, recursive: bool) -> (Vec<std::path::PathBuf>, bool) {
+    let office = pdfcraft_engine::libreoffice().is_some();
     let mut found = Vec::new();
     let mut more = false;
     let mut folders = vec![(dir.to_path_buf(), 0usize)];
@@ -23,7 +24,7 @@ pub(super) fn combinable_in(dir: &std::path::Path, recursive: bool) -> (Vec<std:
                 if recursive && !hidden && depth < MAX_FOLDER_DEPTH {
                     folders.push((path, depth + 1));
                 }
-            } else if path.extension().is_some_and(|e| combinable(&e.to_string_lossy())) && path.is_file() {
+            } else if path.extension().is_some_and(|e| combinable(&e.to_string_lossy(), office)) && path.is_file() {
                 if found.len() >= MAX_FOLDER_FILES {
                     more = true;
                     break 'walk;
@@ -36,19 +37,19 @@ pub(super) fn combinable_in(dir: &std::path::Path, recursive: bool) -> (Vec<std:
     (found, more)
 }
 
-/// Whether a file with extension `ext` can join the list: a PDF, or an image or text file that
-/// becomes one.
-fn combinable(ext: &str) -> bool {
-    std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).any(|c| ext.eq_ignore_ascii_case(c))
+/// Whether a file with extension `ext` in a folder can join the list: a PDF, an image or text file that becomes one, or,
+/// where LibreOffice is there to convert it, an Office document.
+fn combinable(ext: &str, office: bool) -> bool {
+    let offices = pdfcraft_engine::OFFICE_EXTENSIONS.iter().copied().filter(|_| office);
+    std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).chain(offices).any(|c| ext.eq_ignore_ascii_case(c))
 }
 
-/// Whether Combine takes a file by what it is: a PDF (by its header or its name) or an image or
-/// text file it converts, as `Session::as_pdf_inline` tells them apart. Not an Office document:
-/// converting one runs LibreOffice for seconds, which Combine can't do on the frame thread, so
-/// it is left out and named rather than listed as a file that can't be read.
+/// Whether Combine takes a file by what it is: a PDF (by its header or its name), or an image, text file or Office
+/// document that is converted.
 pub(super) fn takes(name: &str, bytes: &[u8]) -> bool {
     match pdfcraft_engine::source_kind(name, bytes) {
-        Some(pdfcraft_engine::SourceKind::Office) => false,
+        // On the web nothing converts it.
+        Some(pdfcraft_engine::SourceKind::Office) => !cfg!(target_arch = "wasm32"),
         Some(_) => true,
         None => name.to_ascii_lowercase().ends_with(".pdf"),
     }
@@ -58,7 +59,7 @@ pub(super) fn takes(name: &str, bytes: &[u8]) -> bool {
 /// the image or text file it was made from.
 pub(super) fn title_of(name: &str) -> &str {
     match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && combinable(ext) => stem,
+        Some((stem, ext)) if !stem.is_empty() && combinable(ext, true) => stem,
         _ => name,
     }
 }

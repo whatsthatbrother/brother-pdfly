@@ -214,12 +214,65 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 71 (2026-12-29), the exports tried on the public collection:** 974 PDFs to Word, Excel, PowerPoint, HTML and Markdown: 949 exported in
+  every format without a failure, the same letters in each, and the other 25 refused as damaged or locked. Its scans were read with Tesseract.
+  Fixed on the way: a contents page with dotted leaders became a table in Word, PowerPoint and HTML; a page with a few recognized letters lost
+  its picture (it needs 40 to stand for it); a picture without text was reported as recognized.
+- **Limits of day 71:** the files were opened in LibreOffice and in the Python libraries, not in Microsoft Office; the 109 scans of the
+  collection are nearly all test pictures without text, so recognition is little tried on real paper.
+- **Day 70 (2026-12-29), export options, HTML and Markdown, with tests:** File ▸ Export ▸ Export with options chooses the format, the pages,
+  pictures, and whether scans are read and in which language; all but the pages are remembered, and the menu's own exports follow them. HTML
+  and Markdown (now in the menu) have the tables of the Excel export, lists, also one inside another, and links to web and mail addresses;
+  columns are read one after the other (`crates/export/src/as_web.rs`). HTML has cells over several rows, their colours and right-aligned amounts.
+- **Limits of day 70:** Markdown has no pictures or colours, and shows a cell over several rows once with empty cells under it; links inside
+  the document are left out; a paragraph cut by a page or column end stays in two; headers and page numbers stay in the text; a page laid out
+  with lines everywhere can still come out as one large table.
+- **Day 69 (2026-12-28), Office files where pages are put together, with tests:** Word, Excel, PowerPoint, OpenDocument and RTF files can be
+  picked and dropped in Insert pages, Combine files and Create ▸ Multiple files, not only opened (`create.from-office`). The installed
+  LibreOffice converts them in the background, with a progress card and Cancel (`crates/ui-egui/src/workflows/office_import.rs`); the files
+  keep their order, one that can't be converted is named with why, and pages go in only if the document was not edited meanwhile.
+- **Limits of day 69:** it needs LibreOffice, which Brother Pdfly does not bring along; without it the app says so. How a file looks is up to
+  LibreOffice and the fonts there are. A folder added to Combine gives its Office files only where LibreOffice is found. Not on the web, and
+  not in the right-click menu of the file manager.
+- **Day 68 (2026-12-28), scans are read on their way out, with tests:** an export to Word, Excel, PowerPoint, HTML, RTF or Markdown first
+  recognizes the text of pages that are only a picture of one, on a copy of the document (`crates/engine/src/office_export.rs`). In the window it
+  runs in the background with a progress card and Cancel. The words of a line get one size, one baseline and written spaces, and bullets read
+  as letters are bullets again (`crates/engine/src/ocr/even.rs`), so paragraphs, columns and tables are found as on a typed page. Without the
+  built-in models an installed Tesseract reads; without either, the export goes on and names the pages whose text is missing.
+- **Limits of day 68:** a picture inside a scanned page is left out with the scan, which the app says; so are a table's lines and colours, and
+  the font is Arial whatever the paper shows; a page scanned sideways or upside down is only turned when that is on in Recognize text; a
+  page that mixes typed text with a scanned part is not read; wrong letters stay wrong. Tried with Tesseract on a page set printed and
+  scanned by program, not on paper scans.
+- **Day 67 (2026-12-28), PowerPoint export that looks like the pages, with tests:** each paragraph is a text box where it stands, those under
+  each other in one box, with fonts, alignment, line spacing, bullets and raised text; tables with their cells' colours and lines, pictures
+  where they are, the page's background, and the plain boxes and lines it paints (`crates/export/src/pptx/placed.rs`). 949 public files were
+  exported without a failure, hold the text the Word export does, and open in python-pptx.
+- **Limits of day 67:** all slides have the first page's size, others are fitted into it; curved and slanted shapes are left out, and so are
+  shadings; the largest text of the upper half is only named the title, it is no title placeholder; numbers of a list are text; every slide is
+  built on a blank layout. Checked in LibreOffice, not in PowerPoint itself.
+- **Days 64 to 66 (2026-12-28), Word export that keeps the page, with tests:** a page that flows is laid out from where its text stands
+  (`crates/export/src/as_word/placed.rs`, which gets the rows, fonts and colours as `Details`): margins, two to four text columns as a
+  section, things side by side as a table without lines, alignment, indents, line spacing and the lines a page ends early; pictures beside
+  text with the text running around them; bullets and numbers as Word lists (`lists.rs`); running heads with page number fields and notes as
+  footnotes (`heads.rs`); tables from the finder of day 62 with merged cells, line and cell colours, alignment and repeated headings. Fonts of
+  TeX, PostScript and Linux are named as their twins in Office. 949 public files were exported without a failure, and hold the letters the
+  Excel export does.
+- **Limits of days 64 to 66:** drawings made of lines (charts, diagrams) are still left out, only their words come; a page with text over
+  pictures, turned text or eight pictures or more is text boxes, as before; Roman numerals don't make a list; a list's inner items are lists of
+  their own; heads need two pages; a table is judged on one page only; text of a font without a Unicode map is missing, as it is for every
+  reader; a dense page can run a few lines longer than its original. Checked in LibreOffice, not in Word itself.
+- **Day 63 (2026-12-28), values in Excel, with tests:** amounts, percentages, currencies and days are values with the format that shows them
+  as the page does (`crates/export/src/cell_value.rs`); where `1.234` or `03/04/2026` could be two things, the document's other tables decide,
+  or it stays text. A table that goes on over the next page stays one, its repeated heading left out. A letter a subset font gave the code of
+  the space had no box of its own, for reading and for redaction's list of what a line covers.
+- **Limits of day 63:** times, two-digit years and month names other than English are text; formulas are never guessed; a column with a code
+  that starts with a zero stays text; a table goes on only from the foot of a page to the head of the next.
 - **Day 62 (2026-12-28), Export to Excel, with tests:** `export.xlsx` and `doc_export_office` with an `.xlsx` path write a sheet for each page
   that has text (`crates/export/src/as_xlsx.rs`). The tables Word export finds share left edges, which numbers set to the right don't, so a
   sheet has a finder of its own (`crates/export/src/sheet_tables.rs`): the grids the ruled lines draw, then rows of text that keep the same
   gaps free. It reads the text as it stands on its rows (`pdfcraft_edit::shown_pieces`), not as paragraphs, which run over columns. 949
   public files were exported without a failure.
-- **Limits of day 62:** numbers and dates are text, a table that goes on over pages is one table a page, pictures and the values of form
+- **Limits of day 62:** pictures and the values of form
   fields are left out; a table beside article text that fills its column is read as text, and words inside a figure may come out as a table;
   a scan needs text recognition first. Word, HTML and PowerPoint keep the older finder. The files were read back with LibreOffice and
   openpyxl, not opened in Excel itself.
@@ -708,7 +761,7 @@ update the numbers.
 
 ### 8. Office export weak, Office import basic
 
-- **Missing:** Word export that keeps layout; Excel export with numbers and dates as values; creating PDFs from HTML,
+- **Missing:** Word export of drawings; Excel export with pictures and form values; creating PDFs from HTML,
   web pages and PostScript; SVG/XML/EPS/PS/JPEG 2000 export. Office documents open from File ▸ Open
   through an installed LibreOffice, but Insert pages, Combine files and Create ▸ Multiple files
   don't take them yet.

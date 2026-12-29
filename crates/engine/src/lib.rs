@@ -54,6 +54,7 @@ mod mark_picture;
 pub mod model3d;
 mod object_clip;
 pub mod ocr;
+pub mod office_export;
 mod open;
 pub mod open_parameters;
 pub mod optimizer;
@@ -193,6 +194,8 @@ pub use layers::{all_layers_shown, redaction_matches};
 use layers::{apply_layer_state, print_layer_states, print_preview_layers, set_default_layer_state, use_layer_choices};
 pub use open::{OpenContext, PreparedDocument};
 pub use page_filter::{PageOrientation, PageParity, extract_page_range, filter_pages};
+#[cfg(not(target_arch = "wasm32"))]
+pub use pdfcraft_create::libreoffice;
 pub use pictures::{MarkFile, image_dimensions};
 use pictures::{embed_image, fit_picture, mark_source, model_poster};
 use protection::unrestricted;

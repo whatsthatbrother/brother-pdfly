@@ -4,11 +4,18 @@
 //! page flowing ([`flow_doc`]); Word writes it with craft-docx, pages that can't flow kept as
 //! positioned text boxes and pictures ([`word_doc`]).
 
+mod heads;
+mod lists;
 mod pictures;
+mod placed;
+
+pub(crate) use lists::{Marker, marker_of};
+pub(crate) use placed::{in_order, raised, stand};
 
 use super::as_docx::{rgb8, room_for};
 use super::as_html::{allowed, language_tag};
 use super::layout::{Image, Item, Page, Table, body_size, items, reading_order, runs_right_to_left};
+use super::page_parts::Details;
 use craft_wordmodel::para::{Anchor, Float, ShapeKind, Wrap};
 use craft_wordmodel::props::{Border, BorderStyle, Borders, CellProps, LineSpacing, TableProps};
 use craft_wordmodel::{Block, CharProps, Document, InlineObject, ParaProps, Paragraph, PartKind, Rgb, SectionProps, Style, StyleSheet, TextColor};
@@ -181,6 +188,9 @@ struct Builder<'a> {
     /// picture that couldn't be prepared.
     page: usize,
     omitted: Vec<usize>,
+    lists: lists::Lists,
+    /// The heads written so far, by what is in them.
+    heads: std::collections::HashMap<String, u32>,
 }
 
 impl<'a> Builder<'a> {
@@ -194,7 +204,16 @@ impl<'a> Builder<'a> {
         if let Some(c) = shared.filter(|c| *c != [255; 3] && pages.iter().all(|p| p.background.map(rgb8) == Some(*c))) {
             doc.settings.page_color = Some(Rgb(c[0], c[1], c[2]));
         }
-        Builder { doc, body: Vec::new(), media: Vec::new(), rtf, page: 0, omitted: Vec::new() }
+        Builder {
+            doc,
+            body: Vec::new(),
+            media: Vec::new(),
+            rtf,
+            page: 0,
+            omitted: Vec::new(),
+            lists: lists::Lists::default(),
+            heads: Default::default(),
+        }
     }
 
     /// The media key for `im`, or `None` for an empty picture, and past the limits or for one that
@@ -372,10 +391,11 @@ const Z_TEXT: u32 = 1 << 21;
 /// A page that can't flow: one 1 pt paragraph anchors its text boxes and pictures, placed on the
 /// page. Shapes never reserve body space, so even a page-sized watermark cannot push the text
 /// after it onto another page.
-fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page) {
+fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page, fonts: &[String]) {
     let mut anchor = Paragraph::new();
     anchor.props = exact_1pt();
     let body = body_size(std::slice::from_ref(page)).max(1.0);
+    let known: std::collections::HashMap<*const crate::Block, &String> = page.blocks.iter().map(std::ptr::from_ref).zip(fonts).collect();
     // The text boxes in reading order, which a screen reader follows; the file's block order isn't
     // the reading order.
     // The runs of one paragraph share a box.
@@ -403,11 +423,15 @@ fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page) {
         let (x, y) = (layout_number(bl.rect[0] + (bw - w) / 2.0), layout_number(page.height - bl.rect[3] + (bh - h) / 2.0));
         let mut p = Paragraph::new();
         p.props = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..ParaProps::default() };
+        // In the page's own font its rows are as far apart as they were.
+        p.props.line_spacing = (!known.is_empty()).then_some(LineSpacing::Multiple(1.0));
         p.props.bidi = runs_right_to_left(runs.iter().map(|run| run.text.as_str())).then_some(true);
         for (at, run) in runs.iter().enumerate() {
             let next = runs.get(at + 1).is_some_and(|next| run.space_around[1] || next.space_around[0]);
             let text = if next { std::borrow::Cow::Owned(format!("{} ", run.text)) } else { std::borrow::Cow::Borrowed(run.text.as_str()) };
-            push_text(&mut p, &text, chr(run.size, run.bold, run.italic, run.color));
+            let mut props = chr(run.size, run.bold, run.italic, run.color);
+            props.font = known.get(&std::ptr::from_ref(*run)).filter(|f| !f.is_empty()).map(|f| (*f).clone());
+            push_text(&mut p, &text, props);
         }
         let story = b.doc.add_part(PartKind::TextBox, vec![craft_wordmodel::para_block(p)]);
         if let Some(part) = b.doc.parts.get_mut(&story) {
@@ -469,14 +493,21 @@ fn positioned_page<'a>(b: &mut Builder<'a>, page: &'a Page) {
 /// The pages as a Word document: a page that can't flow ([`positioned`]) keeps its layout as
 /// positioned text boxes and pictures, and the others flow as paragraphs, tables and pictures.
 /// Each page is a section of its own size, and its headings are told from its own body size.
-pub(crate) fn word_doc(pages: &[Page], meta: &Meta) -> Document {
+///
+/// With `details` a page that flows is laid out as it stands: its margins and columns, how each paragraph is set, its
+/// lists, notes, heads and the look of its tables ([`placed`]).
+pub(crate) fn word_doc(pages: &[Page], details: &[Details], meta: &Meta) -> Document {
     let mut b = Builder::new(pages, meta, None);
+    let known = details.len() == pages.len();
+    let heads = heads::Heads::of(if known { pages } else { &[] });
     let mut last = SectionProps::default();
     for (i, page) in pages.iter().enumerate() {
         b.page = i;
-        let sec = section(page);
-        if positioned(page) {
-            positioned_page(&mut b, page);
+        let mut sec = section(page);
+        if let Some(own) = details.get(i).filter(|_| known).and_then(|details| placed::place(&mut b, page, details, &heads)) {
+            sec = own;
+        } else if positioned(page) || (known && page.blocks.is_empty()) || (known && page.images.len() >= placed::MANY_PICTURES) {
+            positioned_page(&mut b, page, details.get(i).filter(|_| known).map(|d| d.block_fonts.as_slice()).unwrap_or_default());
         } else {
             for it in items(std::slice::from_ref(page)) {
                 b.flow(it, &sec);

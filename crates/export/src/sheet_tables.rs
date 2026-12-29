@@ -14,6 +14,8 @@ use super::layout::{Block, MAX_COLS, Page, RULE_BUDGET, paragraphs};
 pub(crate) struct SheetCell {
     /// Its text and how that looks: the first piece's.
     pub(crate) block: Option<Block>,
+    /// The blocks of the page it is made of.
+    pub(crate) ids: Vec<usize>,
     pub(crate) row: usize,
     pub(crate) column: usize,
     /// How many rows and columns it covers.
@@ -27,6 +29,8 @@ pub(crate) struct SheetTable {
     pub(crate) rect: [f64; 4],
     /// The left edge of each column.
     pub(crate) columns: Vec<f64>,
+    /// Where the text of each column ends, or its line stands.
+    pub(crate) ends: Vec<f64>,
     pub(crate) rows: usize,
     pub(crate) cells: Vec<SheetCell>,
 }
@@ -124,7 +128,7 @@ fn size_of(b: &Block) -> f64 {
 }
 
 /// `ids` in rows from the top, each from the left.
-fn rows_of(blocks: &[Block], ids: Vec<usize>) -> Vec<Vec<usize>> {
+pub(crate) fn rows_of(blocks: &[Block], ids: Vec<usize>) -> Vec<Vec<usize>> {
     let mut found: Vec<(usize, [f64; 4])> = ids.into_iter().filter_map(|i| Some((i, blocks.get(i)?.rect))).collect();
     found.sort_by(|a, b| middle(b.1).total_cmp(&middle(a.1)));
     /// Blocks by their left edge, and the box of the first.
@@ -465,7 +469,7 @@ impl Grid {
             let split = splits.get(*row).map(Vec::as_slice).unwrap_or_default();
             if split.len() < 2 {
                 let span = [start(row + deep) - start(*row), *wide];
-                out.push(SheetCell { block: whole(blocks, ids), row: start(*row), column: *column, span, edges });
+                out.push(SheetCell { block: whole(blocks, ids), ids: ids.clone(), row: start(*row), column: *column, span, edges });
                 continue;
             }
             let mut parts: Vec<Vec<usize>> = vec![Vec::new(); split.len()];
@@ -477,7 +481,14 @@ impl Grid {
             let last = parts.len() - 1;
             for (part, ids) in parts.iter().enumerate() {
                 let edges = [edges[0] && part == 0, edges[1], edges[2] && part == last, edges[3]];
-                out.push(SheetCell { block: whole(blocks, ids), row: start(*row) + part, column: *column, span: [1, *wide], edges });
+                out.push(SheetCell {
+                    block: whole(blocks, ids),
+                    ids: ids.clone(),
+                    row: start(*row) + part,
+                    column: *column,
+                    span: [1, *wide],
+                    edges,
+                });
             }
         }
         for (row, line) in covered.iter().enumerate() {
@@ -486,13 +497,19 @@ impl Grid {
                 let count = start(row + 1) - start(row);
                 for part in 0..count {
                     let edges = [edges[0] && part == 0, edges[1], edges[2] && part + 1 == count, edges[3]];
-                    out.push(SheetCell { block: None, row: start(row) + part, column, span: [1, 1], edges });
+                    out.push(SheetCell { block: None, ids: Vec::new(), row: start(row) + part, column, span: [1, 1], edges });
                 }
             }
         }
         let side = |v: &[f64], last: bool| if last { v.last() } else { v.first() }.copied().unwrap_or_default();
         let rect = [side(&self.xs, false), side(&self.ys, true), side(&self.xs, true), side(&self.ys, false)];
-        SheetTable { rect, columns: self.xs.iter().take(columns).copied().collect(), rows: next, cells: out }
+        SheetTable {
+            rect,
+            columns: self.xs.iter().take(columns).copied().collect(),
+            ends: self.xs.iter().skip(1).copied().collect(),
+            rows: next,
+            cells: out,
+        }
     }
 }
 
@@ -693,8 +710,18 @@ fn cut_close(blocks: &[Block], rows: &mut [Vec<Piece>], columns: &[[f64; 2]]) ->
             }
         }
     }
-    for row in rows.iter_mut() {
-        for x in &cuts {
+    // Where the other rows show the columns, numbers that stand each in its own are cut in any row.
+    let mut own: Vec<Vec<f64>> = Vec::with_capacity(rows.len());
+    for row in rows.iter() {
+        let over = row.iter().filter(|piece| within(columns, piece.rect)[0] < within(columns, piece.rect)[1]);
+        let pairs = over.flat_map(|piece| piece.blocks.windows(2)).filter_map(|pair| Some((blocks.get(*pair.first()?)?, blocks.get(*pair.last()?)?)));
+        let bare = |a: &Block, b: &Block| !a.space_around[1] && !b.space_around[0] && is_value(&a.text) && is_value(&b.text);
+        let apart = |a: &Block, b: &Block| bare(a, b) && within(columns, a.rect)[1] < within(columns, b.rect)[0];
+        own.push(pairs.filter(|(a, b)| a.rect[2] < b.rect[0] && apart(a, b)).map(|(a, b)| (a.rect[2] + b.rect[0]) / 2.0).collect());
+    }
+    let any = !cuts.is_empty() || own.iter().any(|own| !own.is_empty());
+    for (row, own) in rows.iter_mut().zip(&own) {
+        for x in cuts.iter().chain(own) {
             let Some(at) = row.iter().position(|p| p.rect[0] < *x && *x < p.rect[2]) else { continue };
             let Some(piece) = row.get(at).filter(|piece| clear(piece, *x)).cloned() else { continue };
             let side = |right: bool| {
@@ -708,7 +735,7 @@ fn cut_close(blocks: &[Block], rows: &mut [Vec<Piece>], columns: &[[f64; 2]]) ->
             }
         }
     }
-    !cuts.is_empty()
+    any
 }
 
 /// `rows` as a table when they are one, and how many of them it takes.
@@ -750,6 +777,7 @@ fn table_of(blocks: &[Block], rows: &[Vec<Piece>]) -> Option<(SheetTable, usize)
     }
     let cell = |([row, from, to], ids): ([usize; 3], Vec<usize>)| SheetCell {
         block: whole(blocks, &ids),
+        ids,
         row,
         column: from,
         span: [1, to - from + 1],
@@ -757,5 +785,8 @@ fn table_of(blocks: &[Block], rows: &[Vec<Piece>]) -> Option<(SheetTable, usize)
     };
     let rect = rows.iter().map(|row| row_rect(row)).reduce(union)?;
     let cells = cells.into_iter().map(cell).collect();
-    Some((SheetTable { rect, columns: columns.iter().map(|c| c[0]).collect(), rows: count, cells }, rows.len()))
+    Some((
+        SheetTable { rect, columns: columns.iter().map(|c| c[0]).collect(), ends: columns.iter().map(|c| c[1]).collect(), rows: count, cells },
+        rows.len(),
+    ))
 }

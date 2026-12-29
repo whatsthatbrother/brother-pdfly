@@ -2051,6 +2051,8 @@ fn copy_restricted_documents_refuse_extraction_unless_opened_by_the_owner() {
         "export.pptx",
         "export.html",
         "export.rtf",
+        "export.markdown",
+        "export.options",
         "export.all_images",
     ];
     let enabled = |s: &Session, id, c| commands::is_enabled(commands::command(c).unwrap(), s, Some(id));
@@ -8819,14 +8821,18 @@ fn office_exports_take_the_documents_language() {
     let plain = s.open("plain.pdf", None, Arc::new(pdf("<< /Type /Catalog /Pages 2 0 R >>")), None).unwrap();
     let d = s.get(bg).unwrap();
     let docx = d.export_office(compare::OfficeFormat::Docx);
-    assert!(docx == pdfcraft_export::docx_with_language(&d.export_pages(), "lang", Some("bg-BG")), "Word names bg-BG");
-    assert!(docx != pdfcraft_export::docx(&d.export_pages(), "lang"), "Word names a language");
+    let word = |d: &crate::Document, title: &str, language: Option<&str>| {
+        let pages = d.export_pages();
+        pdfcraft_export::docx_with_details(&pages, &d.page_details(&[], &pages), title, language)
+    };
+    assert!(docx == word(d, "lang", Some("bg-BG")), "Word names bg-BG");
+    assert!(docx != word(d, "lang", None), "Word names a language");
     for format in [compare::OfficeFormat::Html, compare::OfficeFormat::HtmlSimple] {
         let html = String::from_utf8(d.export_office(format)).unwrap();
         assert!(html.contains("<html lang=\"bg-BG\">"), "{html}");
     }
     let d = s.get(plain).unwrap();
-    assert!(d.export_office(compare::OfficeFormat::Docx) == pdfcraft_export::docx(&d.export_pages(), "plain"), "no language, as before");
+    assert!(d.export_office(compare::OfficeFormat::Docx) == word(d, "plain", None), "no language, as before");
     assert!(String::from_utf8(d.export_office(compare::OfficeFormat::Html)).unwrap().contains("<html>\n"));
     assert!(String::from_utf8(d.export_office(compare::OfficeFormat::HtmlSimple)).unwrap().contains("<html>\n"));
 }
@@ -13016,9 +13022,9 @@ fn copy_image_reads_the_globals_of_a_jbig2_picture() {
     assert!(rgba.chunks(4).all(|p| p == [0, 0, 0, 255]), "the page's default pixel, from the globals");
     // An Office export shares one allowance across its pictures. One past it is left out, and the
     // export says the page is missing something, as for a picture past its bytes.
-    let (pages, truncated) = d.export_pages_within(true, 1 << 20, &mut pdfcraft_cos::ImageBudget::with_work(u64::MAX));
+    let (pages, truncated) = d.export_pages_within(&[], true, 1 << 20, &mut pdfcraft_cos::ImageBudget::with_work(u64::MAX));
     assert_eq!((pages[0].images.len(), truncated.len()), (1, 0));
-    let (pages, truncated) = d.export_pages_within(true, 1 << 20, &mut pdfcraft_cos::ImageBudget::with_work(0));
+    let (pages, truncated) = d.export_pages_within(&[], true, 1 << 20, &mut pdfcraft_cos::ImageBudget::with_work(0));
     assert!(pages[0].images.is_empty());
     assert_eq!(truncated, [0]);
 }
@@ -13036,7 +13042,7 @@ fn an_office_export_doesnt_call_an_unreadable_picture_truncated() {
         .to_vec();
     let mut s = Session::new();
     let id = s.open("picture.pdf", None, Arc::new(pdf), None).unwrap();
-    let (pages, truncated) = s.get(id).unwrap().export_pages_within(true, 1 << 20, &mut pdfcraft_cos::ImageBudget::with_work(u64::MAX));
+    let (pages, truncated) = s.get(id).unwrap().export_pages_within(&[], true, 1 << 20, &mut pdfcraft_cos::ImageBudget::with_work(u64::MAX));
     assert!(pages[0].images.is_empty());
     assert_eq!(truncated, Vec::<usize>::new());
 }
@@ -15289,7 +15295,7 @@ fn a_page_of_many_pictures_stops_at_the_exports_allowance() {
     let export = |pdf: Vec<u8>, work: &mut pdfcraft_cos::ImageBudget| {
         let mut s = Session::new();
         let id = s.open("pictures.pdf", None, Arc::new(pdf), None).unwrap();
-        s.get(id).unwrap().export_pages_within(true, 1 << 30, work)
+        s.get(id).unwrap().export_pages_within(&[], true, 1 << 30, work)
     };
     let mut one = pdfcraft_cos::ImageBudget::with_work(u64::MAX);
     export(page_of_pictures(1, 2), &mut one);
@@ -15304,7 +15310,7 @@ fn a_page_of_many_pictures_stops_at_the_exports_allowance() {
 
     let mut s = Session::new();
     let id = s.open("large.pdf", None, Arc::new(page_of_pictures(3, 1_000)), None).unwrap();
-    let (pages, truncated) = s.get(id).unwrap().export_pages_checked(true, 1 << 30);
+    let (pages, truncated) = s.get(id).unwrap().export_pages_checked(&[], true, 1 << 30);
     assert_eq!(pages[0].images.len(), 3);
     assert_eq!(truncated, Vec::<usize>::new());
 }
@@ -15347,10 +15353,10 @@ fn a_page_truncated_for_forms_and_pictures_is_listed_once() {
     let mut s = Session::new();
     let id = s.open("both.pdf", None, Arc::new(bytes), None).unwrap();
     let doc = s.get(id).unwrap();
-    assert_eq!(doc.export_pages_checked(false, 0).1, [0], "the forms alone truncate the page");
-    let (exported, _) = doc.export_pages_checked(true, 1 << 20);
+    assert_eq!(doc.export_pages_checked(&[], false, 0).1, [0], "the forms alone truncate the page");
+    let (exported, _) = doc.export_pages_checked(&[], true, 1 << 20);
     assert_eq!(exported[0].images.len(), 1, "the picture exports within a sufficient budget");
-    let (pages, truncated) = doc.export_pages_checked(true, 0);
+    let (pages, truncated) = doc.export_pages_checked(&[], true, 0);
     assert!(pages[0].images.is_empty(), "the picture is past the budget");
     assert_eq!(truncated, [0]);
 }

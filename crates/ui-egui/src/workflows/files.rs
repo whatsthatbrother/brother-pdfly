@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use super::office_import::{ReadFile, office_name};
 use craft::docpath::names::{is_plain_file_name, safe_file_stem};
 use craft::host::{PickRequest, Picked, WriteIntent};
 use craft::ui::contract::OsFile;
@@ -104,6 +105,12 @@ fn picker_request(purpose: FilePurpose, multiple: bool) -> PickRequest {
         FilePurpose::RedactWords => request.filter(tl!("Text"), &["txt"]),
         FilePurpose::CreateMultiple | FilePurpose::CreateMultipleSeparate | FilePurpose::InsertPages | FilePurpose::Combine => {
             let all: Vec<&str> = std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).collect();
+            // LibreOffice converts Office documents, in the desktop app.
+            #[cfg(not(target_arch = "wasm32"))]
+            let request = {
+                let every: Vec<&str> = all.iter().chain(pdfcraft_engine::OFFICE_EXTENSIONS).copied().collect();
+                request.filter(tl!("PDF, images, text and Office documents"), &every)
+            };
             request.filter(tl!("PDF, images and text"), &all).filter("PDF", &["pdf"])
         }
         _ => request.filter("PDF", &["pdf"]),
@@ -248,16 +255,22 @@ impl PdfCraftApp {
         }
         let paths = &in_page_order(purpose, paths, cfg!(windows))[..];
         if purpose == FilePurpose::CreateMultiple {
-            // Each file is read when its turn comes, so the selection's bytes are not all held at once.
-            if !paths.is_empty() {
-                let host = self.host.clone();
+            let host = self.host.clone();
+            if paths.iter().any(|p| office_name(&name_of(p))) {
+                let files = paths.iter().map(|p| read_named(&host, p)).collect();
+                self.with_office_converted(ctx, files, |app, _, files| app.stage_create_multiple(files));
+            } else if !paths.is_empty() {
+                // Each file is read when its turn comes, so the selection's bytes are not all held at once.
                 self.stage_create_multiple(paths.iter().map(|p| read_named(&host, p)));
             }
             return;
         }
         if purpose == FilePurpose::CreateMultipleSeparate {
-            if !paths.is_empty() {
-                let host = self.host.clone();
+            let host = self.host.clone();
+            if paths.iter().any(|p| office_name(&name_of(p))) {
+                let files = paths.iter().map(|p| read_named(&host, p)).collect();
+                self.with_office_converted(ctx, files, |app, _, files| app.ask_separate_folder(files));
+            } else if !paths.is_empty() {
                 // The reads run once the folder is chosen, so the iterator owns the paths.
                 #[allow(clippy::unnecessary_to_owned)]
                 self.ask_separate_folder(paths.to_vec().into_iter().map(move |p| read_named(&host, &p)));
@@ -299,7 +312,14 @@ impl PdfCraftApp {
             let incoming = files
                 .into_iter()
                 .zip(modified)
-                .map(|((name, bytes), modified)| crate::combine_ui::Incoming { name, bytes: Arc::new(bytes), modified, note: None, open_doc: None })
+                .map(|((name, bytes), modified)| crate::combine_ui::Incoming {
+                    name,
+                    bytes: Arc::new(bytes),
+                    modified,
+                    converted: None,
+                    note: None,
+                    open_doc: None,
+                })
                 .collect();
             self.stage_combine_with(incoming);
         } else {
@@ -440,8 +460,12 @@ impl PdfCraftApp {
                 }
             }
             FilePurpose::Ocr => self.ocr_files(ctx, files),
-            FilePurpose::CreateMultiple => self.stage_create_multiple(files.into_iter().map(Ok)),
-            FilePurpose::CreateMultipleSeparate => self.ask_separate_folder(files.into_iter().map(Ok)),
+            FilePurpose::CreateMultiple => {
+                self.with_office_converted(ctx, files.into_iter().map(Ok).collect(), |app, _, files| app.stage_create_multiple(files));
+            }
+            FilePurpose::CreateMultipleSeparate => {
+                self.with_office_converted(ctx, files.into_iter().map(Ok).collect(), |app, _, files| app.ask_separate_folder(files));
+            }
             FilePurpose::RedactWords => {
                 let Some((name, bytes)) = files.into_iter().next() else { return };
                 if bytes.len() > crate::redact_ui::MAX_WORD_LIST_BYTES {
@@ -464,10 +488,21 @@ impl PdfCraftApp {
         self.pick_files(FilePurpose::ReplacePages, false);
     }
 
-    /// Insert the pages of `files` (PDFs, images, text), in order, at the gap a "+" in the page
+    /// Insert the pages of `files` (PDFs, images, text, Office documents), in order, at the gap a "+" in the page
     /// grid chose, or else after the selection (or the current page); then select them.
     pub fn insert_files(&mut self, ctx: &egui::Context, files: Vec<(String, Vec<u8>)>) {
-        self.insert_each(ctx, files.into_iter().map(Ok));
+        self.insert_read(ctx, files.into_iter().map(Ok).collect());
+    }
+
+    /// [`Self::insert_files`] for files already read. Office documents are converted first; the pages go in only if the
+    /// document is still the one they were chosen for.
+    pub(crate) fn insert_read(&mut self, ctx: &egui::Context, files: Vec<ReadFile>) {
+        let target = self.pick_target(self.active_ids().map(|(_, id)| id));
+        self.with_office_converted(ctx, files, move |app, ctx, files| {
+            if app.still_pick_target(target) {
+                app.insert_each(ctx, files);
+            }
+        });
     }
 
     /// [`Self::insert_files`] for files read as their turn comes: one that can't be read is skipped
@@ -949,46 +984,6 @@ impl PdfCraftApp {
         if !left.is_empty() {
             self.notify_error(left.join("\n"));
         }
-    }
-
-    /// Export a PDF ▸ Word, HTML or RTF: ask where, then write.
-    pub fn export_office_dialog(&mut self, ctx: &egui::Context, format: pdfcraft_engine::compare::OfficeFormat) {
-        let Some((_, id)) = self.active_ids() else { return };
-        // What's typed in a form field or open text box is part of the document (#166).
-        if !self.commit_typing_in(ctx, id) {
-            return;
-        }
-        if !self.may_copy(id) {
-            return;
-        }
-        let Some(doc) = self.session.get(id) else { return };
-        let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
-        let ext = format.extension();
-        let doc_path = doc.path.as_deref().map(std::path::PathBuf::from);
-        let pdfcraft_engine::compare::OfficeExport { bytes, truncated_pages } = doc.export_office_checked(format);
-        let fallback = self.host.files().last_folder("export.office");
-        let mut request =
-            PickRequest::save("export.office").title(tl!("Export")).filter(ext.to_uppercase(), &[ext]).file_name(format!("{stem}.{ext}"));
-        if let Some(folder) = crate::export_ui::export_start_folder(doc_path.as_deref(), &self.export_folders, fallback.as_deref()) {
-            request = request.directory(folder);
-        }
-        self.pick_file(request, None, move |app, _, picked| {
-            let Some(path) = picked.first_path() else { return };
-            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                app.remember_export_folder_of(id, doc_path, dir.to_path_buf());
-            }
-            match app.host.files().write(&path, &bytes, WriteIntent::SaveAs) {
-                Ok(_) if !truncated_pages.is_empty() => {
-                    let pages = pdfcraft_engine::page_runs(&truncated_pages);
-                    app.notify_fmt(
-                        "Exported to {path}, without some of the content of page {pages}: it is nested too deep, or its pictures are too large.",
-                        &[("path", &path.display().to_string()), ("pages", &pages)],
-                    );
-                }
-                Ok(_) => app.notify_fmt("Exported to {path}", &[("path", &path.display().to_string())]),
-                Err(e) => app.notify_fmt("Couldn't write {name}: {e}", &[("name", &path.display().to_string()), ("e", &e.to_string())]),
-            }
-        });
     }
 
     /// Forms ▸ Merge data files into spreadsheet: choose data files (FDF, XFDF or filled-in PDF

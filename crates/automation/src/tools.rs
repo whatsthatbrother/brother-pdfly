@@ -1635,9 +1635,19 @@ pub fn tools() -> Vec<ToolDef> {
                 json!({ "doc": doc(), "field": { "type": "string" }, "event": { "type": "string", "enum": ["keystroke", "format", "validate", "calculate", "mouse_up"] }, "script": { "type": "string" } }),
                 &["doc", "field", "event"],
             )),
-        t("doc_export_office", "Export to Word, Excel, PowerPoint, HTML, RTF or Markdown", "Export a PDF ▸ Word (.docx), Excel (.xlsx, one sheet per page that has text: its tables as cells, the text around them in the first column, pictures left out), PowerPoint (.pptx, one slide per page), HTML (.html, one file with images inline), RTF (.rtf) or Markdown (.md or .markdown: pipe tables, images left out), chosen by path's extension: text, headings, bold and italic. HTML uses rich styling by default; set html_mode to simple for CSS-free headings, paragraphs, emphasis and tables. Simple HTML keeps text and inline images but omits colour and layout styling. Word uses inferred tables, bordered only along the grid lines the page draws, and positioned editable shapes on pages with artwork, rotated or large text; each source page retains its size. Font matching and vector graphics remain limited. Export reads forms 50 deep and up to 50 000 a page, counting forms the page draws itself. Pages that go past either limit, or that have pictures past what one export may hold or decode, are listed in truncated_pages, with a warning; what was left out is missing.")
+        t("doc_export_office", "Export to Word, Excel, PowerPoint, HTML, RTF or Markdown", "Export a PDF ▸ Word (.docx), Excel (.xlsx), PowerPoint (.pptx), HTML (.html, one file with images inline), RTF (.rtf) or Markdown (.md or .markdown: pipe tables), chosen by path's extension. Word keeps margins, columns, alignment, lists, page heads, notes, pictures with text around them and tables with their colours, as text that flows; a page with turned text or text over a picture is positioned text boxes. Excel has a sheet per page with text: tables as cells, amounts and days as values, the text around them in the first column, no pictures. PowerPoint has a slide per page with every text, picture and table where it stands. HTML uses rich styling by default; set html_mode to simple for CSS-free headings, paragraphs, emphasis and tables. Drawings made of lines are left out. Scanned pages without text are read first (recognize, on by default) and give their text in place of the scan's picture, so pictures on them are left out; the open document stays as it is. Scans that can't be read are listed in unread_scans and those with no text in textless_scans, with a warning. Export reads forms 50 deep and up to 50 000 a page, counting forms the page draws itself. Pages that go past either limit, or that have pictures past what one export may hold or decode, are listed in truncated_pages, with a warning; what was left out is missing.")
             .cmd("export.docx")
-            .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "html_mode": { "type": "string", "enum": ["rich", "simple"], "default": "rich" } }), &["doc", "path"])),
+            .with(schema(json!({
+                "doc": doc(),
+                "path": { "type": "string" },
+                "pages": pages("to export; all by default"),
+                "pictures": { "type": "boolean", "default": true, "description": "Keep pictures, in the formats that hold them." },
+                "recognize": { "type": "boolean", "default": true, "description": "Read the text of scanned pages first." },
+                "language": ocr_language(),
+                "engine": ocr_engine(),
+                "model": ocr_model(),
+                "html_mode": { "type": "string", "enum": ["rich", "simple"], "default": "rich" }
+            }), &["doc", "path"])),
         t("pdfa_verify", "Verify PDF/A", "Standards ▸ Verify PDF/A compliance: the PDF/A-2b or 3b rules the document breaks (ISO 19005 clause, message, page, whether Save as PDF/A can fix it), plus what it declares. Fails, rather than reporting compliant, on a document whose objects could not be read.")
             .ro()
             .cmd("standards.pdfa")
