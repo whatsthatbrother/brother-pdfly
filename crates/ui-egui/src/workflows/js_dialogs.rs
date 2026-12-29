@@ -235,7 +235,7 @@ fn document_actions(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, d
             Text::new(kept).shade(Shade::Muted).show(ui);
         }
         if let Some(script) = draft.scripts.get_mut(draft.shown) {
-            TextField::new(tl!("Script"), Bind::bound(script)).lines(8).max_lines(10).mono().tab_inserts(true).show(ui);
+            TextField::new(tl!("Script"), Bind::bound(script)).lines(8).max_lines(10).mono().width_chars(80).tab_inserts(true).show(ui);
         }
     });
     if shown.output.picked != Some(0) {

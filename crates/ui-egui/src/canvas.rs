@@ -978,14 +978,11 @@ pub(crate) fn run_button_chain(
     (name, identity): (String, u64),
     actions: Vec<pdfcraft_engine::form_scripts::ButtonAction>,
 ) {
-    use pdfcraft_engine::form_scripts::ButtonAction as B;
     #[cfg(not(target_arch = "wasm32"))]
-    if app.script_pending.is_some() && actions.iter().any(|a| matches!(a, B::Script(_))) {
+    if app.script_pending.is_some() && actions.iter().any(|a| matches!(a, pdfcraft_engine::form_scripts::ButtonAction::Script(_))) {
         app.notify_tr("Another form script is active; this click was not run");
         return;
     }
-    #[cfg(target_arch = "wasm32")]
-    let _ = |a: &B| matches!(a, B::Script(_));
     // What was typed in a field goes first and on its own, as for a link ([`follow_actions`]).
     if app.views.get(index).is_some_and(|view| view.session.forms.committed.is_some()) {
         let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);

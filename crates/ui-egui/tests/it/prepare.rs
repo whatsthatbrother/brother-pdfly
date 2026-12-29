@@ -1330,9 +1330,10 @@ fn actions_tab_edits_the_script_of_an_existing_action() {
     h.get_by_label("OK").click();
     h.run_steps(3);
     let saved = actions(&h);
+    // The menu bar's Edit menu and the Edit tab come first, then the rows': Mouse Up's, and On Blur's.
     // Edit shows the script exactly as stored; Discard leaves everything as it was.
     open(&mut h);
-    h.get_all_by_label("Edit").last().unwrap().click();
+    h.get_all_by_label("Edit").nth(2).unwrap().click();
     h.run_steps(2);
     h.get_by_label("Edit Action");
     assert_eq!(boxes(&h, ACTION_SCRIPT), [script]);
@@ -1345,7 +1346,7 @@ fn actions_tab_edits_the_script_of_an_existing_action() {
     assert_eq!(actions(&h), saved);
     // Update replaces that script only: same trigger, the link untouched.
     open(&mut h);
-    h.get_all_by_label("Edit").last().unwrap().click();
+    h.get_all_by_label("Edit").nth(2).unwrap().click();
     h.run_steps(2);
     retype_box(&mut h, ACTION_SCRIPT, "app.alert('changed');");
     h.get_by_label("Update").click();
