@@ -19,7 +19,7 @@ An administrator can fix some settings for everybody who uses a computer. Put a 
 | `javascript` | `true`, `false` | whether scripts in documents run |
 | `updates` | `true`, `false` | `false`: Brother Pdfly never looks for updates; you install them |
 | `safe_view` | `"off"`, `"internet"`, `"all"` | which files open in safe view |
-| `web_links` | `true`, `false` | whether web and email links in documents open |
+| `web_links` | `true`, `false` | whether web and email links in documents open, and forms can be sent |
 
 Leave a name out and people choose for themselves. A setting you fix shows in Preferences as "Set by your administrator" and can't be changed
 there or with a launch option. The file is read when the program starts.

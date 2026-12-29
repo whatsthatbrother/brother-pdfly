@@ -913,6 +913,7 @@ impl Automation {
             "js_page" => self.js_page(&a)?,
             "js_advance" => self.js_advance(&a)?,
             "js_document_scripts" => self.js_document_scripts(&a)?,
+            "form_submission" => self.form_submission(&a)?,
             "js_document_actions" => self.js_document_actions(&a)?,
             "js_set_document_action" => self.js_set_document_action(&a)?,
             "js_set_document_script" => self.js_set_document_script(&a)?,

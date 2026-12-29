@@ -31,11 +31,13 @@ pub struct ActionDraft {
     pub kind: usize,
     /// The script, URL, field names (comma-separated), menu item or page number.
     pub text: String,
+    /// Submit a form: the fields and options, those the dialog doesn't show included. The address is `text`.
+    pub submit: pdfcraft_engine::Submission,
 }
 
 impl Default for ActionDraft {
     fn default() -> Self {
-        ActionDraft { trigger: pdfcraft_engine::FieldTrigger::MouseUp, kind: 0, text: String::new() }
+        ActionDraft { trigger: pdfcraft_engine::FieldTrigger::MouseUp, kind: 0, text: String::new(), submit: pdfcraft_engine::Submission::web("") }
     }
 }
 
@@ -52,10 +54,10 @@ impl ActionDraft {
             A::Named(item) => (3, item.clone()),
             A::GoTo(page) => (4, (page + 1).to_string()),
             A::ShowHide { fields, hide } => (if *hide { 6 } else { 5 }, names(fields)?),
-            A::Submit(url) => (7, url.clone()),
+            A::Submit(s) => return Some(Self { trigger, kind: 7, text: s.url.clone(), submit: s.clone() }),
             A::Other(_) => return None,
         };
-        Some(Self { trigger, kind, text })
+        Some(Self { trigger, kind, text, ..Self::default() })
     }
 
     pub fn action(&self) -> Result<pdfcraft_engine::FieldAction, String> {
@@ -70,7 +72,7 @@ impl ActionDraft {
             4 => A::GoTo(t.parse::<usize>().ok().filter(|p| *p >= 1).ok_or("Enter a page number")? - 1),
             5 if !t.is_empty() => A::ShowHide { fields: names(), hide: false },
             6 if !t.is_empty() => A::ShowHide { fields: names(), hide: true },
-            7 if !t.is_empty() => A::Submit(t.to_string()),
+            7 if !t.is_empty() => A::Submit(pdfcraft_engine::Submission { url: t.to_string(), ..self.submit.clone() }),
             1 | 7 => return Err("Enter a URL".into()),
             _ => return Err("Enter the field names".into()),
         })

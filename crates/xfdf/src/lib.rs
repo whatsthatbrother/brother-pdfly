@@ -23,6 +23,7 @@ use pdfcraft_forms::{FieldKind, FieldValue};
 mod appearance;
 mod common;
 mod fdf;
+mod submit;
 mod xfdf;
 
 #[cfg(test)]
@@ -34,6 +35,7 @@ pub use fdf::export_fdf;
 use fdf::{ImportBudget, fdf_body, import_fdf, walk_fdf};
 #[cfg(test)]
 use fdf::{MAX_FDF_BYTES, MAX_FDF_OBJECTS};
+pub use submit::{FormData, form_data};
 #[cfg(test)]
 use xfdf::{LOCKED, find_by_name};
 pub use xfdf::{

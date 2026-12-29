@@ -205,6 +205,9 @@ use workflows::optimize_ui;
 use workflows::print_paper;
 use workflows::print_ui;
 use workflows::scan_clean_ui;
+#[cfg(not(target_arch = "wasm32"))]
+use workflows::submit_form;
+use workflows::submit_ui;
 use workflows::web_print;
 
 /// A background job queue of the app, built over the host's jobs and the app's wake.
@@ -917,6 +920,8 @@ pub struct PdfCraftApp {
     /// A running export's progress.
     export_status: Option<std::sync::Arc<JobCount>>,
     pub(crate) export_jobs: export_ui::ExportJobs,
+    /// The form a document asks to send ([`submit_ui`]).
+    pub(crate) submits: submit_ui::Submits,
     /// The saved Fill & Sign signature and initials (drawn, typed or an image).
     pub signature: Option<craft::review::SavedSignature>,
     pub initials: Option<craft::review::SavedSignature>,

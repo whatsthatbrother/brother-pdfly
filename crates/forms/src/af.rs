@@ -279,8 +279,8 @@ pub enum ButtonAction {
     },
     /// `app.alert("…")`.
     Alert(String),
-    /// Submit the form to a URL (not sent: Brother Pdfly never posts form data on its own).
-    Submit(String),
+    /// Submit the form (never without asking the reader).
+    Submit(crate::Submission),
     /// `event.target.buttonImportIcon()`: choose an image for the button (an image field).
     ImportIcon,
     /// A script Brother Pdfly can't run yet.

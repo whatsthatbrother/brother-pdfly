@@ -197,6 +197,8 @@ no client configuration of its own; you register plain `pdfcraft-cli mcp`
   `ui.open`, the files a click or key it sent opens, Save and Save As, exports. Outside it the
   request gets the refusal (`automation path rejected: outside the read root …`). Agents can't
   change these settings, not even by clicking through Preferences.
+- **Sending a form is the person's.** While the window asks whether to send a document's form, an agent can look at the
+  question or cancel it, and every other request is refused. `form_submission` shows what would be sent.
 - **Plain `pdfcraft-cli mcp`** reads the connection file on every call, so the client's
   configuration holds no port and no token, and the app may start, quit or change port while the
   client stays connected. It checks that the published process is still running and makes the

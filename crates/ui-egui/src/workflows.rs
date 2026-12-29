@@ -22,4 +22,7 @@ pub(super) mod optimize_ui;
 pub(super) mod print_paper;
 pub(super) mod print_ui;
 pub(super) mod scan_clean_ui;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) mod submit_form;
+pub(super) mod submit_ui;
 pub(super) mod web_print;

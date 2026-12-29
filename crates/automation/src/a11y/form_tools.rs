@@ -9,7 +9,7 @@ fn request_json(r: &pdfcraft_engine::js::Request) -> Value {
         R::Print => json!({ "print": true }),
         R::GoToPage(p) => json!({ "page": p + 1 }),
         R::LaunchUrl(u) => json!({ "url": u }),
-        R::Submit(u) => json!({ "submit": u }),
+        R::Submit(s) => json!({ "submit": s.url }),
         R::Focus(f) => json!({ "focus": f }),
         R::FocusField { name, object_id } => json!({ "focus": name, "field_id": object_id }),
         R::Zoom(z) => json!({"zoom":z}),
@@ -346,7 +346,9 @@ impl Automation {
                     A::GoTo(p) => json!({ "page": p + 1 }),
                     A::ShowHide { fields, hide: true } => json!({ "hide": fields }),
                     A::ShowHide { fields, hide: false } => json!({ "show": fields }),
-                    A::Submit(u) => json!({ "submit": u }),
+                    A::Submit(s) => {
+                        json!({ "submit": s.url, "submit_as": s.format().id(), "submit_fields": s.fields, "submit_flags": s.flags })
+                    }
                     A::Other(s) => json!({ "other": s }),
                 };
                 v["trigger"] = json!(t.id());
@@ -382,7 +384,14 @@ impl Automation {
             } else if it.get("hide").is_some() {
                 A::ShowHide { fields: names(&it["hide"]), hide: true }
             } else if let Some(u) = it["submit"].as_str() {
-                A::Submit(u.into())
+                let mut action = pdfcraft_engine::Submission { fields: names(&it["submit_fields"]), ..pdfcraft_engine::Submission::web(u) };
+                if let Some(flags) = it["submit_flags"].as_u64() {
+                    action.flags = u32::try_from(flags).map_err(|_| bad(format!("{tid}: submit_flags is not a 32-bit number")))?;
+                }
+                if let Some(id) = it["submit_as"].as_str() {
+                    action.set_format(pdfcraft_engine::SubmitFormat::from_id(id).ok_or_else(|| bad(format!("{tid}: unknown submit_as {id:?}")))?);
+                }
+                A::Submit(action)
             } else if let Some(kept) = it["other"].as_str() {
                 A::Other(kept.into())
             } else {
@@ -396,6 +405,29 @@ impl Automation {
         let id = self.doc(a)?.id;
         let warnings = self.apply_with_warnings(id, edit)?;
         Ok(with_warnings(self.form_actions(a)?, warnings))
+    }
+
+    /// What a field's submit action would send, and where. It sends nothing: that is the person's to allow, in the window.
+    pub(crate) fn form_submission(&mut self, a: &Args) -> Result<Value> {
+        use pdfcraft_engine::FieldAction as A;
+        let name = a.str("field")?.to_string();
+        let doc = self.doc(a)?;
+        let id = doc.id;
+        let action = doc.field_actions(&name).into_iter().find_map(|(_, act)| if let A::Submit(s) = act { Some(s) } else { None });
+        let action = action.ok_or_else(|| ToolError::InvalidArgs(format!("{name} has no action that submits the form")))?;
+        let form = self.session.prepare_form(id, &action).map_err(failed)?;
+        let entries: Vec<Value> = form.entries.iter().map(|(field, value)| json!({ "field": field, "value": value })).collect();
+        let mut out = json!({
+            "address": form.address(), "submit_as": form.format.id(), "in_address": form.in_address,
+            "entries": entries, "comments": form.comments, "sent": false,
+        });
+        if let Some(path) = a.opt_str("path")? {
+            self.doc(a)?.check_copying().map_err(failed)?;
+            let path = self.resolve(path, true)?;
+            write_atomic(&path, form.data())?;
+            out["path"] = json!(path.to_string_lossy());
+        }
+        Ok(out)
     }
 
     pub(crate) fn js_enabled(&mut self, a: &Args) -> Result<Value> {

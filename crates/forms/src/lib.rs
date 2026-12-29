@@ -23,6 +23,7 @@ mod author;
 mod calc_order;
 pub mod detect;
 mod scripting;
+mod submit;
 pub mod table;
 pub use actions::{DocumentAction, FieldAction, Trigger, document_actions, field_actions, set_document_action, set_field_actions, widget_scripts};
 pub use author::{
@@ -35,6 +36,7 @@ pub use scripting::{
     DocumentTrigger, FieldChange, FieldEvent, NoScripts, PageEvent, PageScript, ScriptResult, Scripts, apply_script_changes, document_action_scripts,
     document_scripts, document_scripts_named, page_scripts, set_document_script, set_field_script,
 };
+pub use submit::{Submission, SubmitFormat};
 
 mod appearances;
 mod read;
@@ -100,6 +102,7 @@ pub enum FieldKind {
 pub mod flags {
     pub const READ_ONLY: u32 = 1;
     pub const REQUIRED: u32 = 1 << 1;
+    pub const NO_EXPORT: u32 = 1 << 2;
     pub const MULTILINE: u32 = 1 << 12;
     pub const PASSWORD: u32 = 1 << 13;
     pub const NO_TOGGLE_TO_OFF: u32 = 1 << 14;

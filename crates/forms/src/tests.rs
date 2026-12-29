@@ -9056,3 +9056,24 @@ fn ticking_a_box_turns_off_the_others_of_its_name_with_another_state() {
     set_value(&mut doc, "home", &FieldValue::Check(false)).unwrap();
     assert_eq!(on(&doc), [false; 4]);
 }
+
+/// A submit action keeps its fields and the options this app doesn't read, and sends neither what is marked not to be
+/// exported nor what has no value unless it asks.
+#[test]
+fn a_submit_action_reads_back_whole_and_picks_its_fields() {
+    let mut doc = fixture();
+    let canonical = 1 << 9;
+    let mut action = Submission { url: "https://example.org/f".into(), fields: vec!["name".into()], flags: Submission::EXCLUDE | canonical };
+    action.set_format(SubmitFormat::Xfdf);
+    set_field_actions(&mut doc, "go", &[(Trigger::MouseUp, FieldAction::Submit(action.clone()))]).unwrap();
+    assert_eq!(field_actions(&doc, "go").unwrap(), [(Trigger::MouseUp, FieldAction::Submit(action.clone()))]);
+    set_value(&mut doc, "name", &FieldValue::Text("Ada".into())).unwrap();
+    set_value(&mut doc, "notes", &FieldValue::Text("hello".into())).unwrap();
+    let sent = |doc: &Document, action: &Submission| action.sent(&fields(doc)).iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    assert!(!sent(&doc, &action).contains(&"name".to_owned()) && sent(&doc, &action).contains(&"notes".to_owned()));
+    action.flags &= !Submission::EXCLUDE;
+    assert_eq!(sent(&doc, &action), ["name"]);
+    let name = field(&fields(&doc), "name").obj;
+    doc.update_dict(name, |d| d.set(b"Ff".to_vec(), Object::Int(i64::from(flags::NO_EXPORT)))).unwrap();
+    assert!(sent(&doc, &action).is_empty());
+}

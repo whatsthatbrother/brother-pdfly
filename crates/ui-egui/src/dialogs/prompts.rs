@@ -115,11 +115,33 @@ impl PdfCraftApp {
         }
         if self.site_to_allow().is_some() {
             prompt = prompt.button(PromptChoice::Alternate, tl!("Always open this site"));
+        } else if self.submits.mail.is_some() {
+            prompt = prompt.button(PromptChoice::Alternate, tl!("Save the data first…"));
         }
         let prompt = prompt.lines([pending.url.clone().into()]).note(tl!(
             "Only continue if you trust this document. An address can carry information from the document, such as what you typed into its form."
         ));
         self.prompts.link = Some(self.dialogs.open(prompt));
+    }
+
+    /// The answer to [`Self::ask_link`]: open the address, first allowing its site or saving the data of a form it sends by
+    /// email when that button was chosen.
+    fn answer_link(&mut self, choice: PromptChoice) {
+        if choice == PromptChoice::Alternate
+            && let Some(form) = self.submits.mail.take()
+        {
+            let id = self.active_ids().map(|(_, id)| id);
+            if let Some(mail) = self.pending_link.take() {
+                self.save_form_data(id, form, move |app| app.open_url(&mail.url));
+            }
+            return;
+        }
+        if choice == PromptChoice::Alternate
+            && let Some(site) = self.site_to_allow()
+        {
+            self.allowed_sites.push(site);
+        }
+        self.resolve_pending_link(matches!(choice, PromptChoice::Proceed | PromptChoice::Alternate));
     }
 
     /// Document-controlled local paths, absolute or relative, require consent before any filesystem access.
@@ -211,12 +233,7 @@ impl PdfCraftApp {
                     DialogResult::Ok(answer) => answer.choice,
                     _ => PromptChoice::Cancel,
                 };
-                if choice == PromptChoice::Alternate
-                    && let Some(site) = self.site_to_allow()
-                {
-                    self.allowed_sites.push(site);
-                }
-                self.resolve_pending_link(matches!(choice, PromptChoice::Proceed | PromptChoice::Alternate));
+                self.answer_link(choice);
             } else if self.pending_link.is_none() {
                 self.dialogs.cancel_by_id(ctx, dialog);
                 self.prompts.link = None;

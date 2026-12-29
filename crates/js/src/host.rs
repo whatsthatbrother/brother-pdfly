@@ -95,7 +95,9 @@ impl Host {
         let r = match r {
             Request::Reset(names) => Request::Reset(names.into_iter().map(xfa::clip).collect()),
             Request::LaunchUrl(u) => Request::LaunchUrl(xfa::clip(u)),
-            Request::Submit(u) => Request::Submit(xfa::clip(u)),
+            Request::Submit(s) => {
+                Request::Submit(crate::Submit { url: xfa::clip(s.url), fields: s.fields.into_iter().map(xfa::clip).collect(), ..s })
+            }
             Request::Focus(n) => Request::Focus(xfa::clip(n)),
             Request::OpenDoc(p) => Request::OpenDoc(xfa::clip(p)),
             // Template names are looked up exactly, so they are never clipped: a cut name could
@@ -105,7 +107,8 @@ impl Host {
         };
         let bytes = match &r {
             Request::Reset(names) => names.iter().fold(0usize, |n, s| n.saturating_add(s.len()).saturating_add(std::mem::size_of::<String>())),
-            Request::LaunchUrl(u) | Request::Submit(u) | Request::Focus(u) | Request::OpenDoc(u) => u.len(),
+            Request::Submit(s) => s.len(),
+            Request::LaunchUrl(u) | Request::Focus(u) | Request::OpenDoc(u) => u.len(),
             Request::SpawnTemplate { name, .. } | Request::SetTemplateHidden { name, .. } | Request::OpenAttachment { name, .. } => name.len(),
             Request::FocusField { name, .. } => name.len(),
             _ => 0,

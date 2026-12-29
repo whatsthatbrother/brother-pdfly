@@ -1205,7 +1205,7 @@ impl Prefs<'_> {
             RowSpec::new("view.zoom", tl!("Custom zoom (%)"), RowKind::int((v.zoom * 100.0).round() as i64, 8..=6400)),
             RowSpec::new("view.always", tl!("Always use my default zoom and page layout"), RowKind::Bool(d.always_default_view)),
             unless_fixed(RowSpec::new("view.web_links", tl!("Open web and email links in documents"), RowKind::Bool(d.web_links))
-                .help(tl!("Brother Pdfly asks before it opens one. Turn off to open none.")), self.app.policy.web_links.is_some()),
+                .help(tl!("Brother Pdfly asks before it opens one, and before it sends a form. Turn off to open none and send none.")), self.app.policy.web_links.is_some()),
             RowSpec::new("view.allowed_sites", tl!("Sites that open without asking"), RowKind::Text(d.allowed_sites.as_str()))
                 .help(tl!("Site names, such as example.com, with commas between them. A link you click to one opens at once; a script's request is always asked about.")),
             RowSpec::new("view.text_links", tl!("Open web and email addresses written in the page text"), RowKind::Bool(d.text_links))

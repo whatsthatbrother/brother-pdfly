@@ -204,13 +204,13 @@ fn every_message_a_script_shows_takes_the_toast_in_turn() {
     dismiss_all(&mut h);
     assert!(cards(&h).is_empty());
     assert!(h.state().script_messages.is_empty());
-    // A notice the same run raises first (its submit request) comes before the message.
-    let out = h.state_mut().session.run_javascript(id, "this.submitForm('https://example.com/form'); app.alert('Fourth');", None).unwrap();
+    // A notice the same run raises first (why its form can't be sent) comes before the message.
+    let out = h.state_mut().session.run_javascript(id, "this.submitForm('ftp://example.com/form'); app.alert('Fourth');", None).unwrap();
     let ctx_h = h.ctx.clone();
     h.state_mut().handle_js(&ctx_h, id, pdfcraft_engine::js::JsOutput { alerts: out.alerts, requests: out.requests, ..Default::default() });
     h.run_steps(2);
     let shown = texts(&h);
-    assert!(shown.len() == 2 && shown[0].contains("submitted") && shown[1] == "Fourth", "{shown:?}");
+    assert!(shown.len() == 2 && shown[0].contains("can't be sent") && shown[1] == "Fourth", "{shown:?}");
     dismiss_all(&mut h);
     // Past the 100 the queue holds, messages are counted, and a notice says how many once the rest
     // have been shown.

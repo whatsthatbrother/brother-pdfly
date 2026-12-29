@@ -963,6 +963,13 @@ pub(crate) struct HeldChain {
     targets: std::collections::VecDeque<Step>,
 }
 
+impl HeldChain {
+    /// Leaves out the actions that empty the form.
+    pub(crate) fn drop_resets(&mut self) {
+        self.targets.retain(|step| !matches!(step, Step::Button { action: pdfcraft_engine::form_scripts::ButtonAction::Reset { .. }, .. }));
+    }
+}
+
 /// One action of a chain: a link's or a bookmark's, or a push button's with the field and widget it was pressed on.
 pub(crate) enum Step {
     Link(LinkTarget),
@@ -1070,15 +1077,26 @@ fn run_chain(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize, mut chain
             }
             _ => None,
         };
-        if let Some(script) = script {
-            // Edits the document refuses are the click's to report, and the chain goes no further.
-            if let Some(edit) = one_step(std::mem::take(&mut edits)) {
-                app.views.get_mut(index)?.session.pending_edit = Some(edit);
-                let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);
-                if !applied || scroll_refused {
-                    return link_open;
-                }
+        let submit = matches!(&target, Step::Button { action: pdfcraft_engine::form_scripts::ButtonAction::Submit(_), .. });
+        // A script and a form that is sent see what the actions before them did. Edits the document refuses are the
+        // click's to report, and the chain goes no further.
+        if (submit || script.is_some())
+            && let Some(edit) = one_step(std::mem::take(&mut edits))
+        {
+            app.views.get_mut(index)?.session.pending_edit = Some(edit);
+            let (applied, _, scroll_refused) = app.apply_queued_edit(ctx, index);
+            if !applied || scroll_refused {
+                return link_open;
             }
+        }
+        if let Step::Button { action: pdfcraft_engine::form_scripts::ButtonAction::Submit(action), .. } = &target {
+            // The rest waits until the form is sent.
+            let id = app.views.get(index)?.id;
+            let action = action.clone();
+            app.request_submit(ctx, id, &action, crate::LinkOrigin::Button, crate::submit_ui::AfterSending { reset: None, chain: Some(chain) });
+            return link_open;
+        }
+        if let Some(script) = script {
             let id = app.views.get(index)?.id;
             let started = match script {
                 ChainScript::Link(link, step) => app.run_link_script(ctx, id, link, step),

@@ -11559,6 +11559,25 @@ fn document_actions_and_chains_through_tools() {
 }
 
 #[test]
+fn what_a_form_would_send_through_tools() {
+    let dir = workdir("form-submission");
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    for (kind, name, y) in [("text", "Who", 20), ("button", "Go", 60)] {
+        ok(&mut a, "form_add_field", json!({ "doc": doc, "page": 1, "type": kind, "rect": [20, y, 120, y + 22], "name": name }));
+    }
+    ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "Who": "Ada L" } }));
+    let action =
+        json!([{ "trigger": "mouse_up", "submit": "https://example.org/f", "submit_as": "html", "submit_fields": ["Who"], "submit_flags": 8 }]);
+    let r = ok(&mut a, "form_set_actions", json!({ "doc": doc, "field": "Go", "actions": action }));
+    assert_eq!((&r["actions"][0]["submit_as"], &r["actions"][0]["submit_flags"]), (&json!("html"), &json!(12)), "{r}");
+    let r = ok(&mut a, "form_submission", json!({ "doc": doc, "field": "Go", "path": "sent.txt" }));
+    assert_eq!((&r["address"], &r["in_address"], &r["sent"]), (&json!("https://example.org/f"), &json!(true), &json!(false)), "{r}");
+    assert_eq!(std::fs::read_to_string(dir.join("sent.txt")).unwrap(), "Who=Ada+L");
+    assert!(a.call("form_submission", &json!({ "doc": doc, "field": "Who" })).is_err(), "a field that submits nothing");
+}
+
+#[test]
 fn detecting_form_fields_through_tools() {
     let dir = workdir("detect-fields");
     let mut a = auto(&dir);

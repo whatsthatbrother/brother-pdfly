@@ -16,6 +16,7 @@ pub use upright_image::jpeg_exif_orientation;
 mod html;
 mod markdown;
 mod office;
+pub use html::html_text;
 pub use markdown::{from_html, from_markdown};
 #[cfg(not(target_arch = "wasm32"))]
 pub use office::libreoffice;

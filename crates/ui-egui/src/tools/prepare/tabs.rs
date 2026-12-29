@@ -227,6 +227,18 @@ pub(super) fn actions_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
             TextField::new(tl!("Value:"), Bind::bound(&mut a.text)).placeholder(hint).show(ui);
         });
     }
+    if a.kind == 7 {
+        use pdfcraft_engine::{Submission, SubmitFormat};
+        let mut format = a.submit.format();
+        let formats: Vec<Entry<SubmitFormat>> = SubmitFormat::ALL.iter().map(|f| Entry::new(*f, tl!(f.label()))).collect();
+        select_row(ui, "action-submit-as", tl!("Send as:"), &mut format, &formats);
+        if format != a.submit.format() {
+            a.submit.set_format(format);
+        }
+        let mut empty = a.submit.has(Submission::EMPTY);
+        check(ui, tl!("Send empty fields too"), &mut empty, format != SubmitFormat::Pdf);
+        a.submit.flags = if empty { a.submit.flags | Submission::EMPTY } else { a.submit.flags & !Submission::EMPTY };
+    }
     let commit = clicked(&Button::new(if editing { tl!("Update") } else { tl!("Add") }).show(ui));
     let discard = editing && clicked(&Button::new(tl!("Discard")).show(ui));
     if commit {
@@ -240,6 +252,7 @@ pub(super) fn actions_tab(ui: &mut egui::Ui, d: &mut FieldDraft) {
                 }
                 d.actions.sort_by_key(|(x, _)| T::ALL.iter().position(|y| y == x));
                 d.new_action.text.clear();
+                d.new_action.submit = ActionDraft::default().submit;
                 d.editing = None;
             }
             Err(e) => note(ui, tl!(&e).to_owned()),

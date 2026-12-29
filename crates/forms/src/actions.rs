@@ -3,7 +3,7 @@
 
 use pdfcraft_cos::{Dict, Document, Object, PdfString};
 
-use crate::{DocumentTrigger, FormError, fields};
+use crate::{DocumentTrigger, FormError, Submission, fields};
 
 /// The Actions tab's triggers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,7 +75,7 @@ pub enum FieldAction {
     /// Show/hide a field.
     ShowHide { fields: Vec<String>, hide: bool },
     /// Submit a form.
-    Submit(String),
+    Submit(Submission),
     /// An action of another type, kept as it is.
     Other(String),
 }
@@ -91,7 +91,7 @@ impl FieldAction {
             FieldAction::Named(n) => format!("Execute a menu item: {n}"),
             FieldAction::GoTo(p) => format!("Go to a page view: page {}", p + 1),
             FieldAction::ShowHide { fields, hide } => format!("{} a field: {}", if *hide { "Hide" } else { "Show" }, fields.join(", ")),
-            FieldAction::Submit(u) => format!("Submit a form: {u}"),
+            FieldAction::Submit(s) => format!("Submit a form: {}", s.url),
             FieldAction::Other(s) => s.clone(),
         }
     }
@@ -122,16 +122,7 @@ fn read_known(doc: &Document, o: &Object, pages: &[pdfcraft_cos::ObjRef], script
             fields: d.get(b"T").map(|t| crate::read::action_fields(doc, t)).unwrap_or_default(),
             hide: !d.get(b"H").is_some_and(|h| matches!(&*doc.resolve(h), Object::Bool(false))),
         },
-        b"SubmitForm" => FieldAction::Submit(
-            d.get(b"F")
-                .map(|f| doc.resolve(f))
-                .and_then(|f| {
-                    f.as_string()
-                        .map(|s| s.to_text())
-                        .or_else(|| f.as_dict().and_then(|fd| fd.get(b"F")).and_then(|x| doc.resolve(x).as_string().map(|s| s.to_text())))
-                })
-                .unwrap_or_default(),
-        ),
+        b"SubmitForm" => FieldAction::Submit(Submission::read(doc, d)),
         other => FieldAction::Other(String::from_utf8_lossy(other).into_owned()),
     })
 }
@@ -210,15 +201,7 @@ fn write(doc: &mut Document, a: &FieldAction, pages: &[pdfcraft_cos::ObjRef]) ->
             d.set(b"T".to_vec(), list(fields));
             d.set(b"H".to_vec(), Object::Bool(*hide));
         }
-        FieldAction::Submit(u) => {
-            d.set(b"S".to_vec(), Object::name("SubmitForm"));
-            let mut fs = Dict::new();
-            fs.set(b"FS".to_vec(), Object::name("URL"));
-            fs.set(b"F".to_vec(), PdfString::literal(u.as_bytes().to_vec()));
-            d.set(b"F".to_vec(), Object::Dict(fs));
-            // HTML form format, as Acrobat's default for web servers (ExportFormat, bit 3).
-            d.set(b"Flags".to_vec(), Object::Int(4));
-        }
+        FieldAction::Submit(submission) => submission.write(&mut d),
         FieldAction::Other(_) => return Ok(None),
     }
     Ok(Some(Object::Ref(doc.add(Object::Dict(d)))))

@@ -214,12 +214,24 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 73 (2026-12-29), sending a form, with tests:** a button's submit action and a script's `submitForm` send the form, each time after a
+  question that shows the address, the format and the entries; what was shown is what is sent (`crates/engine/src/submit.rs`,
+  `crates/ui-egui/src/workflows/submit_ui.rs`). Web form data, FDF, XFDF or the whole PDF, with the fields the action names; a field marked not
+  to be exported stays out, and a required one without a value stops it. What a button or script does afterwards, a reset above all, waits until
+  the server took the form. The data can be saved as a file instead, and is for a form sent by email. Field Properties ▸ Actions chooses the
+  format; `form_submission` shows an agent what would go, and an agent in the open window can't answer the question.
+- **Limits of day 73:** tried with a server in the tests only, over plain HTTP, and with no real form service. No redirect is followed: the app
+  says where it points, and that the form may not have arrived. No sign-in, cookies or client certificates. The answer is shown as text; FDF or
+  PDF that a server returns isn't used. An email can't carry the data: it is saved for the reader to attach. Not sent: a form whose link (not
+  button) submits it, an XFA form's own submit (day 78), XML and XDP, a script's `mailDoc` and `mailForm`, from a timer, or from the web build.
+  Of the action's options, incremental changes, click coordinates, canonical dates and embedding the form are kept but not followed. What a
+  script changes after `submitForm`, other than by `resetForm`, is already in the data.
 - **Day 72 (2026-12-29), document and button actions, with tests:** Document actions… sets the JavaScript a document runs before it closes, is
   saved or printed, and after (it could only run them); a push button runs every action chained on it, not only the first, and one after a
   script waits for it to end; Field Properties ▸ Actions lists all of a trigger's actions and edits, orders and deletes them. A button whose
   action isn't of a type the app runs now says which, where it said it had none (`crates/forms/src/actions.rs`, `run_button_chain`).
 - **Limits of day 72:** on Mouse Enter, Exit, Down, Focus and Blur only JavaScript runs. Actions that open another file, start a program or play
-  media are named, not run. The action a document runs when it opens, and those of a page, can't be edited. A form is still not submitted.
+  media are named, not run. The action a document runs when it opens, and those of a page, can't be edited.
   Several scripts on one document trigger are shown as one, and become one when it is changed.
 - **Day 71 (2026-12-29), the exports tried on the public collection:** 974 PDFs to Word, Excel, PowerPoint, HTML and Markdown: 949 exported in
   every format without a failure, the same letters in each, and the other 25 refused as damaged or locked. Its scans were read with Tesseract.

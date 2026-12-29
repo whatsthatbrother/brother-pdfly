@@ -3388,3 +3388,21 @@ fn form_data_that_is_not_utf8_is_refused() {
         assert_eq!(fields(&doc).into_iter().find(|f| f.name == "Name").unwrap().value, ["Ada"]);
     }
 }
+
+/// What a form sends holds the fields its action asks for alone, and the file name only when it may.
+#[test]
+fn form_data_holds_only_what_the_action_asks_for() {
+    use pdfcraft_forms::{Submission, SubmitFormat};
+    let doc = filled();
+    let all = pdfcraft_forms::fields(&doc);
+    let one = Submission::web("").sent(&all).first().map(|f| f.name.clone()).unwrap();
+    for format in [SubmitFormat::Fdf, SubmitFormat::Xfdf] {
+        let mut action = Submission { fields: vec![one.clone()], ..Default::default() };
+        action.set_format(format);
+        let data = form_data(&doc, &action, "private-name.pdf").unwrap();
+        assert_eq!(data_values(&data.body).unwrap().into_iter().map(|(name, _)| name).collect::<Vec<_>>(), [one.clone()], "{format:?}");
+        assert!(String::from_utf8_lossy(&data.body).contains("private-name"));
+        action.flags |= Submission::NO_FILE_NAME;
+        assert!(!String::from_utf8_lossy(&form_data(&doc, &action, "private-name.pdf").unwrap().body).contains("private-name"), "{format:?}");
+    }
+}

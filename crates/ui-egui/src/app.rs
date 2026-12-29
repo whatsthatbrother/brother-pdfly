@@ -314,6 +314,10 @@ impl PdfCraftApp {
             compares: queue(&host, &wake, "pdfcraft-compare"),
             redact_searches: queue(&host, &wake, "pdfcraft-redact-search"),
             export_jobs: queue(&host, &wake, "pdfcraft-export"),
+            #[cfg(not(target_arch = "wasm32"))]
+            submits: crate::submit_ui::Submits::new(queue(&host, &wake, "pdfcraft-submit")),
+            #[cfg(target_arch = "wasm32")]
+            submits: crate::submit_ui::Submits::new(),
             font_scan: queue(&host, &wake, "pdfcraft-font-scan"),
             print_tasks: print_ui::PrintTasks::new(host.jobs_shared().clone(), wake.clone()),
             host,
@@ -1030,6 +1034,8 @@ impl PdfCraftApp {
         self.poll_folder_search();
         self.poll_scan_clean();
         self.poll_office_export();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_submit(ctx);
         self.poll_office_imports(ctx);
         self.poll_compare(ctx);
         self.poll_redact_search(ctx);

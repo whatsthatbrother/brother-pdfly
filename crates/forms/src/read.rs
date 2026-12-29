@@ -33,12 +33,7 @@ fn one_action(doc: &Document, action: &Object, scripts: &mut DecodeBudget) -> Op
         }
         b"Named" => af::ButtonAction::Named(String::from_utf8_lossy(a.name(b"N")?).into_owned()),
         b"URI" => af::ButtonAction::Uri(s(b"URI")?),
-        b"SubmitForm" => af::ButtonAction::Submit(
-            a.get(b"F")
-                .map(|f| doc.resolve(f))
-                .and_then(|f| f.as_dict().and_then(|fd| fd.get(b"F").and_then(|x| text_of(&doc.resolve(x)))).or_else(|| text_of(&f)))
-                .unwrap_or_default(),
-        ),
+        b"SubmitForm" => af::ButtonAction::Submit(crate::Submission::read(doc, a)),
         b"GoTo" => {
             let dest = doc.resolve(a.get(b"D")?);
             let target = dest.as_array()?.first()?.as_ref()?;

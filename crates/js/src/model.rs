@@ -337,6 +337,26 @@ impl Message {
     }
 }
 
+/// What `this.submitForm(…)` asks for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Submit {
+    pub url: String,
+    /// The fields to send (none: every one), as `aFields` names them.
+    pub fields: Vec<String>,
+    /// The flags of a submit-form action (ISO 32000-2 Table 240) that ask for the same.
+    pub flags: u32,
+    /// The fields the script resets afterwards (none named: every one). They keep their entries until the form is sent,
+    /// since the reader can still say no.
+    pub reset: Option<Vec<String>>,
+}
+
+impl Submit {
+    /// The bytes it keeps.
+    pub(crate) fn len(&self) -> usize {
+        self.fields.iter().fold(self.url.len(), |n, f| n.saturating_add(f.len()).saturating_add(std::mem::size_of::<String>()))
+    }
+}
+
 /// Something a script asked the viewer to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -346,8 +366,8 @@ pub enum Request {
     /// `this.pageNum = n` (0-based).
     GoToPage(usize),
     LaunchUrl(String),
-    /// `this.submitForm(url)`: never sent on Brother Pdfly's own.
-    Submit(String),
+    /// `this.submitForm(…)`: never sent without asking the reader.
+    Submit(Submit),
     /// `field.setFocus()`.
     Focus(String),
     /// Focus a specific AcroForm field when several fields share its name.

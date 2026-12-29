@@ -448,6 +448,15 @@ pub(crate) fn reset_form(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
     }
     let names = strings(&arg(args, 0), ctx)?;
     let mut h = host(ctx)?.borrow_mut();
+    // After a submit the reset waits for the form to be sent.
+    if let Some(submit) = h.requests.iter_mut().find_map(|r| if let Request::Submit(s) = r { Some(s) } else { None }) {
+        submit.reset = Some(match submit.reset.take() {
+            Some(before) if before.is_empty() || names.is_empty() => Vec::new(),
+            Some(before) => before.into_iter().chain(names).take(MAX_SUBMIT_FIELDS).map(super::xfa::clip).collect(),
+            None => names.into_iter().take(MAX_SUBMIT_FIELDS).map(super::xfa::clip).collect(),
+        });
+        return Ok(JsValue::undefined());
+    }
     let queued = h.requests.len();
     h.request(Request::Reset(names));
     // Keep the live shadow and the bounded host request in agreement, including clipped names.
@@ -471,16 +480,43 @@ pub(crate) fn print(_: &JsValue, _: &[JsValue], ctx: &mut Context) -> JsResult<J
     Ok(JsValue::undefined())
 }
 
+/// The most fields kept for the reset after a submit.
+const MAX_SUBMIT_FIELDS: usize = 4096;
+
+/// `submitForm(cURL, bFDF, bEmpty, aFields, bGet, bAnnotations, bXML, bIncrChanges, bPDF, …)`, or an object of these.
 pub(crate) fn submit_form(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    let a = arg(args, 0);
-    let url = match a.as_object() {
-        Some(o) if !o.is_array() => {
-            let u = o.get(js_string!("cURL"), ctx)?;
-            text(&u, ctx)?
-        }
-        _ => text(&a, ctx)?,
+    let first = arg(args, 0);
+    let named = first.as_object().filter(|o| !o.is_array());
+    let get = |at: usize, name: &str, ctx: &mut Context| match &named {
+        Some(o) => o.get(boa_engine::JsString::from(name), ctx),
+        None => Ok(arg(args, at)),
     };
-    host(ctx)?.borrow_mut().request(Request::Submit(url));
+    let url = get(0, "cURL", ctx)?;
+    let url = text(&url, ctx)?;
+    let fdf = get(1, "bFDF", ctx)?;
+    let (empty, fields, in_address) = (get(2, "bEmpty", ctx)?, get(3, "aFields", ctx)?, get(4, "bGet", ctx)?);
+    let (comments, xml, pdf) = (get(5, "bAnnotations", ctx)?, get(6, "bXML", ctx)?, get(8, "bPDF", ctx)?);
+    let no_name = get(11, "bExclFKey", ctx)?;
+    let kind = get(14, "cSubmitAs", ctx)?;
+    // The name wins over the older switches; without either it is FDF.
+    let kind = match kind.is_undefined() {
+        false => text(&kind, ctx)?.to_ascii_uppercase(),
+        true if pdf.to_boolean() => "PDF".into(),
+        true if xml.to_boolean() => "XML".into(),
+        true if fdf.is_undefined() || fdf.to_boolean() => "FDF".into(),
+        true => "HTML".into(),
+    };
+    let format = match kind.as_str() {
+        "FDF" => 0,
+        "HTML" => 1 << 2,
+        "XFDF" => 1 << 5,
+        "PDF" => 1 << 8,
+        other => return Err(error(format!("submitForm as {} is not supported", super::xfa::clip(other.into())))),
+    };
+    let fields = if fields.is_undefined() || fields.is_null() { Vec::new() } else { strings(&fields, ctx)? };
+    let flag = |on: &JsValue, bit: u32| if on.to_boolean() { 1 << bit } else { 0 };
+    let flags = format | flag(&empty, 1) | flag(&in_address, 3) | flag(&comments, 7) | flag(&no_name, 11);
+    host(ctx)?.borrow_mut().request(Request::Submit(crate::Submit { url, fields, flags, reset: None }));
     Ok(JsValue::undefined())
 }
 

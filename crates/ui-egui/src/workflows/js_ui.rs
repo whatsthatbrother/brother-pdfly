@@ -188,11 +188,11 @@ impl PdfCraftApp {
                 }
                 Request::OpenDoc(path) => self.request_script_document(id, &path),
                 Request::LaunchUrl(u) => self.request_document_url(&u, crate::LinkOrigin::Script),
-                Request::Submit(u) if Self::is_mail(&u) => self.request_mail_submit(&u, crate::LinkOrigin::Script),
-                Request::Submit(u) => self.notify_fmt(
-                    "The form asks to be submitted to {u}; Brother Pdfly doesn't send form data. Save the document to keep your entries.",
-                    &[("u", &u)],
-                ),
+                Request::Submit(js) => {
+                    let action = pdfcraft_engine::Submission { url: js.url, fields: js.fields, flags: js.flags };
+                    let after = crate::submit_ui::AfterSending { reset: js.reset, chain: None };
+                    self.request_submit(ctx, id, &action, crate::LinkOrigin::Script, after);
+                }
                 Request::SaveAs => {
                     if let Some(i) = view {
                         self.save_view(ctx, i, crate::SaveTarget::As);
@@ -752,9 +752,13 @@ mod doc_error_notice_tests {
         app.handle_js(
             &ctx,
             id,
-            JsOutput { doc_errors: vec![detail.into()], requests: vec![Request::Submit("https://example.test/form".into())], ..Default::default() },
+            JsOutput {
+                doc_errors: vec![detail.into()],
+                requests: vec![Request::Submit(pdfcraft_engine::js::Submit { url: "ftp://example.test/form".into(), ..Default::default() })],
+                ..Default::default()
+            },
         );
-        assert_eq!(app.posted_notices.len(), 1, "the submit notice is posted at once: {:?}", app.posted_notices);
+        assert_eq!(app.posted_notices.len(), 1, "why the form can't be sent is posted at once: {:?}", app.posted_notices);
         assert_eq!(app.script_messages.len(), 1, "the error notice waits its turn");
         assert!(app.script_messages[0].text.contains("document script"), "{:?}", app.script_messages);
         assert!(app.script_messages[0].text.contains("boom"), "{:?}", app.script_messages);

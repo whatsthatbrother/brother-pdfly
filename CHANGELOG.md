@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Sending a form**: a form's Submit button works. Brother Pdfly shows where the form goes and what is in it, and sends it only after your yes;
+  you can save the data as a file instead. Field Properties ▸ Actions chooses the format.
 - **Document actions**: a document can be given JavaScript to run before it is closed, saved or printed, and after it was.
 - **Several actions on one button** or field trigger: Field Properties ▸ Actions adds them one after the other, orders and edits them, and
   a push button runs them all.

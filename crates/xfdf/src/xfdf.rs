@@ -478,7 +478,7 @@ fn xfdf_annots(doc: &Document, out: &mut String, only: Option<&HashSet<(usize, u
 }
 
 /// Field values as nested XFDF `<field>` elements.
-fn xfdf_fields(doc: &Document, out: &mut String) {
+fn xfdf_fields(fields: &[&pdfcraft_forms::Field], out: &mut String) {
     #[derive(Default)]
     struct Node {
         values: Vec<String>,
@@ -487,7 +487,7 @@ fn xfdf_fields(doc: &Document, out: &mut String) {
         index: std::collections::HashMap<String, usize>,
     }
     let mut root = Node::default();
-    for f in pdfcraft_forms::fields(doc) {
+    for f in fields {
         if matches!(f.kind, FieldKind::PushButton | FieldKind::Signature) {
             continue;
         }
@@ -756,18 +756,27 @@ fn translate(d: &mut Dict, dx: f64, dy: f64) {
 
 /// XFDF with the document's comments and/or field values.
 pub fn export_xfdf(doc: &Document, comments: bool, fields: bool, file: &str) -> String {
+    let all = if fields { pdfcraft_forms::fields(doc) } else { Default::default() };
+    let all: Vec<&pdfcraft_forms::Field> = all.iter().collect();
+    xfdf_of(doc, comments, fields.then_some(all.as_slice()), Some(file))
+}
+
+/// [`export_xfdf`] with the values of `fields` alone, and the document's file name when it is to be told.
+pub(crate) fn xfdf_of(doc: &Document, comments: bool, fields: Option<&[&pdfcraft_forms::Field]>, file: Option<&str>) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xfdf xmlns=\"http://ns.adobe.com/xfdf/\" xml:space=\"preserve\">\n");
     if comments {
         out.push_str("<annots>\n");
         xfdf_annots(doc, &mut out, None, false);
         out.push_str("</annots>\n");
     }
-    if fields {
+    if let Some(fields) = fields {
         out.push_str("<fields>\n");
-        xfdf_fields(doc, &mut out);
+        xfdf_fields(fields, &mut out);
         out.push_str("</fields>\n");
     }
-    let _ = writeln!(out, "<f href=\"{}\"/>", esc(file));
+    if let Some(file) = file {
+        let _ = writeln!(out, "<f href=\"{}\"/>", esc(file));
+    }
     out.push_str("</xfdf>\n");
     out
 }

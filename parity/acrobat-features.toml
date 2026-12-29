@@ -4796,7 +4796,7 @@ status = "partial"
 commands = ["form.fields"]
 tools = []
 evidence = ["crates/ui-egui/tests/it/buttons.rs::a_button_runs_the_actions_chained_after_its_own", "crates/ui-egui/tests/it/buttons.rs::buttons_reset_navigate_and_print", "crates/forms/src/af.rs::common_button_scripts_are_recognised", "crates/ui-egui/tests/it/javascript.rs::button_scripts_run_and_alert"]
-notes = "Reset form, Named (print, page navigation), URI, Go to, show/hide, layers, and any JavaScript (run in the sandboxed engine); the actions chained with /Next run after it in order, each after a script once that has ended (day 72); a type that isn't run (Launch, another file, media) is named in a notice; submit explained, not sent. Missing: on Mouse Enter, Exit, Down, Focus and Blur only JavaScript runs."
+notes = "Reset form, Named (print, page navigation), URI, Go to, show/hide, layers, and any JavaScript (run in the sandboxed engine); the actions chained with /Next run after it in order, each after a script once that has ended (day 72); a type that isn't run (Launch, another file, media) is named in a notice; submit is sent after a question (form.submit-form). Missing: on Mouse Enter, Exit, Down, Focus and Blur only JavaScript runs."
 
 [[feature]]
 id = "form.field-navigation"
@@ -5008,11 +5008,11 @@ title = "Submit form to a URL or email (with a prompt)"
 area = "F"
 tier = "P1"
 milestone = "M6"
-status = "planned"
+status = "partial"
 commands = []
-tools = []
-evidence = []
-notes = ""
+tools = ["form_submission"]
+evidence = ["crates/ui-egui/tests/it/submit_form.rs::a_form_is_sent_after_a_yes_and_reset_once_it_arrived", "crates/ui-egui/tests/it/submit_form.rs::a_form_that_was_refused_or_pointed_elsewhere_keeps_its_entries", "crates/ui-egui/tests/it/submit_form.rs::a_form_with_an_empty_required_field_is_not_offered", "crates/ui-egui/tests/it/submit_form.rs::an_agent_cannot_answer_for_the_reader", "crates/forms/src/tests.rs::a_submit_action_reads_back_whole_and_picks_its_fields", "crates/xfdf/src/tests.rs::form_data_holds_only_what_the_action_asks_for", "crates/automation/tests/it/automation.rs::what_a_form_would_send_through_tools"]
+notes = "A button's submit action and submitForm() send web form data (POST or GET), FDF, XFDF or the PDF after a question that shows the address and the entries; email opens a draft, with the data saved to attach. Missing: links that submit, XFA submits, XML and XDP, sign-in, following redirects, using a returned FDF or PDF, the web build."
 
 [[feature]]
 id = "form.import-data"
@@ -5276,7 +5276,7 @@ status = "shipped"
 commands = ["form.prepare"]
 tools = ["form_actions", "form_set_actions"]
 evidence = ["crates/forms/src/tests.rs::field_actions_round_trip_on_every_trigger", "crates/automation/tests/it/automation.rs::field_actions_through_tools", "crates/ui-egui/tests/it/prepare.rs::actions_tab_adds_and_removes_actions", "crates/ui-egui/tests/it/prepare.rs::actions_tab_edits_the_script_of_an_existing_action", "crates/forms/src/tests.rs::editing_one_script_keeps_the_other_actions_and_the_chain", "crates/forms/src/tests.rs::changing_one_action_of_a_chain_keeps_the_others", "crates/ui-egui/tests/it/prepare.rs::actions_tab_lists_and_changes_every_action_of_a_chain"]
-notes = "Six triggers, each with any number of actions, listed in the order they run (day 72): added, edited in place, moved Up and Down, deleted. Run a JavaScript, Open a web link, Reset a form, Execute a menu item, Go to a page view, Show/hide a field, Submit a form. Other action types are kept. Edit works for every type listed here; an unchanged action is kept as it is, with what this app doesn't read, and one of another type can be moved or deleted but not made. The options of Submit a form and the zoom of Go to a page view can't be chosen."
+notes = "Six triggers, each with any number of actions, listed in the order they run (day 72): added, edited in place, moved Up and Down, deleted. Run a JavaScript, Open a web link, Reset a form, Execute a menu item, Go to a page view, Show/hide a field, Submit a form. Other action types are kept. Edit works for every type listed here; an unchanged action is kept as it is, with what this app doesn't read, and one of another type can be moved or deleted but not made. The format of Submit a form can be chosen; its field list and other options are kept, not shown. The zoom of Go to a page view can't be chosen."
 
 [[feature]]
 id = "form.props-format"

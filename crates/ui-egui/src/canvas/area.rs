@@ -254,12 +254,10 @@ pub(super) fn run_button(
             set_layers(app, index, &changes, preserve_rb);
         }
         B::Alert(m) => app.notify(m),
-        // An email address opens as a draft, once allowed; the entries are the reader's to attach (#7693).
-        B::Submit(url) if crate::PdfCraftApp::is_mail(&url) => app.request_mail_submit(&url, crate::LinkOrigin::Button),
-        B::Submit(url) => app.notify_fmt(
-            "{name} submits the form to {url}; Brother Pdfly doesn't send form data. Save the document to keep your entries.",
-            &[("name", name), ("url", &url)],
-        ),
+        B::Submit(action) => {
+            let id = app.views[index].id;
+            app.request_submit(ctx, id, &action, crate::LinkOrigin::Button, Default::default());
+        }
         B::Unsupported(kind) => app.notify_fmt("This PDF uses the unsupported {s} action.", &[("s", &kind)]),
         B::Chain(actions) => super::run_button_chain(app, ctx, index, (name.to_owned(), identity), actions),
         B::ImportIcon => app.choose_field_image_target(app.views[index].id, name, Some(identity)),

@@ -142,6 +142,10 @@ impl PdfCraftApp {
                 Err(e) => Reply::from_result(Err(e)),
             };
         }
+        // Whether a form leaves the computer is the person's to say, so an agent can look at that question or cancel it.
+        if self.submits.asking() && !matches!(method, "ui.state" | "ui.inspect" | "ui.screenshot" | "ui.dialog.cancel") {
+            return Reply::from_result(Err("the document asks to send its form: the person at the window answers, or ui.dialog.cancel".into()));
+        }
         let host = WindowHost::of(ctx);
         if let Some(queued) = input_method(method, params, &host, ViewportId::ROOT, &|_, _| None) {
             return match queued {

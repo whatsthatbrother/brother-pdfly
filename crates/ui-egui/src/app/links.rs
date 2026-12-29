@@ -239,17 +239,9 @@ impl PdfCraftApp {
         url.trim_start().get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
     }
 
-    /// A form asks to be submitted by email (#7693): offer the draft its address describes, with the
-    /// same checks and question as any address from a document, and say what the draft lacks.
-    pub(crate) fn request_mail_submit(&mut self, url: &str, origin: LinkOrigin) {
-        self.request_document_url(url, origin);
-        if self.pending_link.as_ref().is_some_and(|asked| Self::is_mail(&asked.url)) {
-            self.notify_tr("The form is sent by email. Brother Pdfly doesn't attach it: save the document and attach it to the message.");
-        }
-    }
-
     /// The user's answer to [`Self::pending_link`]: open it, or drop it.
     pub fn resolve_pending_link(&mut self, open: bool) {
+        self.submits.mail = None;
         if let Some(p) = self.pending_link.take()
             && open
         {

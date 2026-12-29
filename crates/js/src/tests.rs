@@ -468,7 +468,7 @@ fn document_requests_and_console() {
             Request::Reset(vec!["qty".into()]),
             Request::Print,
             Request::LaunchUrl("https://example.org".into()),
-            Request::Submit("https://example.org/f".into())
+            Request::Submit(Submit { url: "https://example.org/f".into(), ..Default::default() })
         ]
     );
 }
@@ -477,7 +477,7 @@ fn document_requests_and_console() {
 fn kept_bytes(o: &Outcome) -> usize {
     let req = |r: &Request| match r {
         Request::Reset(names) => names.iter().map(String::len).sum(),
-        Request::Submit(u) | Request::LaunchUrl(u) | Request::Focus(u) => u.len(),
+        Request::Submit(Submit { url: u, .. }) | Request::LaunchUrl(u) | Request::Focus(u) => u.len(),
         _ => 0,
     };
     o.console.iter().map(String::len).sum::<usize>() + o.alerts.iter().map(Message::bytes).sum::<usize>() + o.requests.iter().map(req).sum::<usize>()
@@ -4072,4 +4072,15 @@ fn set_items_and_set_action_change_the_field() {
         let out = go(script, &event);
         assert!(out.error.as_deref().is_some_and(|e| e.contains(expected)), "{script}: {out:?}");
     }
+}
+
+/// `submitForm`'s arguments ask what a submit action's flags do, and a reset after it waits for the form to be sent.
+#[test]
+fn submit_form_keeps_its_options_and_the_reset_after_it() {
+    let o = go("this.submitForm('https://example.org/f', false, true, ['qty']); this.resetForm(['qty']);", &Event::field("Mouse Up", "agree", ""));
+    let submit = Submit { url: "https://example.org/f".into(), fields: vec!["qty".into()], flags: 0b110, reset: Some(vec!["qty".into()]) };
+    assert_eq!((o.error, o.requests), (None, vec![Request::Submit(submit)]));
+    assert!(o.changed.is_empty(), "the entry stays: {:?}", o.changed);
+    let o = go("this.submitForm({cURL: 'https://example.org/f', cSubmitAs: 'XDP'});", &Event::field("Mouse Up", "agree", ""));
+    assert!(o.requests.is_empty() && o.error.is_some_and(|e| e.contains("XDP")));
 }

@@ -222,13 +222,20 @@ impl<'a> FdfCopy<'a> {
 /// Source `/Page` and `/Pages` dictionaries become null at every copy depth.
 /// Refuses exports above the object, value, direct-depth or data budget instead of losing data.
 pub fn export_fdf(doc: &Document, comments: bool, fields: bool, file: &str) -> Result<Vec<u8>, DataError> {
+    let all = if fields { pdfcraft_forms::fields(doc) } else { Default::default() };
+    let all: Vec<&pdfcraft_forms::Field> = all.iter().collect();
+    fdf_of(doc, comments, fields.then_some(all.as_slice()), Some(file))
+}
+
+/// [`export_fdf`] with the values of `fields` alone, and the document's file name when it is to be told.
+pub(crate) fn fdf_of(doc: &Document, comments: bool, fields: Option<&[&pdfcraft_forms::Field]>, file: Option<&str>) -> Result<Vec<u8>, DataError> {
     let mut copy = FdfCopy::new(doc);
-    copy.charge(file.len().saturating_mul(8))?;
+    copy.charge(file.map_or(0, str::len).saturating_mul(8))?;
     let mut body: Vec<u8> = b"<< /FDF << ".to_vec();
     // Comment dictionaries, written after the root as objects 2, 3, …
-    if fields {
+    if let Some(fields) = fields {
         body.extend_from_slice(b"/Fields [");
-        for f in pdfcraft_forms::fields(doc) {
+        for f in fields {
             if matches!(f.kind, FieldKind::PushButton | FieldKind::Signature) {
                 continue;
             }
@@ -319,8 +326,10 @@ pub fn export_fdf(doc: &Document, comments: bool, fields: bool, file: &str) -> R
         }
         body.extend_from_slice(b"] ");
     }
-    body.extend_from_slice(b"/F ");
-    body.extend(pdf_string(file));
+    if let Some(file) = file {
+        body.extend_from_slice(b"/F ");
+        body.extend(pdf_string(file));
+    }
     body.extend_from_slice(b" >> >>");
     copy.finish(doc)?;
     let mut out = b"%FDF-1.2\n%\xE2\xE3\xCF\xD3\n".to_vec();

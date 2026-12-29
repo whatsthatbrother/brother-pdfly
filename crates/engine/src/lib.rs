@@ -75,6 +75,7 @@ pub mod signature_scan;
 mod sources;
 pub mod spooler;
 mod stamp_preview;
+mod submit;
 pub mod suggest_outline;
 #[cfg(test)]
 mod test_hooks;
@@ -131,8 +132,8 @@ pub use pdfcraft_edit::{
 };
 pub use pdfcraft_forms::{
     BorderStyle, CalculatedField, CalculationIssue, CalculationOrder, CheckStyle, DocumentAction, DocumentTrigger, Field as FormField, FieldAction,
-    FieldChange, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook, LookPatch as FieldLookPatch, NewField, TabOrder,
-    Trigger as FieldTrigger, Widget as FormWidget, af as form_scripts, appearance as form_appearance,
+    FieldChange, FieldFont, FieldKind as FormFieldKind, FieldProps, FieldValue, Look as FieldLook, LookPatch as FieldLookPatch, NewField, Submission,
+    SubmitFormat, TabOrder, Trigger as FieldTrigger, Widget as FormWidget, af as form_scripts, appearance as form_appearance,
     appearance::auto_text_size_by as field_auto_text_size_by, appearance::comb_auto_text_size as field_comb_auto_text_size,
     calculations_changed as form_calculations_changed, flags as field_flags,
 };
@@ -180,6 +181,9 @@ pub use pdfcraft_xfdf::Format as DataFormat;
 pub use pdfcraft_xfdf::{
     Outline as CommentOutline, comment_count, comment_outlines, comment_pages, comment_rects, comments_bounds, is_xfdf_comments,
 };
+
+pub use pdfcraft_create::html_text;
+pub use submit::PreparedForm;
 
 use bookmarks::outline_rows;
 pub use bookmarks::{BookmarkPage, BookmarkRow};
