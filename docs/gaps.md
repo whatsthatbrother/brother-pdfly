@@ -214,6 +214,9 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 80 (2026-12-30), models for more OCR languages:** openly licensed models were found and tried, but nothing in the app changes
+  yet: PP-OCRv5 by PaddlePaddle (Apache-2.0) read Albanian, French, Polish, Russian, Macedonian and Greek lines, ë and ç among them, in
+  RTen, the runtime already in use. What was tried, and the plan for days 81 to 87: [ocr-models.md](ocr-models.md).
 - **Day 79 (2026-12-29), checks of days 72 to 79:** CI (run 52602630935), the Windows build (run 52582236171) and the installer check
   (run 52598483689) passed on `part-2`. The first two CI runs failed only on lints of the newer clippy that GitHub has (an XFDF test of day 73,
   the HTML reader of day 73), fixed; the Windows build was made before those two fixes, which change no code the app runs.
