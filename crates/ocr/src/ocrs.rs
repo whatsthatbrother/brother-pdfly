@@ -305,6 +305,34 @@ impl Ocr {
         Ok(remove_duplicate_detections(lines))
     }
 
+    /// [`Ocr::recognize`], but each line found is read by the Latin model (`latin`), which knows accented letters.
+    pub fn recognize_latin(&self, pixels: &[u8], width: u32, height: u32, latin: &crate::latin::LatinReader) -> Result<Vec<Line>, OcrError> {
+        if pixels.is_empty() {
+            return Err(OcrError::EmptyImage);
+        }
+        let want = checked_len(width, height)?;
+        let rgb: std::borrow::Cow<[u8]> = if pixels.len() == want {
+            pixels.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<u8>>().into()
+        } else {
+            pixels.into()
+        };
+        let err = |e: &dyn std::fmt::Display| OcrError::Recognize(e.to_string());
+        let source = ocrs::ImageSource::from_bytes(&rgb, (width, height)).map_err(|e| err(&e))?;
+        let input = self.engine.prepare_input(source).map_err(|e| err(&e))?;
+        let found = self.detect_words(&rgb, width, height, &input)?;
+        let mut lines = Vec::new();
+        for mut line in self.engine.find_text_lines(&input, &found) {
+            let Some(before) = pad_line(&mut line) else { continue };
+            let Some(padded) = rten_imageproc::bounding_rect(line.iter()) else { continue };
+            let crop = [padded.left(), padded.top(), padded.right(), padded.bottom()];
+            let words = latin.read_line(&rgb, width, height, crop, [before.left(), before.top(), before.right(), before.bottom()])?;
+            if !words.is_empty() {
+                lines.push(Line { words });
+            }
+        }
+        Ok(remove_duplicate_detections(lines))
+    }
+
     /// The words in a page, `rgb` (1 or 3 bytes per pixel) prepared as `page`. A page at least
     /// twice the detector's input along an axis whose text is small once shrunk to that input
     /// ([`crate::pitch`]) is detected in overlapping tiles ([`crate::tiles`]), each word kept by the
@@ -354,6 +382,8 @@ fn detector_input(model: &rten::Model) -> Option<(u32, u32)> {
 /// The ocrs engine as a [`Recognizer`] (the default engine).
 pub struct OcrsRecognizer {
     engine: Ocr,
+    /// The Latin model, when it is installed: it reads the languages of [`crate::latin::LATIN_LANGUAGES`].
+    latin: Option<crate::latin::LatinReader>,
     /// Loaded from bytes ([`OcrsRecognizer::from_ocr`]), not from model files: it stays
     /// available without them.
     in_memory: bool,
@@ -364,19 +394,21 @@ pub struct OcrsRecognizer {
 impl OcrsRecognizer {
     /// Load the models from `models`.
     pub fn load(models: &Models) -> Result<OcrsRecognizer, OcrError> {
-        Ok(OcrsRecognizer { engine: Ocr::load(models)?, in_memory: false, languages: Vec::new() })
+        // A broken Latin model leaves English as it was; asking for another language then says it isn't read.
+        let latin = crate::latin::LatinReader::find().and_then(Result::ok);
+        Ok(OcrsRecognizer { engine: Ocr::load(models)?, latin, in_memory: false, languages: Vec::new() })
     }
 
     /// A recogniser loaded some other way than from model files: the web build downloads the
     /// models and loads them with [`Ocr::from_bytes`].
     pub fn from_ocr(engine: Ocr) -> OcrsRecognizer {
-        OcrsRecognizer { engine, in_memory: true, languages: Vec::new() }
+        OcrsRecognizer { engine, latin: None, in_memory: true, languages: Vec::new() }
     }
 
     /// An add-on's models, read with [`Ocr::from_installed_bytes`], reading the `languages` its
     /// manifest states (codes, each its own name); none stated means [`LANGUAGES`].
     pub fn from_addon(engine: Ocr, languages: &[String]) -> OcrsRecognizer {
-        OcrsRecognizer { engine, in_memory: true, languages: languages.iter().map(|l| (l.clone(), l.clone())).collect() }
+        OcrsRecognizer { engine, latin: None, in_memory: true, languages: languages.iter().map(|l| (l.clone(), l.clone())).collect() }
     }
 
     /// Load the models found by [`Models::find`].
@@ -398,11 +430,22 @@ impl Recognizer for OcrsRecognizer {
         if !self.languages.is_empty() {
             return self.languages.clone();
         }
-        LANGUAGES.iter().map(|(c, n)| ((*c).to_string(), (*n).to_string())).collect()
+        let latin = self.latin.as_ref().map_or(&[][..], |_| crate::latin::LATIN_LANGUAGES);
+        LANGUAGES.iter().chain(latin).map(|(c, n)| ((*c).to_string(), (*n).to_string())).collect()
     }
 
-    fn recognize(&self, image: &OcrImage, _options: &RecognizeOptions) -> Result<Vec<Line>, OcrError> {
-        self.engine.recognize(image.rgba(), image.width(), image.height())
+    fn recognize(&self, image: &OcrImage, options: &RecognizeOptions) -> Result<Vec<Line>, OcrError> {
+        // English alone keeps the ocrs model, which it was tested with; any other Latin language is the Latin model's.
+        let codes = crate::languages::parse_set(&options.language).unwrap_or_default();
+        let other = codes.iter().any(|c| crate::latin::LATIN_LANGUAGES.iter().any(|(l, _)| l == c));
+        match &self.latin {
+            Some(latin) if other => self.engine.recognize_latin(image.rgba(), image.width(), image.height(), latin),
+            None if other => Err(OcrError::Recognize(format!(
+                "reading {} needs the Latin text model, which isn't installed",
+                codes.iter().find(|c| *c != "en").map_or("this language", String::as_str)
+            ))),
+            _ => self.engine.recognize(image.rgba(), image.width(), image.height()),
+        }
     }
 }
 

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, Mutex};
 
-use super::{EngineChoice, EngineStatus, LANGUAGES, OcrSettings};
+use super::{EngineChoice, EngineStatus, OcrSettings};
 #[cfg(not(target_arch = "wasm32"))]
 use super::{Recognizer, addons};
 
@@ -109,7 +109,7 @@ fn built_in(status: EngineStatus, settings: &OcrSettings) -> EngineEntry {
 }
 
 fn built_in_languages() -> Vec<String> {
-    LANGUAGES.iter().map(|(c, _)| (*c).to_string()).collect()
+    pdfcraft_ocr::latin::built_in_languages().iter().map(|(c, _)| (*c).to_string()).collect()
 }
 
 /// The allow-listed codes whose pack the found Tesseract reports.
@@ -391,17 +391,18 @@ mod tests {
 
     #[test]
     fn a_language_set_must_be_read_in_full() {
-        let mut settings = OcrSettings { language: "en+fr".into(), ..Default::default() };
+        // Japanese: no built-in model reads it, whatever is installed.
+        let mut settings = OcrSettings { language: "en+ja".into(), ..Default::default() };
         let err = check_language_set(&settings, None).unwrap_err();
-        assert!(err.contains("fr") && err.contains("nothing was read"), "{err}");
-        let stated = ["en".to_string(), "fr".to_string()];
+        assert!(err.contains("ja") && err.contains("nothing was read"), "{err}");
+        let stated = ["en".to_string(), "ja".to_string()];
         assert!(check_language_set(&settings, Some(&stated)).is_ok(), "an add-on that states both reads both");
         settings.language = "de".into();
         assert!(check_language_set(&settings, None).is_ok(), "one code keeps the engine's own fallback");
         assert!(check_language_set(&settings, Some(&stated)).is_err(), "an add-on is held to the codes it states");
-        let auto = OcrSettings { engine: EngineChoice::Auto, language: "en+fr".into(), ..Default::default() };
+        let auto = OcrSettings { engine: EngineChoice::Auto, language: "en+ja".into(), ..Default::default() };
         let err = check_language_set(&auto, None).unwrap_err();
-        assert!(err.contains("does not read fr"), "Automatic's second engine never stands in for a language: {err}");
+        assert!(err.contains("does not read ja"), "Automatic's second engine never stands in for a language: {err}");
         #[cfg(not(target_arch = "wasm32"))]
         {
             settings.language = "en+fr".into();

@@ -17339,10 +17339,10 @@ fn ocr_engines_lists_engines_and_a_named_engine_or_language_set_is_never_substit
     for args in [
         json!({ "doc": doc, "engine": "not an engine!" }),
         json!({ "doc": doc, "engine": "one-addon", "model": "another-addon" }),
-        json!({ "doc": doc, "language": "en+fr" }),
+        json!({ "doc": doc, "language": "en+ja" }),
         json!({ "doc": doc, "engine": "tesseract", "language": "en+zz" }),
         json!({ "doc": doc, "engine": "tesseract", "language": "en;fr" }),
-        json!({ "doc": doc, "engine": "auto", "language": "en+fr" }),
+        json!({ "doc": doc, "engine": "auto", "language": "en+ja" }),
     ] {
         assert!(matches!(a.call("ocr_words", &args), Err(ToolError::InvalidArgs(_))), "{args}");
     }

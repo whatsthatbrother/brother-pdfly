@@ -214,6 +214,15 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 81 (2026-12-30), OCR in accented Latin, with tests:** Recognize text reads 40 more languages written in Latin letters, Albanian
+  (ë, ç), French, German, Polish and Turkish among them: the lines ocrs finds are read by PaddleOCR's PP-OCRv5 Latin model
+  (`crates/ocr/src/latin.rs`), in RTen, with a confidence for each word. `cargo xtask models` fetches it (8 MB) with its licence, so the
+  packages carry it. English alone still uses the ocrs model.
+- **Limits of day 81:** tried on drawn lines and on a page made from text here, not on real scans; the ocrs models can't be fetched from
+  where this was done, so the test that reads a whole Albanian page runs only where they are (GitHub). The model is fetched from the
+  oar-ocr project's GitHub release, a copy of PaddlePaddle's own, pinned by SHA-256, because Hugging Face can't be reached from here. A
+  word's box is placed from the model's steps along the line, so it may be a letter off at its ends. A slanted line is read in its
+  upright box. The web build doesn't have the Latin model. A page with two languages reads both with the Latin model.
 - **Day 80 (2026-12-30), models for more OCR languages:** openly licensed models were found and tried, but nothing in the app changes
   yet: PP-OCRv5 by PaddlePaddle (Apache-2.0) read Albanian, French, Polish, Russian, Macedonian and Greek lines, ë and ç among them, in
   RTen, the runtime already in use. What was tried, and the plan for days 81 to 87: [ocr-models.md](ocr-models.md).

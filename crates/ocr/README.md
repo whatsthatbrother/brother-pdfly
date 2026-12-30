@@ -105,6 +105,12 @@ code of which the chosen engine reads. On "automatic" beside a named add-on, Tes
 only when it reads every requested code as named. An add-on whose alphabet is fixed lists as
 runnable, but a page whose text falls outside that alphabet is skipped, not read.
 
+**Accented Latin (day 81).** With `latin-recognition.onnx` and `latin-characters.txt` in a models folder (PaddleOCR's
+PP-OCRv5 Latin model, Apache-2.0, fetched by `cargo xtask models`), the built-in engine also reads the 40 languages of
+`latin::LATIN_LANGUAGES` (Albanian, French, German, Polish, …): ocrs still finds the lines, and the Latin model reads each
+(`Ocr::recognize_latin`), with a confidence per word from the model's letter scores. English alone keeps the ocrs model.
+Asking for one of those languages without the model is an error that says so. See docs/ocr-models.md.
+
 Not yet: languages beyond the tested set (the `ocrs` models read only unaccented Latin; the
 Tesseract side is bounded by its allow-list and whatever its installed language packs cover),
 OCR in the browser (the tesseract module is compiled out for wasm32), the deep scan-cleanup

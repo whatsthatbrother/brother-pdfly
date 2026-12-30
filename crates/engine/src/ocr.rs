@@ -359,7 +359,7 @@ pub fn document_languages(engine: EngineChoice) -> Vec<(&'static str, &'static s
         return languages_with(packs.map(Vec::as_slice));
     }
     let _ = engine;
-    LANGUAGES.to_vec()
+    pdfcraft_ocr::latin::built_in_languages()
 }
 
 /// The languages Tesseract reads with `packs`; every one it can when they aren't known.
@@ -1812,7 +1812,9 @@ mod tests {
         let codes = |packs: Option<&[String]>| languages_with(packs).iter().map(|(code, _)| *code).collect::<Vec<_>>();
         assert_eq!(codes(Some(&["eng".into(), "osd".into(), "sqi".into()])), ["en", "sq"]);
         assert!(codes(None).len() > 10 && codes(None).contains(&"ar"));
-        assert_eq!(document_languages(EngineChoice::Ocrs), LANGUAGES);
+        let built_in = document_languages(EngineChoice::Ocrs);
+        assert_eq!(built_in, pdfcraft_ocr::latin::built_in_languages());
+        assert!(built_in.starts_with(LANGUAGES), "English first, and the Latin languages when that model is installed");
     }
 
     /// An ocrs-only choice never starts the Tesseract probe: the probe is a `--list-langs`

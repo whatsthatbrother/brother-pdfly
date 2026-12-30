@@ -1841,6 +1841,32 @@ kind = "model"
 usage = "Scan & OCR: reads the words it finds (cargo xtask models)"
 sha256 = "86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5"
 
+[[fetched]]
+file = "latin-recognition.onnx"
+url = "https://github.com/GreatV/oar-ocr/releases/download/v0.3.0/latin_pp-ocrv5_mobile_rec.onnx"
+title = "PP-OCRv5 Latin text recognition model (latin_PP-OCRv5_mobile_rec)"
+author = "PaddlePaddle Authors (PaddleOCR); converted to ONNX and published by GreatV (oar-ocr)"
+source = "https://github.com/GreatV/oar-ocr/releases/tag/v0.3.0 (Apache-2.0; the model: https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx, Apache-2.0)"
+licence = "Apache-2.0"
+licence_url = "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.0.0/LICENSE"
+licence_sha256 = "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e"
+kind = "model"
+usage = "Scan & OCR: reads accented Latin letters, for Albanian, French, German and about forty more languages (cargo xtask models)"
+sha256 = "e3a6bfeea1c8a01d6fccfd480a0bd363fd907f8c65931e228bb2736f5c3e142f"
+
+[[fetched]]
+file = "latin-characters.txt"
+url = "https://github.com/GreatV/oar-ocr/releases/download/v0.3.0/ppocrv5_latin_dict.txt"
+title = "PP-OCRv5 Latin character list (ppocrv5_latin_dict.txt)"
+author = "PaddlePaddle Authors (PaddleOCR); published by GreatV (oar-ocr)"
+source = "https://github.com/GreatV/oar-ocr/releases/tag/v0.3.0 (Apache-2.0; from PaddleOCR's ppocr/utils/dict/ppocrv5_latin_dict.txt)"
+licence = "Apache-2.0"
+licence_url = "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.0.0/LICENSE"
+licence_sha256 = "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e"
+kind = "model"
+usage = "Scan & OCR: the letters the Latin model reads, in its order (cargo xtask models)"
+sha256 = "ccbcc45730b3fbbd9050c5bc74db6a99067141ef1035e3d14889a84a6b9b1aff"
+
 [[build_input]]
 name = "craft-i18n"
 option = "CRAFT_I18N_DIR"

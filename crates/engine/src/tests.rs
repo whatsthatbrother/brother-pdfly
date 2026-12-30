@@ -19076,3 +19076,27 @@ fn xfa_submit_buttons_send_the_form() {
     let warnings = d.xfa.as_ref().map(|x| x.warnings.clone()).unwrap_or_default();
     assert!(warnings.iter().any(|w| w.contains("xml isn't sent")), "{warnings:?}");
 }
+
+/// Recognize text in Albanian reads ë and ç, with the Latin model (needs `cargo xtask models`; skipped without it),
+/// and its words come with a confidence.
+#[test]
+fn recognize_text_reads_albanian_letters() {
+    if !ocr::available() || !pdfcraft_ocr::latin::LatinReader::installed() {
+        eprintln!("skipped: OCR models not installed");
+        return;
+    }
+    assert!(ocr::document_languages(ocr::EngineChoice::Ocrs).iter().any(|(c, _)| *c == "sq"));
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let text = s.create_from_text("t", "Përshëndetje nga Prishtina, çfarë bëni sot?").unwrap();
+    let id = s.open("text.pdf", None, text, None).unwrap();
+    let png = export::Exporter::new(s.get(id).unwrap()).png(0, 300.0).unwrap();
+    let scan = s.create_from_images_with_resolution(&[("scan.png".into(), png)], ImageResolution::Dpi(300.0)).unwrap();
+    let id = s.open("scan.pdf", None, scan, None).unwrap();
+    let settings = ocr::OcrSettings { language: "sq".into(), engine: ocr::EngineChoice::Ocrs, ..Default::default() };
+    let found = s.recognize_text(id, &[], settings).unwrap();
+    let text = page_texts(&s, id)[0].clone();
+    for w in ["Përshëndetje", "çfarë", "bëni"] {
+        assert!(text.contains(w), "{text}");
+    }
+    assert!(found[0].words.iter().all(|w| w.confidence.is_some()), "{:?}", found[0].words);
+}
