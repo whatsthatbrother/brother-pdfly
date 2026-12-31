@@ -802,7 +802,7 @@ mod tests {
         assert_eq!(p.image.rgba, page.rgba, "turned back exactly");
         let squares = {
             let mut rgba = vec![255u8; 900 * 700 * 4];
-            for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+            for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (x, y) = (i % 900, i / 900);
                 if y % 70 < 20 && x % 13 < 8 && (40..820).contains(&x) && (60..620).contains(&y) {
                     px[..3].fill(0);
