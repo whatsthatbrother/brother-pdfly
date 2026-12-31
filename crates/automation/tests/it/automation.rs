@@ -17240,6 +17240,21 @@ fn ocr_dictionary_updates_are_atomic_bounded_and_confined() {
     assert_eq!(std::fs::metadata(dir.join("ocr-dictionary-large.txt")).unwrap().len(), 4 * 1024 * 1024 + 1);
 }
 
+/// ocr_words reads suggestions from a dictionary file only (day 85: "suggestions" for suspects): another
+/// file, or one outside the roots, is refused before any page is read, models or not.
+#[test]
+fn ocr_words_takes_suggestions_from_dictionary_files_only() {
+    let dir = workdir("ocr-words-dictionary");
+    let mut a = auto(&dir);
+    std::fs::write(dir.join(".env"), b"TOKEN=Zebra\n").unwrap();
+    let doc = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Some words" }))["doc"].as_u64().unwrap();
+    for path in [".env", "notes.txt", "../ocr-dictionary-en.txt"] {
+        let error = a.call("ocr_words", &json!({ "doc": doc, "dictionary": path })).unwrap_err().to_string();
+        assert!(!error.contains("Zebra"), "the file is not read out: {error}");
+        assert!(error.contains("dictionary") || error.contains("outside"), "{path}: {error}");
+    }
+}
+
 /// The tool rewrites what it is pointed at (lower-cased, sorted), so it only takes dictionary file
 /// names: another small text file under the root is neither read nor changed.
 #[test]

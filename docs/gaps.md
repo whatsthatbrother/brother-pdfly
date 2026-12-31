@@ -214,6 +214,17 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 85 (2026-12-31), doubtful words, with tests:** the corrections Correct recognized text offers for a doubtful word
+  know how recognition errs: letters that look alike cost half an edit, one for another (0 and o, l and 1, e and c, ë and e,
+  Cyrillic and Latin look-alikes) or two for one (rn and m, cl and d, vv and w), so "rnodern" suggests "modern" before "modem".
+  The word's punctuation and capitals are kept ("(Rnodern," gives "(Modern,"), and at equal distance the word the pages use
+  most comes first (`crates/engine/src/ocr/suggest.rs`). Agents get the same: `ocr_words` gives each suspect its suggestions,
+  from the pages read and from an optional `dictionary` file, which must be an ocr-dictionary-<language>.txt file.
+- **Limits of day 85:** suggestions come only from the user's dictionary and the words recognized; there is no built-in
+  word list for any language, so a word misread everywhere it appears gets no right suggestion. Nothing is corrected by
+  itself: a person or an agent picks. The look-alike list was written by hand and not measured against real recognition
+  errors; the test of `ocr_words` that reads a page needs the models and runs only in GitHub, and it doesn't check
+  suggestions, as its page may have no suspect.
 - **Day 84 (2026-12-31), cleaning up scans, with tests:** Recognize text has "Clean up the paper" (`clean_background` for
   agents and the command line): before reading, a grey, yellowed or unevenly lit background turns white and edge shadows lighten,
   as Enhance scanned file does at level 60; only the picture read changes, never the page (`crates/engine/src/ocr.rs`). Enhance

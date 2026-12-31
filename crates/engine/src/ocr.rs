@@ -28,6 +28,7 @@ pub mod dictionary;
 pub mod engines;
 pub(crate) mod even;
 pub(crate) mod layer;
+pub mod suggest;
 
 /// Bound recognition/review inputs before cloning or planning glyphs.
 pub fn validate_ocr_words<'a>(words: impl IntoIterator<Item = &'a PlacedWord>) -> Result<usize, String> {

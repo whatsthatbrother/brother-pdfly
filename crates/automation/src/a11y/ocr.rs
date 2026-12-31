@@ -286,6 +286,12 @@ impl Automation {
     /// Changes nothing; needs the engines (ocr_status).
     pub(crate) fn ocr_words(&mut self, a: &Args) -> Result<Value> {
         let mut settings = self.ocr_settings(a)?;
+        // Corrections for the doubtful words: from the dictionary named, and from every page read.
+        // The dictionary is read first, so a wrong path is refused before the pages are read.
+        let dictionary = match a.opt_str("dictionary")? {
+            Some(path) => self.read_ocr_dictionary(path)?,
+            None => Vec::new(),
+        };
         let pages = if a.opt_ints("pages")?.is_some() { self.pages(a, "pages")? } else { Vec::new() };
         // The word list is the document's text, word by word: refused when the document
         // forbids copying it out.
@@ -315,6 +321,7 @@ impl Automation {
             pdfcraft_engine::ocr::ConfidenceBand::Medium => "medium",
             pdfcraft_engine::ocr::ConfidenceBand::Low => "low",
         };
+        let all_words: Vec<&str> = found.iter().flat_map(|p| p.words.iter().map(|w| w.text.as_str())).collect();
         let mut suspects = 0usize;
         let list: Vec<Value> = found
             .iter()
@@ -344,14 +351,19 @@ impl Automation {
                             xs.iter().cloned().fold(f32::NEG_INFINITY, f32::max) - min_x,
                             ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max) - min_y,
                         );
-                        json!({
+                        let mut word = json!({
                             "text": w.text,
                             "box": [min_x, min_y, w_pt, h_pt],
                             "confidence": w.confidence.map(|c| (c * 10.0).round() / 10.0),
                             "band": w.confidence.map(|c| band_name(pdfcraft_engine::ocr::band_for(c))),
                             "suspect": suspect,
                             "source": w.source,
-                        })
+                        });
+                        if suspect {
+                            let near = pdfcraft_engine::ocr::suggest::suggestions(&w.text, dictionary.iter().map(String::as_str), all_words.iter().copied());
+                            word["suggestions"] = json!(near);
+                        }
+                        word
                     })
                     .collect();
                 let mut page =
@@ -485,13 +497,7 @@ impl Automation {
         let add = if a.get("add").is_some() { a.strs("add")? } else { Vec::new() };
         let remove = if a.get("remove").is_some() { a.strs("remove")? } else { Vec::new() };
         let writing = a.get("add").is_some() || a.get("remove").is_some();
-        // Updating sorts, lower-cases and rewrites the file, so this tool names dictionary files only:
-        // pointed at `.env` or a README it would corrupt it.
-        let file = std::path::Path::new(a.str("path")?).file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let plain = file.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        if file.len() > 64 || !plain || !file.starts_with("ocr-dictionary") || !file.ends_with(".txt") {
-            return Err(failed("path must name a dictionary file: ocr-dictionary-<language>.txt (letters, digits, '-', '_' and '.' only)"));
-        }
+        Self::check_dictionary_name(a.str("path")?)?;
         let path = self.resolve(a.str("path")?, writing)?;
         let mut input = String::new();
         match std::fs::File::open(&path) {
@@ -512,6 +518,34 @@ impl Automation {
         }
         let words = dictionary::words(&text).map_err(failed)?;
         Ok(json!({ "path": path.to_string_lossy(), "count": words.len(), "words": words }))
+    }
+
+    /// Updating sorts, lower-cases and rewrites the file, so the dictionary tools name dictionary files
+    /// only: pointed at `.env` or a README they would corrupt or read it.
+    fn check_dictionary_name(raw: &str) -> Result<()> {
+        let file = std::path::Path::new(raw).file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let plain = file.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        if file.len() > 64 || !plain || !file.starts_with("ocr-dictionary") || !file.ends_with(".txt") {
+            return Err(failed("path must name a dictionary file: ocr-dictionary-<language>.txt (letters, digits, '-', '_' and '.' only)"));
+        }
+        Ok(())
+    }
+
+    /// The words of the dictionary file `raw` (read under the read roots); a missing file has none.
+    fn read_ocr_dictionary(&mut self, raw: &str) -> Result<Vec<String>> {
+        use pdfcraft_engine::ocr::dictionary;
+        use std::io::Read as _;
+        Self::check_dictionary_name(raw)?;
+        let path = self.resolve(raw, false)?;
+        let mut input = String::new();
+        match std::fs::File::open(&path) {
+            Ok(file) => {
+                file.take((dictionary::MAX_BYTES + 1) as u64).read_to_string(&mut input).map_err(|e| failed(format!("OCR dictionary: {e}")))?;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(failed(format!("OCR dictionary: {e}"))),
+        }
+        Ok(dictionary::words(&input).map_err(failed)?.into_iter().collect())
     }
 
     pub(crate) fn ocr_status(&self) -> Result<Value> {

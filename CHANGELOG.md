@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Correct recognized text** suggests corrections for the look-alike letters recognition confuses (rn and m, 0 and o, ë and e), keeping the word's capitals and punctuation; agents get the suggestions from `ocr_words`.
 - **Recognize text** can clean up the paper before reading: grey or unevenly lit backgrounds turn white and edge shadows lighten.
 - **Enhance scanned file** cleans black and white fax and JBIG2 scans too, keeping their compression.
 - **Recognize text** turns upside-down and sideways scans upright far more often, and straightens skews up to 10°.

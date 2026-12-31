@@ -125,55 +125,10 @@ pub fn is_uncertain(page: &OcrPage, key: (usize, usize), review: &Review) -> boo
 }
 
 /// Candidate corrections for `text`: dictionary words and the page's own words within edit
-/// distance 2, nearest first, at most 5, never the word itself.
+/// distance 2, look-alike letters counting half, nearest first, at most 5, never the word itself
+/// ([`pdfcraft_engine::ocr::suggest`]).
 pub fn suggestions(text: &str, dictionary: &BTreeSet<String>, page_words: &[PlacedWord]) -> Vec<String> {
-    let lower = text.to_lowercase();
-    let mut out: Vec<(usize, String)> = Vec::new();
-    let consider = |candidate: &str, out: &mut Vec<(usize, String)>| {
-        let c = candidate.to_lowercase();
-        if c.is_empty() || c == lower {
-            return;
-        }
-        if let Some(d) = edit_distance_within_2(&lower, &c, 2) {
-            out.push((d, candidate.to_owned()));
-        }
-    };
-    for w in dictionary {
-        consider(w, &mut out);
-    }
-    for w in page_words {
-        consider(&w.text, &mut out);
-    }
-    // Nearest first; ties break alphabetically; at most five.
-    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    out.truncate(5);
-    out.into_iter().map(|(_, s)| s).collect()
-}
-
-/// Levenshtein distance between `a` and `b`, abandoned as soon as it is sure to exceed `max`
-/// (small bounded DP over char boundaries; `None` means "farther than `max`").
-pub fn edit_distance_within_2(a: &str, b: &str, max: usize) -> Option<usize> {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a.len().abs_diff(b.len()) > max {
-        return None;
-    }
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut cur = vec![0usize; b.len() + 1];
-    for i in 1..=a.len() {
-        cur[0] = i;
-        let mut row_min = cur[0];
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
-            row_min = row_min.min(cur[j]);
-        }
-        if row_min > max {
-            return None;
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    (prev[b.len()] <= max).then_some(prev[b.len()])
+    pdfcraft_engine::ocr::suggest::suggestions(text, dictionary.iter().map(String::as_str), page_words.iter().map(|w| w.text.as_str()))
 }
 
 /// What the screen asks its job queue to run. The number is the ticket the request was made
@@ -2128,8 +2083,8 @@ mod tests {
         assert!(!sugg.contains(&"recgnise".to_string()), "never the word itself");
         assert!(sugg.len() <= 5);
         assert!(suggestions("xyzzyx", &dictionary, &page_words).is_empty(), "nothing within distance 2");
-        assert!(edit_distance_within_2("kitten", "sitting", 2).is_none(), "distance 3 is out");
-        assert_eq!(edit_distance_within_2("kitten", "mitten", 2), Some(1));
+        // The distance itself, look-alike letters included, is tested where it lives (`ocr::suggest`).
+        assert_eq!(suggestions("rnodern", &dictionary, &[word("modern", None)]), ["modern"], "rn read for m");
     }
 
     /// The page list's data: a page marked verified, a skipped page, and the verified

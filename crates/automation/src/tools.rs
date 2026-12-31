@@ -1824,12 +1824,13 @@ fn tools_6() -> Vec<ToolDef> {
                 }),
                 &["doc"],
             )),
-        t("ocr_words", "Words of a recognition (for review)", "The words a recognition finds, for inspection without the GUI: per page, each word's text, its box ([x, y, w, h] in points from the top-left of the displayed page), its confidence and band (high >= 90, medium 70–89, low < 70), which engine read it, and whether it is a suspect (low band). suspects counts the words a reviewer should look at first. Changes nothing on the document. retain_review returns a session-local handle for ocr_review_apply (one per document, at most eight; a new retained recognition replaces the old one). Needs the engines (ocr_status).")
+        t("ocr_words", "Words of a recognition (for review)", "The words a recognition finds, for inspection without the GUI: per page, each word's text, its box ([x, y, w, h] in points from the top-left of the displayed page), its confidence and band (high >= 90, medium 70–89, low < 70), which engine read it, and whether it is a suspect (low band); each suspect carries up to five suggestions, nearest first: words of the pages read and of dictionary (an ocr-dictionary-<language>.txt file, optional) within two edits, letters that look alike (rn and m, 0 and o, ë and e) counting half, written with the word's capitals and punctuation. suspects counts the words a reviewer should look at first. Changes nothing on the document. retain_review returns a session-local handle for ocr_review_apply (one per document, at most eight; a new retained recognition replaces the old one). Needs the engines (ocr_status).")
             .ro()
             .with(schema(
                 json!({
                     "doc": doc(),
                     "retain_review": { "type": "boolean" },
+                    "dictionary": { "type": "string", "description": "An ocr-dictionary-<language>.txt file whose words suggestions may come from (read under the read roots; a missing file has none)." },
                     "region": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
                     "pages": pages("to read (default: all)"),
                     "dpi": { "type": "number", "minimum": 72, "maximum": 600 },
