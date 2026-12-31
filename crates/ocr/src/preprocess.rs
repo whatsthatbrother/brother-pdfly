@@ -242,42 +242,71 @@ fn detect_orientation(image: &OcrImage) -> QuarterTurns {
     if total == 0 {
         return 0;
     }
-    // The ink grid rotated by k quarter turns (clockwise), as row profiles.
-    let mut scores = [0.0f64; 4];
-    let mut asyms = [0.0f64; 4];
-    for k in 0u32..4 {
-        let k = k as usize;
-        let profile = rotated_row_profile(&ink, w, h, k as u32);
-        scores[k] = profile.windows(2).map(|p| (p[1] as f64 - p[0] as f64).powi(2)).sum();
-        asyms[k] = band_bottom_heaviness(&profile);
+    // The axis the lines run along: the row profile of upright (or upside-down) text changes sharply from line to gap,
+    // a sideways page's barely.
+    let profiles: Vec<Vec<u64>> = (0u32..4).map(|k| rotated_row_profile(&ink, w, h, k)).collect();
+    // Over 9 rows (3 points at 300 dpi), so the gaps between letters along a line, a few pixels each, don't count.
+    let sharpness = |p: &[u64]| -> f64 {
+        let smooth: Vec<f64> = p.windows(9).map(|w| w.iter().sum::<u64>() as f64).collect();
+        smooth.windows(2).map(|p| (p[1] - p[0]).powi(2)).sum()
+    };
+    let (rows, columns) = (sharpness(&profiles[0]), sharpness(&profiles[1]));
+    let sideways = columns > rows;
+    // Turning an upright page sideways is the worse mistake, so a sideways page must be much clearer.
+    if rows.max(columns) < rows.min(columns) * if sideways { 2.0 } else { 1.3 } {
+        return 0; // the axes are too close to call
     }
-    // 0 and 180 share one profile shape (reversed), as do 90 and 270: pick the axis first.
-    let (vertical_pair, horizontal_pair) = ((scores[0], scores[2]), (scores[1], scores[3]));
-    let row_axis = vertical_pair.0.max(vertical_pair.1);
-    let column_axis = horizontal_pair.0.max(horizontal_pair.1);
-    if row_axis >= column_axis {
-        if row_axis < column_axis * 1.3 {
-            return 0; // the axes are too close to call
-        }
-        if asyms[0] > 0.15 * total as f64 {
-            0
-        } else if asyms[2] > 0.15 * total as f64 {
-            2
-        } else {
-            0 // the bands are not clearly bottom-heavy either way: no-op
-        }
+    // Up or down: Latin, Cyrillic and Greek letters reach above their line's middle (ascenders, capitals) more often than
+    // below it (descenders). Too few lines, or no clear lean, leaves an upright-or-upside-down page as it is.
+    let (k, other, width) = if sideways { (1usize, 3usize, h) } else { (0, 2, w) };
+    let lean = |p: &[u64]| ascender_lean(p, width);
+    let (this, that) = (lean(&profiles[k]), lean(&profiles[other]));
+    // A sideways page is turned even when its lines can't tell which way: read as it lies, it reads nothing.
+    let (Some(this), Some(that)) = (this, that) else { return if sideways { 1 } else { 0 } };
+    let margin = if sideways { 0.1 } else { ORIENTATION_MARGIN };
+    if this - that >= margin {
+        k as QuarterTurns
+    } else if that - this >= margin {
+        other as QuarterTurns
+    } else if sideways {
+        k as QuarterTurns
     } else {
-        if column_axis < row_axis * 1.3 {
-            return 0;
-        }
-        if asyms[1] > 0.15 * total as f64 {
-            1
-        } else if asyms[3] > 0.15 * total as f64 {
-            3
-        } else {
-            0
+        0
+    }
+}
+
+/// How much clearer one way up must be than the other before an upright-or-upside-down page is turned: the difference
+/// of [`ascender_lean`] (−2…2). Measured on 40 pages of the pdf.js corpus (day 83).
+const ORIENTATION_MARGIN: f64 = 0.7;
+
+/// Over the text lines of a row profile: (ink above each line's core − ink below it) ÷ both, where the core is the rows
+/// at least half as dark as the line's darkest. Rows inked across more than 85 % of the `width` (rules) are left out, and
+/// bands too thin or too tall for a line at 300 dpi. `None` with fewer than five lines.
+fn ascender_lean(profile: &[u64], width: usize) -> Option<f64> {
+    let rule = width as u64 * 17 / 20;
+    let p: Vec<u64> = profile.iter().map(|&v| if v > rule { 0 } else { v }).collect();
+    let (mut above, mut below, mut lines) = (0u64, 0u64, 0usize);
+    let mut start: Option<usize> = None;
+    for (i, &v) in p.iter().chain(std::iter::once(&0)).enumerate() {
+        match (start, v > 0) {
+            (None, true) => start = Some(i),
+            (Some(s), false) => {
+                start = None;
+                let Some(band) = p.get(s..i) else { continue };
+                if !(12..=160).contains(&band.len()) {
+                    continue;
+                }
+                let peak = band.iter().copied().max().unwrap_or(0);
+                let core: Vec<usize> = band.iter().enumerate().filter(|(_, v)| **v * 2 >= peak).map(|(i, _)| i).collect();
+                let (Some(&top), Some(&bottom)) = (core.first(), core.last()) else { continue };
+                above += band.get(..top).map_or(0, |b| b.iter().sum());
+                below += band.get(bottom + 1..).map_or(0, |b| b.iter().sum());
+                lines += 1;
+            }
+            _ => {}
         }
     }
+    (lines >= 5 && above + below > 0).then(|| (above as f64 - below as f64) / (above + below) as f64)
 }
 
 /// The row profile of the ink grid after `k` quarter turns clockwise.
@@ -304,27 +333,6 @@ fn rotated_row_profile(ink: &[bool], w: usize, h: usize, k: u32) -> Vec<u64> {
         }
     }
     profile
-}
-
-/// Sum over text-line bands of (ink in the band's lower half − ink in its upper half):
-/// positive when the bands carry more ink near their bottoms, as real text does.
-fn band_bottom_heaviness(profile: &[u64]) -> f64 {
-    let mut asym = 0.0;
-    let mut start: Option<usize> = None;
-    for (i, &p) in profile.iter().chain(std::iter::once(&0)).enumerate() {
-        match (start, p > 0) {
-            (None, true) => start = Some(i),
-            (Some(s), false) => {
-                let mid = (s + i) / 2;
-                let lower: u64 = profile.get(s..i).map_or(0, |b| b[mid.saturating_sub(s)..].iter().sum());
-                let upper: u64 = profile.get(s..i).map_or(0, |b| b[..mid.saturating_sub(s)].iter().sum());
-                asym += lower as f64 - upper as f64; // signed: a top-heavy band scores below zero
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    asym
 }
 
 /// Rotate the raster `k` quarter turns clockwise (an exact pixel permutation).
@@ -360,7 +368,10 @@ fn inverse_quarter_turns(k: QuarterTurns, old_w: u32, old_h: u32) -> InverseTran
     }
 }
 
-/// Estimate the skew of the text lines, in degrees (−5…5, positive: lines run downhill to the
+/// The largest skew straightened, in degrees.
+const MAX_SKEW: f64 = 10.0;
+
+/// Estimate the skew of the text lines, in degrees (−10…10, positive: lines run downhill to the
 /// right). Method (documented, panic-free): for each candidate angle the ink is sheared into a
 /// row profile (`r = y − (x − cx)·tan φ`); the projection-profile score (Σ profile²) peaks
 /// where the shear realigns the lines. `None` — leave the page alone — when the image is under
@@ -379,7 +390,7 @@ fn estimate_skew(image: &OcrImage) -> Option<f64> {
     }
     let (w, h) = (image.width, image.height);
     let cx = f64::from(w) / 2.0;
-    let max_shift = (f64::from(w) / 2.0 * 5f64.to_radians().tan()).ceil() as i64 + 2;
+    let max_shift = (f64::from(w) / 2.0 * MAX_SKEW.to_radians().tan()).ceil() as i64 + 2;
     let score = |phi_deg: f64| -> f64 {
         let slope = phi_deg.to_radians().tan();
         let mut profile = vec![0u64; (h as i64 + 2 * max_shift + 1) as usize];
@@ -397,14 +408,22 @@ fn estimate_skew(image: &OcrImage) -> Option<f64> {
         }
         profile.iter().map(|p| (*p as f64).powi(2)).sum()
     };
+    // Every half degree, then every tenth around the best.
     let mut best = (0.0f64, score(0.0));
-    let mut phi = -5.0;
-    while phi <= 5.0 + 1e-9 {
+    for step in 0..=(MAX_SKEW as i32 * 4) {
+        let phi = -MAX_SKEW + f64::from(step) * 0.5;
         let s = score(phi);
         if s > best.1 {
             best = (phi, s);
         }
-        phi += 0.25;
+    }
+    let around = best.0;
+    for step in -4..=4 {
+        let phi = (around + f64::from(step) * 0.1).clamp(-MAX_SKEW, MAX_SKEW);
+        let s = score(phi);
+        if s > best.1 {
+            best = (phi, s);
+        }
     }
     let (angle, best_score) = best;
     if angle.abs() < 0.1 || best_score < 1.02 * score(0.0) {
@@ -737,6 +756,72 @@ mod tests {
         }
     }
 
+    /// A page of eight lines of "text": a core of letters with strokes reaching above it (ascenders, capitals) more
+    /// often than below it (descenders), as Latin, Cyrillic and Greek do.
+    fn lined_page() -> OcrImage {
+        let (w, h) = (1000u32, 700u32);
+        let mut rgba = vec![255u8; (w * h * 4) as usize];
+        let mut ink = |x: u32, y: u32| {
+            if let Some(px) = rgba.get_mut(((y * w + x) * 4) as usize..((y * w + x) * 4 + 3) as usize) {
+                px.fill(0);
+            }
+        };
+        for line in 0..8u32 {
+            let base = 80 + line * 70; // the bottom of the core
+            // Letters of uneven widths, not under each other from line to line, as on paper.
+            let mut x0 = 40 + (line * 11) % 23;
+            for letter in 0..60u32 {
+                let wide = 6 + (letter * 7 + line * 3) % 9;
+                x0 += wide + 4;
+                let (top, bottom) = match letter % 5 {
+                    0 | 2 => (base - 34, base),  // ascender
+                    4 => (base - 18, base + 14), // descender
+                    _ => (base - 18, base),      // x-height
+                };
+                for y in top..bottom {
+                    for x in x0 - wide..x0 {
+                        ink(x, y);
+                    }
+                }
+            }
+        }
+        OcrImage::new(w, h, rgba).unwrap()
+    }
+
+    /// Up from down by ascenders: the page upside down is turned back, upright and sideways too; a page of squares,
+    /// which leans neither way, is left as it is. (Before day 83 a real page was turned only in 42 of 160 cases.)
+    #[test]
+    fn up_is_told_from_down_by_the_letters() {
+        let page = lined_page();
+        let on = PreprocessOptions { auto_rotate: true, ..Default::default() };
+        assert_eq!(detect_orientation(&page), 0, "upright");
+        for k in 1..=3 {
+            assert_eq!(detect_orientation(&rotate_quarter_turns(&page, k)), (4 - k) % 4, "turned {k}");
+        }
+        let p = preprocess(rotate_quarter_turns(&page, 2), 300.0, &on).unwrap();
+        assert_eq!(p.image.rgba, page.rgba, "turned back exactly");
+        let squares = {
+            let mut rgba = vec![255u8; 900 * 700 * 4];
+            for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+                let (x, y) = (i % 900, i / 900);
+                if y % 70 < 20 && x % 13 < 8 && (40..820).contains(&x) && (60..620).contains(&y) {
+                    px[..3].fill(0);
+                }
+            }
+            OcrImage::new(900, 700, rgba).unwrap()
+        };
+        assert_eq!(detect_orientation(&rotate_quarter_turns(&squares, 2)), 0, "no lean: left as it is");
+    }
+
+    /// Lines skewed up to 10° are found (5° before day 83).
+    #[test]
+    fn skew_up_to_ten_degrees_is_found() {
+        for degrees in [8.0, -9.0] {
+            let angle = estimate_skew(&sheared(degrees)).unwrap_or_else(|| panic!("{degrees}° should be found"));
+            assert!((angle - degrees).abs() <= 0.3, "{degrees}°: got {angle}");
+        }
+    }
+
     /// Images under 32 px on a side are never judged; the step is a no-op.
     #[test]
     fn tiny_images_skip_orientation() {
@@ -959,7 +1044,7 @@ mod tests {
             let slope = degrees.to_radians().tan();
             // The corrected first line sits at y = 20 (the fixture's base); the same ink was
             // at 20 + (x − 150)·slope in the source. Well off centre on purpose. The
-            // rotation moves x a little too (it mixes in y: at most sin(5°)·40 ≈ 3.5 px
+            // rotation moves x a little too (it mixes in y: at most sin(10°)·40 ≈ 7 px
             // here), so the line is checked at the mapped x — a wrong sign still misses it
             // by ±(x−150)·slope, 6+ px at these offsets.
             for x in [30.0f64, 150.0, 270.0] {

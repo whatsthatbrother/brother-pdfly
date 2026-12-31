@@ -58,7 +58,8 @@ let layer = visible_text_layer(&placed, &plan);          // visible text: the ed
   normalization to 300 (only when one of the steps below is on, since they are calibrated for
   it; with all of them off the raster is read exactly as rendered, and a scan at or above 300
   is left alone), then the opt-in steps —
-  orientation (90°/180°/270° from projection-profile banding), deskew (± 5°, shear-scored,
+  orientation (the line axis from smoothed projection profiles, up from down by ascenders over descenders; day 83),
+  deskew (± 10°, shear-scored every 0.5° then 0.1°,
   below 0.1° is a no-op), denoise (3×3 median) and binarization (Sauvola, window 8, k 0.34).
   Every geometric step composes one exact affine `InverseTransform`, and callers map every
   word box back to the original raster before placing it. The heuristics are conservative and

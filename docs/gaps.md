@@ -214,6 +214,15 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 83 (2026-12-31), turned and skewed scans, with tests:** Recognize text's "turn pages upright" now tells up from down by the
+  letters: lines of Latin, Cyrillic or Greek letters reach above their middle (ascenders, capitals) more often than below it. Its
+  "straighten" finds skews up to 10° (5° before), to a tenth of a degree (`crates/ocr/src/preprocess.rs`). Measured on 40 text pages of
+  the pdf.js corpus, turned four ways and skewed seven: the right turn in 129 of 160 (42 before), the skew within 0.35° in 256 of 280 (185
+  before).
+- **Limits of day 83:** both stay off until chosen in Recognize text. 26 of the 160 were left as they were, upside down among them, which
+  is how the step says it isn't sure. 5 were turned wrong: two upright pages, a table of symbols and a page of formulas, were turned
+  sideways. A page of a script whose letters don't lean that way (Arabic, Hebrew, Chinese) isn't told up from down. Skews over 10° and pages
+  turned by other than quarter turns aren't straightened, nor a page whose lines curve; nothing was measured on real scans.
 - **Day 82 (2026-12-31), OCR in Cyrillic and Greek, with tests:** Recognize text reads Russian, Macedonian, Serbian, Bulgarian,
   Ukrainian and eight more Cyrillic languages, and Greek, with PaddleOCR's PP-OCRv5 Cyrillic and Greek models, the same way as the Latin
   one (`crates/ocr/src/scripts.rs`); `cargo xtask models` fetches them (about 8 MB each). English may go with any of them.
