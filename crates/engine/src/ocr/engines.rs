@@ -109,7 +109,7 @@ fn built_in(status: EngineStatus, settings: &OcrSettings) -> EngineEntry {
 }
 
 fn built_in_languages() -> Vec<String> {
-    pdfcraft_ocr::latin::built_in_languages().iter().map(|(c, _)| (*c).to_string()).collect()
+    pdfcraft_ocr::scripts::built_in_languages().iter().map(|(c, _)| (*c).to_string()).collect()
 }
 
 /// The allow-listed codes whose pack the found Tesseract reports.

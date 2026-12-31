@@ -25,11 +25,11 @@ pub mod addon_manifest;
 pub mod addons;
 pub mod confidence;
 pub mod languages;
-pub mod latin;
 pub mod merge;
 mod ocrs;
 mod pitch;
 pub mod preprocess;
+pub mod scripts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tesseract;
 mod tiles;

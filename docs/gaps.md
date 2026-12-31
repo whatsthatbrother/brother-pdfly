@@ -214,9 +214,15 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 82 (2026-12-31), OCR in Cyrillic and Greek, with tests:** Recognize text reads Russian, Macedonian, Serbian, Bulgarian,
+  Ukrainian and eight more Cyrillic languages, and Greek, with PaddleOCR's PP-OCRv5 Cyrillic and Greek models, the same way as the Latin
+  one (`crates/ocr/src/scripts.rs`); `cargo xtask models` fetches them (about 8 MB each). English may go with any of them.
+- **Limits of day 82:** a page is read in one alphabet: a set such as Albanian with Macedonian is refused, and says so. Tried here on
+  drawn lines, where the Cyrillic model missed ѓ once; the page tests run only where the ocrs models are (GitHub). Same limits as day 81
+  otherwise.
 - **Day 81 (2026-12-30), OCR in accented Latin, with tests:** Recognize text reads 40 more languages written in Latin letters, Albanian
   (ë, ç), French, German, Polish and Turkish among them: the lines ocrs finds are read by PaddleOCR's PP-OCRv5 Latin model
-  (`crates/ocr/src/latin.rs`), in RTen, with a confidence for each word. `cargo xtask models` fetches it (8 MB) with its licence, so the
+  (`crates/ocr/src/scripts.rs`), in RTen, with a confidence for each word. `cargo xtask models` fetches it (8 MB) with its licence, so the
   packages carry it. English alone still uses the ocrs model.
 - **Limits of day 81:** tried on drawn lines and on a page made from text here, not on real scans; the ocrs models can't be fetched from
   where this was done, so the test that reads a whole Albanian page runs only where they are (GitHub). The model is fetched from the

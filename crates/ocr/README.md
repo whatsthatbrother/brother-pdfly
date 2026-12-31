@@ -105,6 +105,9 @@ code of which the chosen engine reads. On "automatic" beside a named add-on, Tes
 only when it reads every requested code as named. An add-on whose alphabet is fixed lists as
 runnable, but a page whose text falls outside that alphabet is skipped, not read.
 
+**Cyrillic and Greek (day 82)** work the same way, with `cyrillic-*` and `greek-*` files; `scripts::Script` names the
+three alphabets, and a page is read in one of them.
+
 **Accented Latin (day 81).** With `latin-recognition.onnx` and `latin-characters.txt` in a models folder (PaddleOCR's
 PP-OCRv5 Latin model, Apache-2.0, fetched by `cargo xtask models`), the built-in engine also reads the 40 languages of
 `latin::LATIN_LANGUAGES` (Albanian, French, German, Polish, …): ocrs still finds the lines, and the Latin model reads each

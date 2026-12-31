@@ -1,6 +1,6 @@
-//! Reading lines of accented Latin letters (ë, ç, ö, ł, ő, …) with PaddleOCR's PP-OCRv5 Latin model, which reads about
-//! forty languages written in Latin letters (Apache-2.0, fetched by `cargo xtask models`). ocrs still finds the lines;
-//! this model reads each, in RTen like ocrs. See docs/ocr-models.md.
+//! Reading lines of other alphabets with PaddleOCR's PP-OCRv5 models (Apache-2.0, fetched by `cargo xtask models`):
+//! accented Latin letters (ë, ç, ö, ł, ő, … for about forty languages), Cyrillic and Greek. ocrs still finds the lines;
+//! a model reads each, in RTen like ocrs. See docs/ocr-models.md.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -10,9 +10,81 @@ use rten_tensor::prelude::*;
 
 use super::{OcrError, Word};
 
-/// The model and its list of characters, as `cargo xtask models` names them.
-pub const LATIN_MODEL: &str = "latin-recognition.onnx";
-pub const LATIN_CHARACTERS: &str = "latin-characters.txt";
+/// An alphabet a PP-OCRv5 model reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Script {
+    Latin,
+    Cyrillic,
+    Greek,
+}
+
+impl Script {
+    pub const ALL: [Script; 3] = [Script::Latin, Script::Cyrillic, Script::Greek];
+
+    /// The model and its list of characters, as `cargo xtask models` names them.
+    pub fn files(self) -> (&'static str, &'static str) {
+        match self {
+            Script::Latin => ("latin-recognition.onnx", "latin-characters.txt"),
+            Script::Cyrillic => ("cyrillic-recognition.onnx", "cyrillic-characters.txt"),
+            Script::Greek => ("greek-recognition.onnx", "greek-characters.txt"),
+        }
+    }
+
+    /// The languages it reads besides English.
+    pub fn languages(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Script::Latin => LATIN_LANGUAGES,
+            Script::Cyrillic => CYRILLIC_LANGUAGES,
+            Script::Greek => &[("el", "Greek")],
+        }
+    }
+
+    /// The alphabet language `code` is read in, when a model reads it.
+    pub fn of(code: &str) -> Option<Script> {
+        Script::ALL.into_iter().find(|s| s.languages().iter().any(|(c, _)| *c == code))
+    }
+
+    /// The one alphabet a set of languages is read in: none for English alone. A page is read in one alphabet, so a set
+    /// that mixes two is refused.
+    pub fn for_set(codes: &[String]) -> Result<Option<Script>, String> {
+        let mut found: Option<Script> = None;
+        for script in codes.iter().filter_map(|c| Script::of(c)) {
+            match found {
+                Some(first) if first != script => {
+                    return Err(format!("a page is read in one alphabet; {} and {} together aren't read yet", first.name(), script.name()));
+                }
+                _ => found = Some(script),
+            }
+        }
+        Ok(found)
+    }
+
+    /// Its name, for messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Script::Latin => "Latin",
+            Script::Cyrillic => "Cyrillic",
+            Script::Greek => "Greek",
+        }
+    }
+}
+
+/// The languages the Cyrillic model reads (ISO 639-1), of those PaddleOCR lists for it.
+pub const CYRILLIC_LANGUAGES: &[(&str, &str)] = &[
+    ("ru", "Russian"),
+    ("uk", "Ukrainian"),
+    ("be", "Belarusian"),
+    ("bg", "Bulgarian"),
+    ("mk", "Macedonian"),
+    ("sr-cyrl", "Serbian (Cyrillic)"),
+    ("kk", "Kazakh"),
+    ("ky", "Kyrgyz"),
+    ("tg", "Tajik"),
+    ("mn", "Mongolian"),
+    ("tt", "Tatar"),
+    ("ba", "Bashkir"),
+    ("cv", "Chuvash"),
+];
 
 /// The languages the model reads besides English (ISO 639-1), as PaddleOCR lists them for it.
 pub const LATIN_LANGUAGES: &[(&str, &str)] = &[
@@ -58,12 +130,12 @@ pub const LATIN_LANGUAGES: &[(&str, &str)] = &[
     ("vi", "Vietnamese"),
 ];
 
-/// The languages the built-in engine reads: English, and with the Latin model installed its languages too. Whether it
-/// is installed is looked at once a run.
+/// The languages the built-in engine reads: English, and those of each model installed. What is installed is looked at
+/// once a run.
 pub fn built_in_languages() -> Vec<(&'static str, &'static str)> {
-    static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let latin = if *INSTALLED.get_or_init(LatinReader::installed) { LATIN_LANGUAGES } else { &[] };
-    crate::LANGUAGES.iter().chain(latin).copied().collect()
+    static INSTALLED: std::sync::OnceLock<Vec<Script>> = std::sync::OnceLock::new();
+    let installed = INSTALLED.get_or_init(|| Script::ALL.into_iter().filter(|s| ScriptReader::installed(*s)).collect());
+    crate::LANGUAGES.iter().copied().chain(installed.iter().flat_map(|s| s.languages().iter().copied())).collect()
 }
 
 /// The height the model reads a line at, and the widest line image it is given.
@@ -73,8 +145,9 @@ const MAX_WIDTH: usize = 3200;
 const MAX_MODEL_BYTES: u64 = 64 << 20;
 const MAX_CHARACTERS_BYTES: u64 = 1 << 20;
 
-/// The Latin model, loaded.
-pub struct LatinReader {
+/// A model, loaded.
+pub struct ScriptReader {
+    pub script: Script,
     model: rten::Model,
     /// The characters, in the model's order after its blank.
     characters: Vec<String>,
@@ -90,36 +163,38 @@ fn read_within(path: &Path, max: u64) -> Result<Vec<u8>, OcrError> {
     Ok(bytes)
 }
 
-impl LatinReader {
-    /// The model in `dir`, when both its files are there.
-    pub fn in_dir(dir: &Path) -> Option<Result<LatinReader, OcrError>> {
-        let (model, characters) = (dir.join(LATIN_MODEL), dir.join(LATIN_CHARACTERS));
-        (model.is_file() && characters.is_file()).then(|| LatinReader::load(&model, &characters))
+impl ScriptReader {
+    /// `script`'s model in `dir`, when both its files are there.
+    pub fn in_dir(script: Script, dir: &Path) -> Option<Result<ScriptReader, OcrError>> {
+        let (model, characters) = script.files();
+        let (model, characters) = (dir.join(model), dir.join(characters));
+        (model.is_file() && characters.is_file()).then(|| ScriptReader::load(script, &model, &characters))
     }
 
-    /// The model in the first models folder that has it ([`crate::Models::search_dirs`]).
-    pub fn find() -> Option<Result<LatinReader, OcrError>> {
-        crate::Models::search_dirs().iter().find_map(|d| LatinReader::in_dir(d))
+    /// `script`'s model in the first models folder that has it ([`crate::Models::search_dirs`]).
+    pub fn find(script: Script) -> Option<Result<ScriptReader, OcrError>> {
+        crate::Models::search_dirs().iter().find_map(|d| ScriptReader::in_dir(script, d))
     }
 
-    /// Whether a models folder holds the model, without loading it.
-    pub fn installed() -> bool {
-        crate::Models::search_dirs().iter().any(|d| d.join(LATIN_MODEL).is_file() && d.join(LATIN_CHARACTERS).is_file())
+    /// Whether a models folder holds `script`'s model, without loading it.
+    pub fn installed(script: Script) -> bool {
+        let (model, characters) = script.files();
+        crate::Models::search_dirs().iter().any(|d| d.join(model).is_file() && d.join(characters).is_file())
     }
 
-    pub fn load(model: &Path, characters: &Path) -> Result<LatinReader, OcrError> {
+    pub fn load(script: Script, model: &Path, characters: &Path) -> Result<ScriptReader, OcrError> {
         let text = String::from_utf8(read_within(characters, MAX_CHARACTERS_BYTES)?)
             .map_err(|_| OcrError::Load(characters.display().to_string(), "the list of characters isn't UTF-8".into()))?;
         let model =
             rten::Model::load(read_within(model, MAX_MODEL_BYTES)?).map_err(|e| OcrError::Load(model.display().to_string(), e.to_string()))?;
-        Ok(LatinReader::new(model, &text))
+        Ok(ScriptReader::new(script, model, &text))
     }
 
     /// The model with its list of characters, one a line; the model's last class is a space.
-    pub fn new(model: rten::Model, characters: &str) -> LatinReader {
+    pub fn new(script: Script, model: rten::Model, characters: &str) -> ScriptReader {
         let mut characters: Vec<String> = characters.lines().map(|l| l.trim_end_matches('\r').to_string()).collect();
         characters.push(" ".into());
-        LatinReader { model, characters }
+        ScriptReader { script, model, characters }
     }
 
     /// The words of the line cut out at `rect` ([left, top, right, bottom] pixels, with a margin) of `rgb` (`width`
@@ -238,6 +313,19 @@ mod tests {
     }
 
     #[test]
+    fn a_language_set_is_read_in_one_alphabet() {
+        let set = |codes: &[&str]| Script::for_set(&codes.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+        assert_eq!(set(&["en"]), Ok(None));
+        assert_eq!(set(&["sq", "en"]), Ok(Some(Script::Latin)));
+        assert_eq!(set(&["mk", "ru", "en"]), Ok(Some(Script::Cyrillic)));
+        assert_eq!(set(&["el"]), Ok(Some(Script::Greek)));
+        assert!(set(&["sq", "mk"]).is_err_and(|e| e.contains("Latin and Cyrillic")));
+        for script in Script::ALL {
+            assert!(script.languages().iter().all(|(c, _)| Script::of(c) == Some(script) && *c != "en"), "{script:?}");
+        }
+    }
+
+    #[test]
     fn scores_become_probabilities_once() {
         let p = probabilities(vec![0.2, 0.8]);
         assert_eq!(p, [0.2, 0.8], "already probabilities");
@@ -250,11 +338,24 @@ mod tests {
 mod reading_tests {
     use super::*;
 
+    /// The Cyrillic and Greek models read a line too: the test's letters are Latin capitals, which Cyrillic shares in
+    /// part (Н, Е, О), so only that the words are placed and scored is asked of them.
+    #[test]
+    fn every_installed_model_reads_a_line() {
+        let (w, h, rgba) = crate::tests::test_image::hello();
+        let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+        for script in Script::ALL {
+            let Some(reader) = ScriptReader::find(script) else { continue };
+            let words = reader.unwrap().read_line(&rgb, w, h, [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, w as f32, h as f32]).unwrap();
+            assert!(words.iter().all(|x| x.rect[2] <= w as f32 && x.confidence.is_some()), "{script:?}: {words:?}");
+        }
+    }
+
     /// The model reads a line drawn with the blocky 5×7 letters of the tests ("HELLO WORLD")
     /// as letters at the right places: its words come out in order, inside the line, with a confidence.
     #[test]
     fn a_line_is_read_into_placed_words() {
-        let Some(Ok(reader)) = LatinReader::find() else {
+        let Some(Ok(reader)) = ScriptReader::find(Script::Latin) else {
             eprintln!("skipped: the Latin model is not installed");
             return;
         };

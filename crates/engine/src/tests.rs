@@ -19081,7 +19081,7 @@ fn xfa_submit_buttons_send_the_form() {
 /// and its words come with a confidence.
 #[test]
 fn recognize_text_reads_albanian_letters() {
-    if !ocr::available() || !pdfcraft_ocr::latin::LatinReader::installed() {
+    if !ocr::available() || !pdfcraft_ocr::scripts::ScriptReader::installed(pdfcraft_ocr::scripts::Script::Latin) {
         eprintln!("skipped: OCR models not installed");
         return;
     }
@@ -19099,4 +19099,34 @@ fn recognize_text_reads_albanian_letters() {
         assert!(text.contains(w), "{text}");
     }
     assert!(found[0].words.iter().all(|w| w.confidence.is_some()), "{:?}", found[0].words);
+}
+
+/// Recognize text in Macedonian and in Greek reads their alphabets (needs `cargo xtask models`; skipped without it);
+/// a set mixing two alphabets is refused.
+#[test]
+fn recognize_text_reads_cyrillic_and_greek() {
+    use pdfcraft_ocr::scripts::{Script, ScriptReader};
+    if !ocr::available() || !ScriptReader::installed(Script::Cyrillic) || !ScriptReader::installed(Script::Greek) {
+        eprintln!("skipped: OCR models not installed");
+        return;
+    }
+    for (language, line, words) in [
+        ("mk", "Добредојдовте во Скопје, главниот град на Македонија.", ["Скопје", "главниот", "Македонија"]),
+        ("el", "Καλημέρα από την Αθήνα, πώς είστε σήμερα;", ["Καλημέρα", "Αθήνα", "σήμερα"]),
+    ] {
+        let mut s = Session::new().with_clock(|| 1_700_000_000);
+        let text = s.create_from_text("t", line).unwrap();
+        let id = s.open("text.pdf", None, text, None).unwrap();
+        let png = export::Exporter::new(s.get(id).unwrap()).png(0, 300.0).unwrap();
+        let scan = s.create_from_images_with_resolution(&[("scan.png".into(), png)], ImageResolution::Dpi(300.0)).unwrap();
+        let id = s.open("scan.pdf", None, scan, None).unwrap();
+        let settings = ocr::OcrSettings { language: language.into(), engine: ocr::EngineChoice::Ocrs, ..Default::default() };
+        s.recognize_text(id, &[], settings).unwrap();
+        let read = page_texts(&s, id)[0].clone();
+        for w in words {
+            assert!(read.contains(w), "{language}: {read}");
+        }
+        let mixed = ocr::OcrSettings { language: "sq+mk".into(), engine: ocr::EngineChoice::Ocrs, ..Default::default() };
+        assert!(s.recognize_text(id, &[], mixed).is_err());
+    }
 }

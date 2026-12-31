@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Recognize text** reads Russian, Macedonian, Serbian and other Cyrillic languages, and Greek.
 - **Recognize text** reads Albanian, French, German, Polish and 36 more languages written in Latin letters, with ë, ç and the other accents.
 - **XFA forms**: barcode fields show their QR Code, PDF417 or Data Matrix, and Submit buttons send the form after asking.
 - **All scripts…** shows every script of a document in one editor, to read and change them together.
