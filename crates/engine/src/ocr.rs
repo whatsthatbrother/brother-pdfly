@@ -953,10 +953,10 @@ const CLEAN_LEVEL: u8 = 60;
 
 /// `image` with its paper cleaned up ([`OcrSettings::clean_background`]); unchanged when it can't be.
 fn clean_paper(image: pdfcraft_ocr::OcrImage) -> pdfcraft_ocr::OcrImage {
-    let rgb: Vec<u8> = image.rgba().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let rgb: Vec<u8> = image.rgba().as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     let how = crate::camera_clean::CleanUp { level: CLEAN_LEVEL, edge_shadows: true, despeckle: false };
     let Some(clean) = crate::camera_clean::clean_samples(&rgb, 3, image.width(), image.height(), how) else { return image };
-    let rgba = clean.chunks_exact(3).zip(image.rgba().chunks_exact(4)).flat_map(|(c, p)| [c[0], c[1], c[2], p[3]]).collect();
+    let rgba = clean.as_chunks::<3>().0.iter().zip(image.rgba().as_chunks::<4>().0).flat_map(|(c, p)| [c[0], c[1], c[2], p[3]]).collect();
     pdfcraft_ocr::OcrImage::new(image.width(), image.height(), rgba).unwrap_or(image)
 }
 

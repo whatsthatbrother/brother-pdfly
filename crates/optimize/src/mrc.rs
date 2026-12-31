@@ -50,7 +50,7 @@ pub fn layers(s: &Samples) -> Result<Layers, Why> {
     let grey: Vec<u8> = if n == 1 {
         s.data.clone()
     } else {
-        s.data.chunks_exact(3).map(|p| ((u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000) as u8).collect()
+        s.data.as_chunks::<3>().0.iter().map(|p| ((u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000) as u8).collect()
     };
     let paper = paper_levels(&grey, w, h);
     // Dark against the paper around it: below 60 % of the paper and below mid-grey.
