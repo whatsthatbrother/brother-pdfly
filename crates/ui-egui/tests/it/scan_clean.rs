@@ -103,7 +103,8 @@ fn finishing_a_text_box_during_the_run_keeps_the_clean_up() {
 fn nothing_to_enhance_is_said_not_done() {
     let (mut h, jobs) = harness();
     let id = h.state().active_ids().unwrap().1;
-    h.state_mut().scan_clean_draft.settings = pdfcraft_engine::scan_clean::ScanCleanSettings { level: 0, edge_shadows: false, despeckle: false };
+    h.state_mut().scan_clean_draft.settings =
+        pdfcraft_engine::scan_clean::ScanCleanSettings { level: 0, edge_shadows: false, despeckle: false, compress: false };
     // With every filter off the dialog's OK is disabled; starting anyway changes nothing.
     let ctx_h = h.ctx.clone();
     h.state_mut().start_scan_clean(&ctx_h);

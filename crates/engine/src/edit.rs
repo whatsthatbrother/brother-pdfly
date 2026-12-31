@@ -564,6 +564,9 @@ pub enum Edit {
     /// [`Session::apply_scan_clean`](crate::Session::apply_scan_clean).
     EnhanceScan {
         images: Vec<(pdfcraft_cos::ObjRef, pdfcraft_cos::Stream)>,
+        /// Scans split into layers (Compress): each object becomes artwork drawing its picture layer
+        /// and its letters, which become new objects.
+        layered: Vec<(pdfcraft_cos::ObjRef, crate::scan_clean::LayeredScan)>,
     },
     /// Edit a PDF ▸ Edit text: replace the text of line `line` (from `Document::text_lines`) on
     /// `page`, in its own font when it can show it, else in Helvetica.

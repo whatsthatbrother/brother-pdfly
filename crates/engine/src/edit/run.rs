@@ -1222,7 +1222,7 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::AddOcrText { page, words } => {
             crate::ocr::layer::add_text(doc, *page, words)?;
         }
-        Edit::EnhanceScan { images } => crate::scan_clean::write_back(doc, images)?,
+        Edit::EnhanceScan { images, layered } => crate::scan_clean::write_back(doc, images, layered)?,
         Edit::EditPageImage { page, index, change } => run_edit_page_image(doc, *page, *index, change)?,
         Edit::MoveObjects { page, objects, offset } => pdfcraft_edit::move_objects(doc, *page, objects, *offset)?,
         Edit::AlignObjects { page, moves } => pdfcraft_edit::objects::move_objects_each(doc, *page, moves)?,

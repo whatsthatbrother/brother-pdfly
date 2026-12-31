@@ -214,6 +214,20 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 86 (2026-12-31), smaller scans, with tests:** Enhance scanned file ▸ Compress (`compress` for agents) splits a grey or
+  colour scan into its letters, a sharp black and white layer at full resolution (JBIG2 or Group 4, whichever is smaller), painted
+  in the letters' colour, and the rest of the page as a JPEG at a third of the size each way, with the letters filled in from the
+  paper around them (`crates/optimize/src/mrc.rs`). It is kept only when it stores at least a fifth smaller, and is one Undo step
+  with the rest of the clean-up. Measured on the pdf.js corpus: 13 scans were tried, 5 were compressed, from 8.2 MB to 1.7 MB;
+  rendered again, those pages differ from before by 0.1 to 10 levels of 255 on average, and 0 to 3.3 % of their pixels by more
+  than 64 (a scanned Russian form, looked at side by side: the same text, a little bolder).
+- **Limits of day 86:** Compress is off by default. The letters take one colour: a scan whose text is in several colours, one
+  with a transparency mask, or one where no text is found is left as it was, and said so (5 of the 13 had a mask). A letter is a
+  small dark group, so a large heading, a thick rule or a signature stays in the picture layer, at its lower resolution. The
+  image becomes artwork (a form XObject) drawing both layers: Enhance scanned file, Recognize text's scan detection and other
+  tools that look for scan images now treat that page as a scan inside artwork, which Enhance reports and doesn't clean again.
+  Black and white scans are not compressed further. The size counts the scans' streams; the open file keeps the old scan for
+  Undo until it is saved again in full.
 - **Day 85 (2026-12-31), doubtful words, with tests:** the corrections Correct recognized text offers for a doubtful word
   know how recognition errs: letters that look alike cost half an edit, one for another (0 and o, l and 1, e and c, ë and e,
   Cyrillic and Latin look-alikes) or two for one (rn and m, cl and d, vv and w), so "rnodern" suggests "modern" before "modem".
@@ -873,7 +887,7 @@ update the numbers.
   (Recognize text has deskew, rotation, despeckle and paper clean-up since day 84; Enhance scanned
   file removes the background and edge shadows on grey and RGB scans and despeckles those and 1-bit
   ones, fax and JBIG2 included since day 84; it reports CMYK, indexed and JPEG 2000 scans and scans
-  drawn inside Form XObjects and leaves them as they are); MRC compression;
+  drawn inside Form XObjects and leaves them as they are); MRC compression of several ink colours (one ink since day 86);
   pluggable engines; OCR in the
   browser; scanner input.
 - **Evidence:** `ocr.ocr-languages` partial ("the models read only the Latin alphabet without

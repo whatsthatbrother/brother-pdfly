@@ -7074,11 +7074,11 @@ title = "Adaptive (MRC) compression of scans"
 area = "I"
 tier = "P2"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["ocr.enhance"]
+tools = ["page_enhance_scan"]
+evidence = ["crates/optimize/src/mrc.rs::letters_go_to_the_mask_and_the_photo_stays_a_picture", "crates/optimize/src/mrc.rs::several_ink_colours_and_pages_without_text_are_refused", "crates/engine/src/scan_clean/tests.rs::compress_splits_a_text_scan_into_layers_that_store_smaller_and_look_the_same", "crates/ui-egui/src/workflows/scan_clean_ui.rs::the_summary_says_how_much_compress_saved"]
+notes = "Day 86: Enhance scanned file ▸ Compress (page_enhance_scan compress) splits a grey or colour scan into a full-resolution JBIG2 or Group 4 letter mask in one ink colour over a JPEG picture layer at a third of the size each way, kept when at least a fifth smaller; 5 of 13 corpus scans, 8.2 MB to 1.7 MB. Missing: several ink colours, scans with a transparency mask, black and white scans, and large headings or signatures in the sharp layer; the image becomes a form XObject that the scan tools then report as artwork."
 
 [[feature]]
 id = "ocr.scan-pdfa"

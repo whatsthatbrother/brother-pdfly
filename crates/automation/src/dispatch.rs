@@ -1220,6 +1220,9 @@ impl Automation {
         if let Some(on) = a.opt_bool("despeckle")? {
             settings.despeckle = on;
         }
+        if let Some(on) = a.opt_bool("compress")? {
+            settings.compress = on;
+        }
         let id = self.doc(a)?.id;
         let (report, own) = self.session.with_own_js_output(id, |s| s.enhance_scanned_pages(id, &pages, settings)).map_err(failed)?;
         let numbered = |p: &[usize]| p.iter().map(|p| p + 1).collect::<Vec<_>>();
@@ -1229,6 +1232,14 @@ impl Automation {
         out["images"] = json!(report.images);
         out["not_scanned"] = json!(numbered(&report.not_scanned));
         out["skipped"] = json!(skipped);
+        if settings.compress {
+            let not: Vec<Value> =
+                report.not_compressed.iter().map(|k| json!({ "pages": numbered(&k.pages), "name": k.name, "reason": k.reason })).collect();
+            out["compressed"] = json!(report.compressed);
+            out["not_compressed"] = json!(not);
+            out["bytes_before"] = json!(report.bytes.0);
+            out["bytes_after"] = json!(report.bytes.1);
+        }
         Ok(a11y::with_warnings(out, own.errors))
     }
 }

@@ -44,6 +44,7 @@ mod form_actions;
 pub mod fragments;
 mod images;
 mod links;
+pub mod mrc;
 mod pool;
 mod predict;
 mod samples;
@@ -58,6 +59,12 @@ use pdfcraft_filters::{Filter, Params};
 pub use images::{ImageMeasurement, ImageTarget, effective_resolutions, image_measurements, recolour_image};
 pub use pool::give_way_to_other_programs;
 pub use predict::FlatePredictor;
+/// How many components the colour space `cs` has, for the grey, RGB and profile-based spaces images
+/// are decoded in; `None` for others.
+pub fn components_of(doc: &pdfcraft_cos::Document, cs: &pdfcraft_cos::Object) -> Option<usize> {
+    images::components(doc, cs)
+}
+
 pub use samples::{NotDecoded, Samples, colour_range, decode_samples, encode_samples, stencil_paints_all};
 pub use tiles::{DOWNSAMPLED_ABOVE, TileReport, tile_large_images};
 

@@ -41,6 +41,7 @@ fn settings_from(fields: &DialogFields, base: ScanCleanSettings) -> ScanCleanSet
         level: fields.number("level").map_or(base.level, |n| n.round().clamp(0.0, max) as _),
         edge_shadows: fields.bool("edge_shadows").unwrap_or(base.edge_shadows),
         despeckle: fields.bool("despeckle").unwrap_or(base.despeckle),
+        compress: fields.bool("compress").unwrap_or(base.compress),
     }
 }
 
@@ -64,6 +65,10 @@ fn build_dialog(fields: &mut DialogFields, base: ScanCleanSettings, count: usize
             .tooltip(tl!("Lightens shadows along the edges of the scan, such as a book's gutter or a copier's dark border")),
         Param::new("despeckle", tl!("Despeckle"), ParamKind::bool(base.despeckle))
             .tooltip(tl!("Removes isolated dark specks such as dust and scanner noise. The only filter black and white scans take.")),
+        Param::section(tl!("Size")),
+        Param::new("compress", tl!("Compress (sharp text, smaller pictures)"), ParamKind::bool(base.compress)).tooltip(tl!(
+            "Stores the letters as a sharp black and white layer and the rest of the page as a smaller picture, when that saves at least a fifth. Grey and colour scans only."
+        )),
     ];
     let ready = settings_from(fields, base).changes_something();
     ParamDialog::new(DIALOG_KEY, tl!("Enhance Scanned File"), params).ok_label(tl!("Enhance").into()).ok_enabled(ready)
@@ -80,6 +85,33 @@ fn summary(r: &ScanCleanReport) -> String {
     if !r.not_scanned.is_empty() {
         out.push(' ');
         out.push_str(&crate::i18n::trn(lang, r.not_scanned.len() as u64, "{n} page is not a scan.", "{n} pages are not scans."));
+    }
+    if r.compressed > 0 {
+        out.push(' ');
+        let (before, after) = r.bytes;
+        let mb = |b: usize| format!("{:.1}", b as f64 / 1_048_576.0);
+        out.push_str(&crate::i18n::fmt(
+            &crate::i18n::trn(
+                lang,
+                r.compressed as u64,
+                "{n} scan was compressed ({a} MB to {b} MB).",
+                "{n} scans were compressed ({a} MB to {b} MB).",
+            ),
+            &[("a", &mb(before)), ("b", &mb(after))],
+        ));
+    }
+    if let Some(first) = r.not_compressed.first() {
+        out.push(' ');
+        let page = first.pages.first().map_or_else(String::new, |p| (p + 1).to_string());
+        out.push_str(&crate::i18n::fmt(
+            &crate::i18n::trn(
+                lang,
+                r.not_compressed.len() as u64,
+                "{n} scan was not compressed (page {p}: {why}).",
+                "{n} scans were not compressed (page {p}: {why}, …).",
+            ),
+            &[("p", &page), ("why", &first.reason)],
+        ));
     }
     if let Some(first) = r.skipped.first() {
         out.push(' ');
@@ -110,6 +142,7 @@ impl PdfCraftApp {
             ("level", f64::from(draft.settings.level).into()),
             ("edge_shadows", draft.settings.edge_shadows.into()),
             ("despeckle", draft.settings.despeckle.into()),
+            ("compress", draft.settings.compress.into()),
         ]);
         let base = draft.settings;
         let dialog = HostedParamDialog::new(ctx, DIALOG_KEY, fields, move |fields| build_dialog(fields, base, count, current));
@@ -243,11 +276,28 @@ mod tests {
             images: 1,
             not_scanned: vec![1],
             skipped: vec![SkippedImage { pages: vec![3], name: "Im0".into(), reason: "it is CMYK".into() }],
+            ..Default::default()
         };
         let said = summary(&r);
         assert!(said.contains('2') && said.contains('1') && said.contains('4'), "cleaned, not-a-scan and the skipped page: {said}");
         let nothing = summary(&ScanCleanReport::default());
         assert_ne!(said, nothing);
         assert!(!nothing.chars().any(|c| c.is_ascii_digit()), "{nothing}");
+    }
+
+    /// With Compress, the summary says how much smaller the scans got, and why one wasn't compressed.
+    #[test]
+    fn the_summary_says_how_much_compress_saved() {
+        let r = ScanCleanReport {
+            pages: vec![0],
+            images: 1,
+            compressed: 1,
+            bytes: (5_242_880, 524_288),
+            not_compressed: vec![SkippedImage { pages: vec![1], name: "Im1".into(), reason: "its text is in several colours".into() }],
+            ..Default::default()
+        };
+        let said = summary(&r);
+        assert!(said.contains("5.0") && said.contains("0.5"), "{said}");
+        assert!(said.contains("several colours") && said.contains('2'), "{said}");
     }
 }

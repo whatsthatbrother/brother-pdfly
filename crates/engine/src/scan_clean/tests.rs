@@ -203,7 +203,7 @@ fn despeckle_is_its_own_switch() {
     // Despeckle alone, at level 0, changes nothing but the specks.
     let (mut s, id) = open(grey_scan());
     let before = samples(&s, id);
-    s.enhance_scanned_pages(id, &[], ScanCleanSettings { level: 0, edge_shadows: false, despeckle: true }).unwrap();
+    s.enhance_scanned_pages(id, &[], ScanCleanSettings { level: 0, edge_shadows: false, despeckle: true, compress: false }).unwrap();
     let after = samples(&s, id);
     let changed: Vec<usize> = before.data.iter().zip(&after.data).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
     let mut specks: Vec<usize> = SPECKS.iter().map(|&(x, y)| y * W + x).collect();
@@ -211,7 +211,7 @@ fn despeckle_is_its_own_switch() {
     assert_eq!(changed, specks);
     // Nothing to do: no undo step, and the report says why.
     let (mut s, id) = open(grey_scan());
-    let report = s.enhance_scanned_pages(id, &[], ScanCleanSettings { level: 0, edge_shadows: false, despeckle: false }).unwrap();
+    let report = s.enhance_scanned_pages(id, &[], ScanCleanSettings { level: 0, edge_shadows: false, despeckle: false, compress: false }).unwrap();
     assert_eq!(report.images, 0);
     assert!(report.pages.is_empty());
     assert_eq!(report.skipped.len(), 1);
@@ -318,6 +318,63 @@ fn fax_and_jbig2_scans_lose_their_specks_and_keep_their_coding() {
         assert!(px.data.iter().filter(|&&v| v == 0).count() * 10 >= inked * 9, "{filter}: the letters stay");
         assert!(img.raw.len() <= flate, "{filter}: no larger than Flate would store it");
     }
+}
+
+/// Compress (day 86): a grey scan of text becomes a sharp letter layer over a small picture layer,
+/// stored much smaller; the page still shows its letters dark on light paper, and Undo brings the
+/// scan back.
+#[test]
+fn compress_splits_a_text_scan_into_layers_that_store_smaller_and_look_the_same() {
+    let (w, h) = (600usize, 800usize);
+    let letter = |x: usize, y: usize| (60..540).contains(&x) && (80..680).contains(&y) && y % 40 < 12 && x % 11 < 7;
+    let mut px = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            // Paper with grain, as a scanner gives it, and dark letters.
+            let grain = ((x * 7 + y * 13) % 9) as u8;
+            px.push(if letter(x, y) { 30 + grain } else { 220 + grain });
+        }
+    }
+    let bytes = Pdf::new()
+        .obj("<< /Type /Catalog /Pages 2 0 R >>")
+        .obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+        .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>")
+        .stream("/Type /XObject /Subtype /Image /Width 600 /Height 800 /ColorSpace /DeviceGray /BitsPerComponent 8", &px)
+        .stream("", "q 600 0 0 800 0 0 cm /Im0 Do Q")
+        .build();
+    let (mut s, id) = open(bytes);
+    let settings = ScanCleanSettings { compress: true, ..ScanCleanSettings::at(0) };
+    let report = s.enhance_scanned_pages(id, &[], settings).unwrap();
+    assert_eq!(report.compressed, 1, "{:?}", report.not_compressed);
+    // The scan's streams, picture layer included (the open file keeps the old one for Undo until saved).
+    assert!(report.bytes.1 * 5 < report.bytes.0, "{:?}", report.bytes);
+    let Object::Stream(form) = &*object(&s, id, 4) else { panic!("the artwork") };
+    assert_eq!(form.dict.name(b"Subtype"), Some(&b"Form"[..]));
+    let doc = s.get(id).unwrap();
+    let shot = pdfcraft_render::PageRenderer::new(doc.bytes.clone(), doc.config.clone()).render(pdfcraft_render::RenderRequest {
+        page: 0,
+        scale: 1.0,
+        ..Default::default()
+    });
+    assert!(shot.error.is_none(), "{:?}", shot.error);
+    let grey = |x: usize, y: usize| shot.rgba[(y * shot.width as usize + x) * 4];
+    let (mut wrong, mut letters) = (0, 0);
+    for y in (0..h).step_by(3) {
+        for x in (0..w).step_by(3) {
+            let inside = letter(x, y) && letter(x.saturating_sub(1), y) && letter(x + 1, y) && letter(x, y.saturating_sub(1)) && letter(x, y + 1);
+            let outside = !(x.saturating_sub(1)..=x + 1).any(|x| (y.saturating_sub(1)..=y + 1).any(|y| letter(x, y)));
+            if inside {
+                letters += 1;
+                wrong += usize::from(grey(x, y) > 80);
+            } else if outside {
+                wrong += usize::from(grey(x, y) < 190);
+            }
+        }
+    }
+    assert!(letters > 1000 && wrong == 0, "{wrong} pixels look different, of {letters} letter pixels sampled");
+    s.undo(id).unwrap();
+    let Object::Stream(img) = &*object(&s, id, 4) else { panic!("the image") };
+    assert_eq!(img.dict.name(b"Subtype"), Some(&b"Image"[..]), "Undo brings the scan back");
 }
 
 #[test]
@@ -529,7 +586,7 @@ fn edge_shadow_removal_whitens_the_gutter_background_removal_alone_leaves() {
     // On its own, at level 0, it lightens the gutter's paper to the paper beside it.
     let (mut s, id) = open(grey_scan());
     let before = samples(&s, id);
-    s.enhance_scanned_pages(id, &[0], ScanCleanSettings { level: 0, edge_shadows: true, despeckle: false }).unwrap();
+    s.enhance_scanned_pages(id, &[0], ScanCleanSettings { level: 0, edge_shadows: true, despeckle: false, compress: false }).unwrap();
     let after = samples(&s, id);
     assert!(grey_at(&after, 3, 40).abs_diff(grey_at(&before, 150, 40)) <= 4, "{} vs {}", grey_at(&after, 3, 40), grey_at(&before, 150, 40));
     assert_eq!(grey_at(&after, 150, 40), grey_at(&before, 150, 40), "the middle is left alone");
