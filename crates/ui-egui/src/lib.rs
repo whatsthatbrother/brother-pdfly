@@ -119,6 +119,7 @@ mod script_dialog;
 mod state;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod store;
+mod timestamp;
 mod tools;
 mod workflows;
 
@@ -543,6 +544,8 @@ pub struct PdfCraftApp {
     pub web_links: bool,
     /// Preferences: the sites whose links open without the question, by the host's ASCII name.
     pub allowed_sites: Vec<String>,
+    /// Preferences ▸ Fill & Sign ▸ Timestamp server: the RFC 3161 server signatures take their timestamp from; empty for none.
+    pub timestamp_server: String,
     /// Preferences: which files open in safe view (#4210).
     pub safe_view: SafeViewFor,
     /// Preferences: reload a document when its file changes on disk (#431).

@@ -214,6 +214,17 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 88 (2026-12-31), timestamp servers, with tests:** Preferences ▸ Fill & Sign ▸ Timestamp server for digital signatures:
+  with an address there, every digital signature gets the server's RFC 3161 timestamp (PAdES B-T), and Sign ▸ Add document
+  timestamp stamps the whole file and saves it. For agents, `sign_document` takes `timestamp_server` and `doc_timestamp` adds a
+  document timestamp. The request goes over HTTP once, with a hash only, no cookies and no redirect followed, and the answer is
+  read up to 256 KiB (`crates/tsa`). Found and fixed on the way: a document timestamp was an object nothing referred to, so a
+  document saved in full (a repaired file, say) lost it and the stamping failed; it is now the value of an invisible signature
+  field, as ISO 32000-2 §12.8.5 asks.
+- **Limits of day 88:** tested only against a timestamp server running on this machine, not a public one. One server, no
+  list to fall back on, and no user name or password for servers that ask for one. A server's time is shown as trusted only
+  once its certificate is trusted (Signatures ▸ trust). The web app has no timestamps. Long-term validation (days 89–90)
+  is not done yet. The Sign dialog doesn't say a timestamp will be added; the Preferences row does.
 - **Day 87 (2026-12-31), part 3 checked:** the OCR part (days 80–86) was tested in GitHub: all 11,902 tests passed there, the
   ones that read whole pages with the models included, which can't run here. Two newer lints, found only by GitHub's newer
   clippy, were fixed (`as_chunks` in place of `chunks_exact` with a constant size, days 83, 84 and 86); CI then passed (run

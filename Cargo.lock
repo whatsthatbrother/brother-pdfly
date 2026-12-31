@@ -6621,6 +6621,7 @@ dependencies = [
  "pdfcraft-platform",
  "pdfcraft-prc-render",
  "pdfcraft-render",
+ "pdfcraft-tsa",
  "pdfcraft-xfa",
  "rustix 1.1.6",
  "rxing",
@@ -7092,6 +7093,15 @@ name = "pdfcraft-testkit"
 version = "0.26.0"
 
 [[package]]
+name = "pdfcraft-tsa"
+version = "0.26.0"
+dependencies = [
+ "craft",
+ "pdfcraft-brand",
+ "ureq",
+]
+
+[[package]]
 name = "pdfcraft-ui-egui"
 version = "0.26.0"
 dependencies = [
@@ -7131,6 +7141,7 @@ dependencies = [
  "pdfcraft-platform",
  "pdfcraft-render",
  "pdfcraft-testkit",
+ "pdfcraft-tsa",
  "pdfcraft-xfa",
  "plist",
  "proptest",

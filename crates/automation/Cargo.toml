@@ -9,6 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+# Asks a timestamp server the person named (sign_document's timestamp_server, doc_timestamp).
+pdfcraft-tsa = { workspace = true }
 pdfcraft-brand = { workspace = true }
 pdfcraft-engine = { workspace = true }
 # The framework, through its facade: `craft::atomic` for crash-safe writes.

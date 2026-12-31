@@ -428,6 +428,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("sign.digital", "Digitally sign", None, None, Document, "signature"),
     c("sign.certify", "Certify (visible signature)", None, None, Document, "badge-check"),
     c("sign.certify_invisible", "Certify (invisible signature)", None, None, Document, "badge-check"),
+    c("sign.timestamp", "Add document timestamp", None, None, Document, "clock-3"),
     c("sign.validate", "Validate all signatures", None, None, Document, "badge-check"),
     c("sign.clear", "Remove digital signatures…", None, None, Signed, "eraser"),
     c("sign.panel", "Signatures panel", VIEW, None, Document, "signature"),

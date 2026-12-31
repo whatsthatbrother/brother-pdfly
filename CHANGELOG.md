@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Timestamps for digital signatures:** set a timestamp server in Preferences ▸ Fill & Sign, and signatures get its timestamp; Sign ▸ Add document timestamp stamps the whole file.
 - **Enhance scanned file ▸ Compress** stores grey and colour scans much smaller: the text as a sharp black and white layer, the rest as a small picture.
 - **Correct recognized text** suggests corrections for the look-alike letters recognition confuses (rn and m, 0 and o, ë and e), keeping the word's capitals and punctuation; agents get the suggestions from `ocr_words`.
 - **Recognize text** can clean up the paper before reading: grey or unevenly lit backgrounds turn white and edge shadows lighten.

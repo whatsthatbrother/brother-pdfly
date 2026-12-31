@@ -2864,42 +2864,30 @@ fn a_windows_store_identity_signs_with_its_issuers() {
 }
 
 /// Documenso-style: an AcroForm signature field `Timestamp_1` whose `/V` is the document
-/// timestamp dictionary (`/Type /DocTimeStamp`, `/SubFilter /ETSI.RFC3161`).
+/// timestamp dictionary (`/Type /DocTimeStamp`, `/SubFilter /ETSI.RFC3161`): an invisible widget
+/// (`/Rect [0 0 0 0]`, `/F 132`) on the first page, the way `timestamp_document` writes one since
+/// day 88 (before, it left the dictionary unreferenced and this test made the field itself).
 fn fixture_timestamped_in_a_field(tsa: &TestTsa) -> Vec<u8> {
-    let mut value_num = 0;
-    let base = edit_after(&fixture(), |doc| {
-        let field = doc.add(Object::Null);
-        // `timestamp_document` adds its dictionary next.
-        value_num = field.num + 1;
-        let at = |num| Object::Ref(pdfcraft_cos::ObjRef { num, generation: 0 });
-        let mut widget = pdfcraft_cos::Dict::new();
-        for (k, v) in [
-            ("Type", Object::name("Annot")),
-            ("Subtype", Object::name("Widget")),
-            ("FT", Object::name("Sig")),
-            ("T", Object::String(PdfString::text("Timestamp_1"))),
-            ("Rect", Object::Array(vec![Object::Int(0), Object::Int(0), Object::Int(0), Object::Int(0)])),
-            ("P", at(3)),
-            ("F", Object::Int(132)),
-            ("V", at(value_num)),
-        ] {
-            widget.set(k.as_bytes().to_vec(), v);
-        }
-        doc.set(field, Object::Dict(widget));
-        let root = doc.root().unwrap();
-        doc.update_dict(root, |c| {
-            if let Some(Object::Dict(form)) = c.get_mut(b"AcroForm")
-                && let Some(Object::Array(fields)) = form.get_mut(b"Fields")
-            {
-                fields.push(Object::Ref(field));
-            }
-        })
-        .unwrap();
-    });
-    let stamped = pdfcraft_sign::timestamp_document(&open(&base), tsa, "D:20261006120000Z").unwrap();
-    let held = open(&stamped).get(pdfcraft_cos::ObjRef { num: value_num, generation: 0 });
-    assert_eq!(held.as_dict().and_then(|d| d.name(b"Type")), Some(&b"DocTimeStamp"[..]), "the field holds the timestamp");
+    let stamped = pdfcraft_sign::timestamp_document_in(&open(&fixture()), tsa, "D:20261006120000Z", Some("Timestamp_1")).unwrap();
+    let doc = open(&stamped);
+    let field = pdfcraft_sign::signatures(&doc, &stamped, &TrustStore::default()).into_iter().find(|s| s.field == "Timestamp_1").expect("the field");
+    assert!(field.doc_timestamp, "the field holds the timestamp");
     stamped
+}
+
+/// A document timestamp is the value of a signature field, so readers find it and a full save
+/// keeps it (day 88: it was left unreferenced, and a document saved in full lost it). A second
+/// one takes the next free name, and a name already taken is refused.
+#[test]
+fn a_document_timestamp_is_held_by_its_own_signature_field() {
+    let tsa = TestTsa { id: tsa_id(), time: Time { year: 2026, month: 10, day: 6, hour: 12, minute: 0, second: 0 } };
+    let once = pdfcraft_sign::timestamp_document(&open(&fixture()), &tsa, "D:20261006120000Z").unwrap();
+    let twice = pdfcraft_sign::timestamp_document(&open(&once), &tsa, "D:20261006120000Z").unwrap();
+    let all = signatures(&open(&twice), &twice, &TrustStore::default());
+    let fields: Vec<&str> = all.iter().filter(|s| s.doc_timestamp).map(|s| s.field.as_str()).collect();
+    assert_eq!(fields, ["Signature1", "Signature2"]);
+    let taken = pdfcraft_sign::timestamp_document_in(&open(&once), &tsa, "D:20261006120000Z", Some("Signature1"));
+    assert!(taken.is_err());
 }
 
 #[test]

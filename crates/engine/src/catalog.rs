@@ -396,7 +396,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             title: "Certificates",
             items: &[
                 item("Digitally sign", "signature", "sign.digital", Ready),
-                item("Timestamp", "clock-3", "sign.timestamp", Planned("M9")),
+                item("Add document timestamp", "clock-3", "sign.timestamp", Ready),
                 item("Validate all signatures", "badge-check", "sign.validate", Ready),
                 item("Remove digital signatures", "eraser", "sign.clear", Ready),
                 item("Certify (visible signature)", "badge-check", "sign.certify", Ready),

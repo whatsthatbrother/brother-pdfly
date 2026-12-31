@@ -565,7 +565,16 @@ impl PdfCraftApp {
             // the step stays pending, and is taken back if signing ends without a signature.
             let field = opts.field.clone();
             let pending = app.presign.take();
-            let signed = match app.session.sign(doc_id, &id, opts) {
+            // With a timestamp server in the Preferences, the signature takes its timestamp (PAdES B-T);
+            // if the server can't give one, nothing is signed and the notice says why.
+            #[cfg(not(target_arch = "wasm32"))]
+            let signed = match app.timestamp_server.as_str() {
+                "" => app.session.sign(doc_id, &id, opts),
+                server => app.session.sign_with_timestamp(doc_id, &id, opts, &crate::timestamp::HttpTsa(server.to_owned())),
+            };
+            #[cfg(target_arch = "wasm32")]
+            let signed = app.session.sign(doc_id, &id, opts);
+            let signed = match signed {
                 Ok(s) => s,
                 Err(e) => {
                     app.presign = pending;
@@ -623,6 +632,51 @@ impl PdfCraftApp {
             }
         });
         Ok(())
+    }
+
+    /// Add document timestamp: the file, signatures included, stamped by the Preferences' timestamp
+    /// server and saved (Save As), as signing saves. Without a server it says where to set one.
+    pub(crate) fn add_document_timestamp(&mut self, doc_id: pdfcraft_engine::DocId) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = doc_id;
+            self.notify_tr("Document timestamps need the desktop app.");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let server = self.timestamp_server.clone();
+            if server.is_empty() {
+                self.notify_tr("Set a timestamp server first: Preferences ▸ Fill & Sign ▸ Timestamp server for digital signatures.");
+                return;
+            }
+            let name = self.session.get(doc_id).map(|d| d.name.clone()).unwrap_or_default();
+            let folder = self.session.get(doc_id).and_then(|d| d.path.clone());
+            let stem = name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
+            let mut request = PickRequest::save(FilePurpose::SignedCopy.key()).file_name(format!("{stem}_timestamped.pdf")).filter("PDF", &["pdf"]);
+            if let Some(parent) = folder.as_deref().and_then(|p| std::path::Path::new(p).parent()) {
+                request = request.default_directory(parent);
+            }
+            let target = self.pick_target(Some(doc_id));
+            self.pick_first(request, target, move |app: &mut Self, _ctx: &egui::Context, path: PathBuf| {
+                let stamped = match app.session.timestamp_document(doc_id, &crate::timestamp::HttpTsa(server), String::new()) {
+                    Ok(s) => s,
+                    Err(e) => return app.notify_fmt("The document was not timestamped: {e}", &[("e", &e.to_string())]),
+                };
+                if let Err(e) = craft::atomic::atomic_write(&path, stamped.as_slice()) {
+                    return app.notify_fmt("Could not save: {e}", &[("e", &e.to_string())]);
+                }
+                app.watch.known_now(doc_id, &path);
+                let new_path = path.to_string_lossy().into_owned();
+                if let Err(e) = app.session.mark_signed(doc_id, stamped, Some(new_path)) {
+                    return app.notify(e.to_string());
+                }
+                for view in app.views.iter_mut().filter(|v| v.id == doc_id) {
+                    view.invalidate_content();
+                }
+                app.set_right(Some(crate::RightPanel::Signatures));
+                app.notify_fmt("Timestamped and saved to {path}", &[("path", &path.display().to_string())]);
+            });
+        }
     }
 
     /// The saved signature or image `g` stands for (`None`: the name).

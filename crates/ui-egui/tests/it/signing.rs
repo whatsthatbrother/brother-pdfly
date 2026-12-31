@@ -1275,3 +1275,108 @@ fn clicking_a_read_only_signature_field_does_not_start_signing() {
     assert!(h.state().sign_draft.is_none(), "signing does not start");
     h.get_by_label("Approver is read-only");
 }
+
+/// A timestamp authority's ID for the test server: self-signed, time stamping its only use.
+fn tsa_id() -> pdfcraft_engine::sign::DigitalId {
+    use pdfcraft_engine::sign::{Certificate, DigitalId, Name, PrivateKey, Time, der};
+    let key = PrivateKey::generate_p256().unwrap();
+    let name = Name::build("Test TSA", "", "Brother Pdfly Tests", "", "US");
+    let alg = key.preferred_digest();
+    let sig_alg = key.signature_algorithm(alg);
+    let from = Time { year: 2023, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
+    let until = Time { year: 2043, ..from };
+    let eku = der::seq(&[&der::oid("2.5.29.37"), &der::boolean(true), &der::octets(&der::seq(&[&der::oid("1.3.6.1.5.5.7.3.8")]))]);
+    let tbs = der::seq(&[
+        &der::explicit(0, &der::int(2)),
+        &der::uint(&[0x31]),
+        &sig_alg,
+        &name.raw,
+        &der::seq(&[&from.encode(), &until.encode()]),
+        &name.raw,
+        &key.public_key().spki(),
+        &der::explicit(3, &der::seq(&[&eku])),
+    ]);
+    let signature = key.sign(alg, &tbs).unwrap();
+    let certificate = Certificate::parse(&der::seq(&[&tbs, &sig_alg, &der::bit_string(&signature)])).unwrap();
+    DigitalId { key, certificate, chain: Vec::new(), friendly_name: None }
+}
+
+/// A timestamp server on this machine answering one request; returns its address.
+fn tsa_server() -> String {
+    use pdfcraft_engine::sign::timestamp;
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/tsr", listener.local_addr().unwrap());
+    let id = tsa_id();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+        let mut length = 0usize;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line.is_empty() {
+                break;
+            }
+            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = v.trim().parse().unwrap();
+            }
+        }
+        let mut request = vec![0; length];
+        reader.read_exact(&mut request).unwrap();
+        let q = timestamp::parse_request(&request).unwrap();
+        let answer = timestamp::respond(
+            timestamp::TimestampSigner {
+                key: &id.key,
+                certificate: &id.certificate,
+                chain: &id.chain,
+                digest: pdfcraft_engine::sign::DigestAlg::Sha256,
+            },
+            timestamp::TimestampIssuance {
+                query: &q,
+                policy: "1.2.3.4",
+                generation_time: pdfcraft_engine::sign::Time { year: 2026, month: 12, day: 31, hour: 12, minute: 0, second: 0 },
+                serial: 1,
+            },
+        )
+        .unwrap();
+        let mut stream = stream;
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/timestamp-reply\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            answer.len()
+        );
+        let _ = stream.write_all(&answer);
+    });
+    url
+}
+
+/// Add document timestamp (day 88): with no server in the Preferences nothing is asked or sent; with
+/// one, the file is stamped and saved where the person chose, and the document shows the stamped file.
+#[test]
+fn add_document_timestamp_stamps_and_saves_with_the_preferences_server() {
+    let dir = dir();
+    let mut h = harness(dir.clone());
+    assert!(h.execute("sign.timestamp"));
+    h.run_steps(4);
+    assert!(!dir.join("contract_signed.pdf").exists(), "no server: nothing saved, and nothing asked");
+
+    h.state_mut().timestamp_server = tsa_server();
+    assert!(h.execute("sign.timestamp"));
+    for _ in 0..40 {
+        h.run_steps(2);
+        if dir.join("contract_signed.pdf").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let notices: Vec<String> = {
+        use craft::ui::runtime::{env::WindowKey, toast};
+        toast::cards(&h.ctx, &WindowKey::main()).into_iter().map(|c| format!("{:?} {:?}", c.toast.title, c.toast.message)).collect()
+    };
+    let bytes = std::fs::read(dir.join("contract_signed.pdf")).unwrap_or_else(|e| panic!("saved: {e}; {notices:?}"));
+    assert!(bytes.windows(12).any(|w| w == b"ETSI.RFC3161"), "a document timestamp");
+    let doc = h.state().views[0].id;
+    let sigs = h.state().session.get(doc).unwrap().signatures.clone();
+    assert!(sigs.iter().any(|s| s.doc_timestamp), "the document shows the stamped file");
+}

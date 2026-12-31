@@ -26,6 +26,7 @@ pub struct Layout {
     pub safe_view: Option<crate::SafeViewFor>,
     pub web_links: Option<bool>,
     pub allowed_sites: Option<Vec<String>>,
+    pub timestamp_server: Option<String>,
     pub saved_marks: Option<crate::dialogs::marks_saved::SavedMarks>,
     pub update_check_at_start: Option<bool>,
     pub last_update_prompt_day: Option<(i64, u32, u32)>,
@@ -653,6 +654,7 @@ pub fn import_json(text: &str) -> (PdfCraftSettings, Vec<SectionError>) {
             safe_view: r.typed("safe_view"),
             web_links: r.bool("web_links"),
             allowed_sites: r.typed("allowed_sites"),
+            timestamp_server: r.text("timestamp_server"),
             saved_marks: r.typed("saved_marks"),
             update_check_at_start: r.bool("update_check_at_start"),
             last_update_prompt_day: None, // Older releases did not record when the prompt appeared.

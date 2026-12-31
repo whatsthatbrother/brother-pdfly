@@ -207,6 +207,23 @@ impl Automation {
         })
     }
 
+    /// `doc_timestamp`: a document timestamp from `server`, saved to `out`.
+    pub(crate) fn doc_timestamp(&mut self, a: &Args) -> Result<Value> {
+        let tsa = HttpTsa::new(a.str("server")?)?;
+        let doc_id = self.doc(a)?.id;
+        let out = self.resolve(a.str("out")?, true)?;
+        let stamped = self.session.timestamp_document(doc_id, &tsa, String::new()).map_err(failed)?;
+        write_atomic(&out, &stamped)?;
+        let path = out.to_string_lossy().into_owned();
+        self.session.mark_signed(doc_id, stamped, Some(path.clone())).map_err(failed)?;
+        // The server's time once its certificate is trusted (sign_trust); otherwise none is claimed.
+        let time = self
+            .session
+            .get(doc_id)
+            .and_then(|d| d.signatures.iter().rev().find(|s| s.doc_timestamp).and_then(|s| s.timestamp_time.map(|t| t.to_string())));
+        Ok(json!({ "out": path, "trusted_time": time }))
+    }
+
     /// `sign_document`: sign the document with a digital ID into `out`, visibly (in a field or a
     /// rectangle) or not, running a dynamic form's signing scripts around it.
     pub(crate) fn sign_document(&mut self, a: &Args) -> Result<Value> {
@@ -264,6 +281,7 @@ impl Automation {
         // Every argument is read before the preSign scripts change anything, so a bad one is
         // refused with the document as it was.
         let reason = a.opt_str("reason")?.map(str::to_string);
+        let tsa = a.opt_str("timestamp_server")?.map(HttpTsa::new).transpose()?;
         let location = a.opt_str("location")?.map(str::to_string);
         let contact = a.opt_str("contact")?.map(str::to_string);
         let signing = field.clone();
@@ -293,7 +311,11 @@ impl Automation {
         };
         let opts =
             SignOptions { field, page, rect, reason, location, contact, certify, appearance, appearance_labels, graphic, ..SignOptions::default() };
-        let signed = self.session.sign(doc_id, &id, opts).map_err(|e| match e {
+        let signed = match &tsa {
+            Some(tsa) => self.session.sign_with_timestamp(doc_id, &id, opts, tsa),
+            None => self.session.sign(doc_id, &id, opts),
+        };
+        let signed = signed.map_err(|e| match e {
             // A graphic the signer refuses is the caller's to fix.
             pdfcraft_engine::EditError::Sign(m) if m.starts_with("the signature graphic") => bad(m),
             e => failed(e),
@@ -449,5 +471,22 @@ impl Automation {
             "trusted": self.session.trusted_certificates().iter().map(cert_json).collect::<Vec<_>>(),
             "trust_lists": self.session.trust_lists().iter().map(|l| json!({ "name": l.name, "certificates": l.certs.len() })).collect::<Vec<_>>(),
         }))
+    }
+}
+
+/// A timestamp server reached over HTTP ([`pdfcraft_tsa`]): the address is checked when named, so
+/// a bad one is refused before anything is signed or sent.
+struct HttpTsa(String);
+
+impl HttpTsa {
+    fn new(url: &str) -> Result<Self> {
+        pdfcraft_tsa::check_url(url).map_err(bad)?;
+        Ok(Self(url.trim().to_owned()))
+    }
+}
+
+impl sign::TimestampAuthority for HttpTsa {
+    fn timestamp(&self, request: &[u8]) -> std::result::Result<Vec<u8>, sign::SignError> {
+        pdfcraft_tsa::ask(&self.0, request).map_err(sign::SignError::Pdf)
     }
 }

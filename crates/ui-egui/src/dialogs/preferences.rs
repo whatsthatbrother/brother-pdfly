@@ -241,6 +241,7 @@ struct PrefsDraft {
     web_links: bool,
     /// The allowed sites as typed, one after the other.
     allowed_sites: String,
+    timestamp_server: String,
     update_check_at_start: bool,
     show_secured_notice: bool,
     show_signature_badges: bool,
@@ -293,6 +294,7 @@ impl PrefsDraft {
             safe_view: app.safe_view,
             web_links: app.web_links,
             allowed_sites: app.allowed_sites.join(", "),
+            timestamp_server: app.timestamp_server.clone(),
             update_check_at_start: app.update_check_at_start,
             show_secured_notice: app.show_secured_notice,
             show_signature_badges: app.show_signature_badges,
@@ -348,6 +350,7 @@ impl PrefsDraft {
             safe_view: Default::default(),
             web_links: true,
             allowed_sites: String::new(),
+            timestamp_server: String::new(),
             update_check_at_start: true,
             show_secured_notice: true,
             show_signature_badges: true,
@@ -750,6 +753,7 @@ impl PreferencesModel for Prefs<'_> {
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.web_links", PrefValue::Bool(v)) => d.web_links = v,
             ("view.allowed_sites", PrefValue::Text(v)) => d.allowed_sites = v,
+            ("fill.timestamp_server", PrefValue::Text(v)) => d.timestamp_server = v,
             ("view.safe_view", PrefValue::Choice(id)) => d.safe_view = lookup(&safe_view_table(), &id).unwrap_or(d.safe_view),
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
@@ -940,6 +944,7 @@ impl PreferencesModel for Prefs<'_> {
                 d.hide_empty_highlight_hover = fresh.hide_empty_highlight_hover;
             }
             "fill" => {
+                d.timestamp_server = fresh.timestamp_server;
                 d.flatten_fill_sign_on_save = fresh.flatten_fill_sign_on_save;
                 d.ask_to_lock_signatures = fresh.ask_to_lock_signatures;
                 d.date_format = self.app.session.default_date_format().to_string();
@@ -1020,6 +1025,8 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.safe_view = d.safe_view;
         self.app.web_links = d.web_links;
         self.app.allowed_sites = sites_typed(&d.allowed_sites);
+        // An address that can't name a server is not kept: signing would fail on it every time.
+        self.app.timestamp_server = Some(d.timestamp_server.trim()).filter(|u| crate::timestamp::server_ok(u)).unwrap_or_default().to_owned();
         self.app.update_check_at_start = d.update_check_at_start;
         self.app.show_secured_notice = d.show_secured_notice;
         self.app.show_signature_badges = d.show_signature_badges;
@@ -1275,6 +1282,9 @@ impl Prefs<'_> {
                 RowKind::Bool(d.ask_to_lock_signatures),
             )
             .enabled(!d.flatten_fill_sign_on_save),
+            RowSpec::new("fill.timestamp_server", tl!("Timestamp server for digital signatures"), RowKind::Text(d.timestamp_server.as_str()))
+                .keywords(tl!("RFC 3161 TSA time stamp"))
+                .help(tl!("An http:// or https:// address. When set, each digital signature gets the server's timestamp, and Add document timestamp uses it. Only a hash of what is signed is sent. Empty: no timestamps, and nothing is sent.")),
             RowSpec::new("fill.date_preset", tl!("Fill & Sign dates"), RowKind::choice(preset, presets)).keywords(tl!("Date format")),
             RowSpec::new("fill.date_pattern", tl!("Pattern"), RowKind::CustomRows).keywords(tl!("Date format")).help(t.date_help.as_str()),
             RowSpec::new("fill.date_language", tl!("Language"), RowKind::choice(language, languages)).keywords(tl!("Date format")),

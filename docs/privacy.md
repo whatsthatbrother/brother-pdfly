@@ -1,6 +1,6 @@
 # Privacy policy of Brother Pdfly
 
-Last changed: 29 December 2026. Publisher: Diar Fazliu.
+Last changed: 31 December 2026. Publisher: Diar Fazliu.
 
 Brother Pdfly works on your computer. It has no account, no advertising and no measuring of what you do, and it sends
 your documents, their contents and their names to no one, unless you send a form yourself.
@@ -19,6 +19,10 @@ it in its own package folder, which Windows deletes with the app.
   Preferences. The Microsoft Store edition doesn't ask; the Store updates it.
 - *Forms.* A form you send goes to the address its author chose. The app shows the address and what is sent, and asks every
   time.
+- *Timestamps for digital signatures.* Off unless you enter a timestamp server in Preferences ▸ Fill & Sign. Then each
+  digital signature, and Add document timestamp, sends that server a hash of what is signed (a short number computed from
+  it, from which the document can't be read back) and a random number, once. Not the file, its name, or who signs it.
+  The server sees your internet address and the time, and its own rules apply.
 - *Links.* A link you click in a document or in the app opens in your browser. That page has its own rules.
 - *Files and printers on a network* are reached the way Windows, macOS or Linux reaches them.
 - *Converting office files* uses LibreOffice if you have it installed. A document that refers to pictures on the

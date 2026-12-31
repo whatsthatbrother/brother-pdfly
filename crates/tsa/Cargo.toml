@@ -1,0 +1,16 @@
+[package]
+name = "pdfcraft-tsa"
+description = "Asks a timestamp server (RFC 3161 over HTTP) for a timestamp: the only request signing makes, sent only to the server the person named"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pdfcraft-brand = { workspace = true }
+# The client the update check and form submission already use, with the system's trusted roots.
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier"] }
+# The system's proxy, read as the update check reads it.
+craft = { workspace = true, features = ["update"] }

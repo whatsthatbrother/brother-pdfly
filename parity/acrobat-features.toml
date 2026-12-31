@@ -6495,10 +6495,10 @@ area = "H"
 tier = "P1"
 milestone = "M9"
 status = "partial"
-commands = []
-tools = []
-evidence = ["crates/sign/tests/it/pdf.rs::a_document_timestamp_covers_the_file_and_validates"]
-notes = "timestamp_document appends a standalone /ETSI.RFC3161 signature dictionary over the whole file; validation discovers and verifies these (imprint, token signature, TSA cert validity) and reports the trusted time. Missing: automation tool and timestamp-server configuration (transport is caller-injected)."
+commands = ["sign.timestamp"]
+tools = ["doc_timestamp"]
+evidence = ["crates/sign/tests/it/pdf.rs::a_document_timestamp_covers_the_file_and_validates", "crates/sign/tests/it/pdf.rs::a_document_timestamp_is_held_by_its_own_signature_field", "crates/automation/tests/it/timestamp_server.rs::signatures_and_documents_get_a_timestamp_from_a_server"]
+notes = "timestamp_document writes an /ETSI.RFC3161 dictionary over the whole file as the value of an invisible signature field (day 88; before, nothing referred to it and a full save dropped it); validation verifies imprint, token signature and TSA cert validity and reports the trusted time. Sign ▸ Add document timestamp and doc_timestamp use the configured server (day 88)."
 
 [[feature]]
 id = "sign.timestamp-servers"
@@ -6506,11 +6506,11 @@ title = "Configure timestamp servers"
 area = "H"
 tier = "P1"
 milestone = "M9"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["sign.timestamp"]
+tools = ["sign_document", "doc_timestamp"]
+evidence = ["crates/tsa/tests/it/main.rs::the_request_is_posted_as_a_timestamp_query_and_the_answer_returned", "crates/tsa/tests/it/main.rs::errors_redirects_and_oversized_answers_are_refused", "crates/automation/tests/it/timestamp_server.rs::signatures_and_documents_get_a_timestamp_from_a_server", "crates/ui-egui/tests/it/signing.rs::add_document_timestamp_stamps_and_saves_with_the_preferences_server"]
+notes = "Day 88: one server in Preferences ▸ Fill & Sign (or timestamp_server / server for agents), asked over HTTP with the hash only, no redirects, answers capped at 256 KiB. Missing: a list of servers with fallback, servers that need a login, the web app."
 
 [[feature]]
 id = "sign.pades-bt"
@@ -6520,9 +6520,9 @@ tier = "P1"
 milestone = "M9"
 status = "partial"
 commands = []
-tools = []
-evidence = ["crates/sign/tests/it/pdf.rs::signing_with_a_timestamp_embeds_a_verified_rfc3161_token"]
-notes = "Sign with an embedded RFC 3161 token (sign_with_timestamp): imprint and TSA signature verified at signing and validation time, trusted time reported. Missing: timestamp-server configuration and a fetcher (transport is caller-injected), the standalone document timestamp, automation tool."
+tools = ["sign_document"]
+evidence = ["crates/sign/tests/it/pdf.rs::signing_with_a_timestamp_embeds_a_verified_rfc3161_token", "crates/automation/tests/it/timestamp_server.rs::signatures_and_documents_get_a_timestamp_from_a_server"]
+notes = "Sign with an embedded RFC 3161 token (sign_with_timestamp): imprint and TSA signature verified at signing and validation time, trusted time reported. Day 88: the app uses the Preferences' timestamp server for every digital signature, and sign_document takes timestamp_server. Missing: a fallback server list, the web app."
 
 [[feature]]
 id = "sign.ltv"

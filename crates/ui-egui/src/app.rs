@@ -460,6 +460,7 @@ impl PdfCraftApp {
             policy: Default::default(),
             risky_attachment: None,
             allowed_sites: Vec::new(),
+            timestamp_server: String::new(),
             update_check_at_start: true,
             last_update_prompt_day: None,
             at_exit: None,

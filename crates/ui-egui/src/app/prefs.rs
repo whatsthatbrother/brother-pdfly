@@ -152,6 +152,7 @@ impl PdfCraftApp {
             safe_view: Some(self.safe_view),
             web_links: Some(self.web_links),
             allowed_sites: Some(self.allowed_sites.clone()),
+            timestamp_server: Some(self.timestamp_server.clone()),
             saved_marks: Some(self.saved_marks.clone()),
             update_check_at_start: Some(self.update_check_at_start),
             last_update_prompt_day: self.last_update_prompt_day,
@@ -407,6 +408,9 @@ impl PdfCraftApp {
         }
         if let Some(sites) = &s.allowed_sites {
             self.allowed_sites.clone_from(sites);
+        }
+        if let Some(server) = &s.timestamp_server {
+            self.timestamp_server.clone_from(server);
         }
         if let Some(safe_view) = s.safe_view {
             self.safe_view = safe_view;
