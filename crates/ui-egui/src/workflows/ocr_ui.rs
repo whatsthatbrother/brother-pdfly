@@ -50,6 +50,7 @@ pub struct OcrDraft {
     pub deskew: bool,
     pub denoise: bool,
     pub binarize: bool,
+    pub clean_background: bool,
     /// What Accept produces.
     pub output_mode: OutputMode,
     /// Batch: leave files that already contain text alone.
@@ -78,6 +79,7 @@ impl Default for OcrDraft {
             deskew: false,
             denoise: false,
             binarize: false,
+            clean_background: false,
             output_mode: OutputMode::default(),
             skip_text_files: false,
             skip_text_pages: true,
@@ -99,6 +101,7 @@ impl OcrDraft {
             deskew: self.deskew,
             denoise: self.denoise,
             binarize: self.binarize,
+            clean_background: self.clean_background,
             output_mode: self.output_mode,
             skip_text_files: self.skip_text_files,
             skip_text_pages: self.skip_text_pages && !self.text_pages,
@@ -126,9 +129,13 @@ impl OcrDraft {
         if let Some(m) = v["output_mode"].as_str() {
             self.output_mode = OutputMode::parse(m);
         }
-        for (key, flag) in
-            [("auto_rotate", &mut self.auto_rotate), ("deskew", &mut self.deskew), ("denoise", &mut self.denoise), ("binarize", &mut self.binarize)]
-        {
+        for (key, flag) in [
+            ("auto_rotate", &mut self.auto_rotate),
+            ("deskew", &mut self.deskew),
+            ("denoise", &mut self.denoise),
+            ("binarize", &mut self.binarize),
+            ("clean_background", &mut self.clean_background),
+        ] {
             if let Some(on) = v[key].as_bool() {
                 *flag = on;
             }
@@ -156,6 +163,7 @@ impl OcrDraft {
             "deskew": self.deskew,
             "denoise": self.denoise,
             "binarize": self.binarize,
+            "clean_background": self.clean_background,
             "skip_text_files": self.skip_text_files,
             "skip_text_pages": self.skip_text_pages,
             "force_ocr": self.force_ocr,
@@ -297,6 +305,7 @@ fn fields_from(d: &OcrDraft, count: usize) -> DialogFields {
     f.set("deskew", d.deskew);
     f.set("denoise", d.denoise);
     f.set("binarize", d.binarize);
+    f.set("clean_background", d.clean_background);
     f.set("skip_text_pages", d.skip_text_pages);
     f.set("skip_text_files", d.skip_text_files);
     f.set("force_ocr", d.force_ocr);
@@ -341,6 +350,7 @@ fn draft_from(d: &mut OcrDraft, fields: &DialogFields, count: usize) {
         ("deskew", &mut d.deskew),
         ("denoise", &mut d.denoise),
         ("binarize", &mut d.binarize),
+        ("clean_background", &mut d.clean_background),
         ("skip_text_pages", &mut d.skip_text_pages),
         ("skip_text_files", &mut d.skip_text_files),
         ("force_ocr", &mut d.force_ocr),
@@ -430,6 +440,13 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) -> 
         ),
         flag("auto_rotate", tl!("Straighten pages scanned sideways or upside down"), None),
         flag("deskew", tl!("Straighten skewed text lines"), None),
+        flag(
+            "clean_background",
+            tl!("Clean up the paper"),
+            Some(tl!(
+                "A grey, yellowed or unevenly lit background turns white and edge shadows lighten before reading; the page itself doesn't change"
+            )),
+        ),
         flag("denoise", tl!("Remove scan speckle"), None),
         flag("binarize", tl!("Black and white (binarize)"), None),
         Param::section(tl!("Skip")),
@@ -1745,10 +1762,11 @@ mod tests {
     #[test]
     fn the_document_language_follows_the_engine() {
         let mut d = OcrDraft::default();
-        d.apply_pref(&serde_json::json!({ "engine": "tesseract", "language": "sq" }));
+        // Japanese: no built-in model reads it (Albanian is read once the Latin model is installed).
+        d.apply_pref(&serde_json::json!({ "engine": "tesseract", "language": "ja" }));
         // Where the program is installed without that pack, the language isn't offered.
-        assert_eq!(d.language == "sq", offers(EngineChoice::Tesseract, "sq"));
-        d.language = "sq".into();
+        assert_eq!(d.language == "ja", offers(EngineChoice::Tesseract, "ja"));
+        d.language = "ja".into();
         let mut fields = fields_from(&d, 3);
         fields.set("engine", EngineChoice::Ocrs.name().to_string());
         let _ = recognize_dialog(&mut fields, 3, 1);

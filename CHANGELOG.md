@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Recognize text** can clean up the paper before reading: grey or unevenly lit backgrounds turn white and edge shadows lighten.
+- **Enhance scanned file** cleans black and white fax and JBIG2 scans too, keeping their compression.
 - **Recognize text** turns upside-down and sideways scans upright far more often, and straightens skews up to 10°.
 - **Recognize text** reads Russian, Macedonian, Serbian and other Cyrillic languages, and Greek.
 - **Recognize text** reads Albanian, French, German, Polish and 36 more languages written in Latin letters, with ë, ç and the other accents.

@@ -143,6 +143,11 @@ pub struct OcrSettings {
     pub denoise: bool,
     /// Preprocessing: Sauvola binarization.
     pub binarize: bool,
+    /// Preprocessing: clean up the paper first, as Enhance scanned file does at level 60 with edge
+    /// shadows: a grey, yellowed or unevenly lit background turns white, and the dark band along a
+    /// book's gutter or a copier's edge is lightened, so the steps after it and the reader see the
+    /// letters, not the shadow. Only the picture read changes, never the page.
+    pub clean_background: bool,
     /// What to produce (searchable text layer, or a new editable document).
     pub output_mode: OutputMode,
     /// Restrict recognition to this rectangle of the rendered page image, in pixels
@@ -214,6 +219,7 @@ impl Default for OcrSettings {
             deskew: false,
             denoise: false,
             binarize: false,
+            clean_background: false,
             output_mode: OutputMode::default(),
             region: None,
             low_confidence_threshold: 60.0,
@@ -908,6 +914,7 @@ impl OcrSteps {
                 None => return Err(skip("the selected region is outside the page")),
             },
         };
+        let image = if settings.clean_background { clean_paper(image) } else { image };
         // Preprocessing sits between the page raster and recognition; its word boxes come
         // back in processed coordinates and are mapped to the ORIGINAL raster's before
         // placement. The render dpi is the real one (pixels per point × 72), never a
@@ -938,6 +945,18 @@ impl OcrSteps {
             output_mode: settings.output_mode,
         })
     }
+}
+
+/// How strongly [`OcrSettings::clean_background`] evens out the paper: as Enhance scanned file's level.
+const CLEAN_LEVEL: u8 = 60;
+
+/// `image` with its paper cleaned up ([`OcrSettings::clean_background`]); unchanged when it can't be.
+fn clean_paper(image: pdfcraft_ocr::OcrImage) -> pdfcraft_ocr::OcrImage {
+    let rgb: Vec<u8> = image.rgba().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let how = crate::camera_clean::CleanUp { level: CLEAN_LEVEL, edge_shadows: true, despeckle: false };
+    let Some(clean) = crate::camera_clean::clean_samples(&rgb, 3, image.width(), image.height(), how) else { return image };
+    let rgba = clean.chunks_exact(3).zip(image.rgba().chunks_exact(4)).flat_map(|(c, p)| [c[0], c[1], c[2], p[3]]).collect();
+    pdfcraft_ocr::OcrImage::new(image.width(), image.height(), rgba).unwrap_or(image)
 }
 
 /// A page prepared for recognition: the image an engine reads, and what placing the words
@@ -1511,6 +1530,42 @@ mod tests {
         assert_eq!(OutputMode::parse("searchable"), OutputMode::Searchable);
         assert_eq!(OutputMode::parse("nonsense"), OutputMode::Searchable, "unknown strings mean Searchable");
         assert_eq!(OutputMode::parse(""), OutputMode::Searchable);
+    }
+
+    /// Clean up the paper (day 84): a grey page darkening to a shadowed edge turns white, so
+    /// binarizing it no longer reads the shadow as ink, and the letters stay dark.
+    #[test]
+    fn cleaning_the_paper_whitens_a_shadowed_page_and_keeps_its_letters() {
+        let (w, h) = (400u32, 300u32);
+        let stroke = |x: u32, y: u32| (40..360).contains(&x) && y % 30 < 4 && (30..270).contains(&y) && x % 9 < 6;
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                // Grey paper (190) darkening to 90 over the last fifth: a book's gutter.
+                let paper = if x > 320 { 190 - (x - 320) * 100 / 80 } else { 190 } as u8;
+                let v = if stroke(x, y) { 20 } else { paper };
+                rgba.extend([v, v, v, 255]);
+            }
+        }
+        let page = pdfcraft_ocr::OcrImage::new(w, h, rgba).unwrap();
+        let clean = clean_paper(page.clone());
+        let ink = |img: &pdfcraft_ocr::OcrImage, letters: bool| {
+            (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .filter(|&(x, y)| stroke(x, y) == letters)
+                .filter(|&(x, y)| img.rgba()[((y * w + x) * 4) as usize] < 128)
+                .count()
+        };
+        let paper = |img: &pdfcraft_ocr::OcrImage, x: u32, y: u32| img.rgba()[((y * w + x) * 4) as usize];
+        assert!(paper(&clean, 100, 15) > paper(&page, 100, 15) + 40, "the grey paper turns white");
+        assert!(paper(&clean, 395, 15) > paper(&page, 395, 15) + 60, "the shadow lightens");
+        assert!(
+            ink(&page, false) > 0 && ink(&clean, false) < ink(&page, false) / 10,
+            "the shadow is no longer ink: {} then {}",
+            ink(&page, false),
+            ink(&clean, false)
+        );
+        assert!(ink(&clean, true) * 10 >= ink(&page, true) * 9, "the letters stay dark");
     }
 
     #[test]

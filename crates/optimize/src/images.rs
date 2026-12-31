@@ -1127,7 +1127,7 @@ fn one_component(doc: &Document, cs: &Object) -> bool {
 /// What the filters before a fax image's decoder may produce, its code: at most about a byte a
 /// pixel and each row's end, as redaction allows, but no more than `MAX_PIXELS` bytes for its
 /// pixels (and four a row), so a large page's code can't cost a byte a pixel.
-fn fax_code_allowance(w: usize, h: usize) -> Option<usize> {
+pub(crate) fn fax_code_allowance(w: usize, h: usize) -> Option<usize> {
     w.checked_mul(h)?.min(usize::try_from(MAX_PIXELS).ok()?).checked_add(h.checked_mul(4)?)?.checked_add(4096)
 }
 

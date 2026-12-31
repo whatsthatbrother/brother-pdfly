@@ -5,7 +5,7 @@
 
 use pdfcraft_cos::{Document, ImageBudget, Object, Stream};
 
-use crate::images::{MAX_PIXELS, allowance, components, is_dct, is_identity_decode, jpeg, pixels, with_direct_size, ycc_encoded};
+use crate::images::{MAX_PIXELS, allowance, components, fax_code_allowance, is_dct, is_identity_decode, jpeg, pixels, with_direct_size, ycc_encoded};
 
 /// An image's samples, one byte each, row-major.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +24,16 @@ pub struct Samples {
     /// A bi-level image whose 1 bits are black (decode array `[1 0]`): written back the same way,
     /// so its decode array stays true.
     pub inverted: bool,
+    /// A bi-level image stored as CCITT fax or JBIG2: written back in the same kind of coding
+    /// (Group 4 for any fax), so a cleaned scan doesn't grow to Flate's size.
+    pub mono: Option<MonoCoding>,
+}
+
+/// How a black and white image is coded ([`Samples::mono`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonoCoding {
+    Fax,
+    Jbig2,
 }
 
 /// Why an image's samples were not read. Each says what the image is, so a report can name it.
@@ -37,7 +47,7 @@ pub enum NotDecoded {
     BitDepth(i64),
     #[error("its decode array remaps the samples")]
     Decode,
-    #[error("it is compressed in a format Brother Pdfly cannot read back yet (JPEG 2000, JBIG2 or CCITT fax)")]
+    #[error("it is compressed in a format Brother Pdfly cannot read back yet (JPEG 2000, or JBIG2 or CCITT fax in colour)")]
     Filter,
     #[error("its JPEG colour transform is ambiguous, so readers may disagree about its colours")]
     Ambiguous,
@@ -56,10 +66,17 @@ pub fn decode_samples(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> R
     }
     // The filter first: a JPEG 2000 image may leave its colour space and bit depth to the data,
     // and the report should name the format, not the missing entries.
-    let jpeg = is_dct(s).ok_or(NotDecoded::Filter)?;
+    let mono = match s.filters().last() {
+        Some((pdfcraft_filters::Filter::CcittFax, _)) => Some(MonoCoding::Fax),
+        Some((pdfcraft_filters::Filter::Jbig2, _)) => Some(MonoCoding::Jbig2),
+        _ => None,
+    };
+    let jpeg = if mono.is_some() { false } else { is_dct(s).ok_or(NotDecoded::Filter)? };
     let n = d.get(b"ColorSpace").and_then(|cs| components(doc, cs)).ok_or(NotDecoded::ColourSpace)?;
     let bpc = d.get(b"BitsPerComponent").map(|v| doc.resolve(v)).and_then(|v| v.as_int()).unwrap_or(0);
     let bilevel = match bpc {
+        // Fax and JBIG2 code black and white only.
+        _ if mono.is_some() && !(bpc == 1 && n == 1) => return Err(NotDecoded::Filter),
         8 => false,
         1 if n == 1 => true,
         other => return Err(NotDecoded::BitDepth(other)),
@@ -83,8 +100,8 @@ pub fn decode_samples(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> R
             Some(a) if is_inverted_decode(doc, a) => true,
             Some(_) => return Err(NotDecoded::Decode),
         };
-        let data = unpack_bits(doc, s, width, height, inverted, budget).ok_or(NotDecoded::Corrupt)?;
-        return Ok(Samples { width, height, components: 1, data, jpeg: false, bilevel: true, inverted });
+        let data = unpack_bits(doc, s, width, height, inverted, mono, budget).ok_or(NotDecoded::Corrupt)?;
+        return Ok(Samples { width, height, components: 1, data, jpeg: false, bilevel: true, inverted, mono });
     }
     if d.get(b"Decode").is_some_and(|a| !is_identity_decode(doc, a, n)) {
         return Err(NotDecoded::Decode);
@@ -93,7 +110,7 @@ pub fn decode_samples(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> R
         return Err(NotDecoded::Ambiguous);
     }
     let data = pixels(doc, s, n, budget).ok_or(NotDecoded::Corrupt)?;
-    Ok(Samples { width, height, components: n, data, jpeg, bilevel: false, inverted: false })
+    Ok(Samples { width, height, components: n, data, jpeg, bilevel: false, inverted: false, mono: None })
 }
 
 /// Whether the stencil mask `s` (`/ImageMask true`) paints every one of its pixels, as a mask used to
@@ -331,10 +348,19 @@ fn packed_len(w: u32, h: u32) -> Option<usize> {
 
 /// A bi-level image's pixels, 0 (black) or 255 (white) as drawn, decoded within `budget` with
 /// its `/DecodeParms` resolved, as the 8-bit images are.
-fn unpack_bits(doc: &Document, s: &Stream, w: u32, h: u32, inverted: bool, budget: &mut ImageBudget) -> Option<Vec<u8>> {
+fn unpack_bits(doc: &Document, s: &Stream, w: u32, h: u32, inverted: bool, mono: Option<MonoCoding>, budget: &mut ImageBudget) -> Option<Vec<u8>> {
     let stride = usize::try_from(w).ok()?.div_ceil(8);
     let need = packed_len(w, h)?;
-    let bits = budget.decode_filters(doc, &with_direct_size(doc, s), allowance(need, h)?).ok()?;
+    let bits = match mono {
+        // The image decoders run too, as the monochrome step reads such images; a fax image's code
+        // may be longer than its rows.
+        Some(coding) => {
+            let max =
+                if coding == MonoCoding::Fax { fax_code_allowance(usize::try_from(w).ok()?, usize::try_from(h).ok()?)? } else { allowance(need, h)? };
+            budget.decode(doc, &with_direct_size(doc, s), max).ok()?
+        }
+        None => budget.decode_filters(doc, &with_direct_size(doc, s), allowance(need, h)?).ok()?,
+    };
     let bits = bits.get(..need)?;
     let (w, h) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
     let mut out = Vec::with_capacity(w.checked_mul(h)?);
@@ -375,7 +401,7 @@ fn pack_bits(px: &[u8], w: u32, h: u32, inverted: bool) -> Option<Vec<u8>> {
 /// one bit per pixel with its decode array. Filter parameters go (the new data needs none); every
 /// other entry stays. `None` if the samples don't fit the image.
 pub fn encode_samples(old: &Stream, samples: &Samples, quality: u8) -> Option<Stream> {
-    let Samples { width, height, components: n, data, jpeg: as_jpeg, bilevel, inverted } = samples;
+    let Samples { width, height, components: n, data, jpeg: as_jpeg, bilevel, inverted, mono } = samples;
     let (w, h, n) = (*width, *height, *n);
     if !(n == 1 || n == 3) || data.len() != usize::try_from(w).ok()?.checked_mul(usize::try_from(h).ok()?)?.checked_mul(n)? {
         return None;
@@ -389,7 +415,29 @@ pub fn encode_samples(old: &Stream, samples: &Samples, quality: u8) -> Option<St
             return None;
         }
         d.set(b"BitsPerComponent".to_vec(), Object::Int(1));
-        return Some(Stream::flate(d, &pack_bits(data, w, h, *inverted)?));
+        let bits = pack_bits(data, w, h, *inverted)?;
+        // In its own kind of coding when that codes it and is smaller (a small image can lose by
+        // JBIG2's headers); Flate otherwise (a fax row wider than Group 4 takes, say).
+        let coded = match mono {
+            Some(MonoCoding::Fax) => pdfcraft_filters::encode_g4(&bits, w, h).ok().map(|coded| {
+                let mut d = d.clone();
+                let mut parms = pdfcraft_cos::Dict::new();
+                parms.set(b"K".to_vec(), Object::Int(-1));
+                parms.set(b"Columns".to_vec(), Object::Int(i64::from(w)));
+                parms.set(b"Rows".to_vec(), Object::Int(i64::from(h)));
+                d.set(b"Filter".to_vec(), Object::name("CCITTFaxDecode"));
+                d.set(b"DecodeParms".to_vec(), Object::Dict(parms));
+                Stream::from_raw(d, coded)
+            }),
+            Some(MonoCoding::Jbig2) => pdfcraft_filters::encode_jbig2(&bits, w, h).ok().map(|coded| {
+                let mut d = d.clone();
+                d.set(b"Filter".to_vec(), Object::name("JBIG2Decode"));
+                Stream::from_raw(d, coded)
+            }),
+            None => None,
+        };
+        let flate = Stream::flate(d, &bits);
+        return Some(coded.filter(|c| c.raw.len() <= flate.raw.len()).unwrap_or(flate));
     }
     d.set(b"BitsPerComponent".to_vec(), Object::Int(8));
     if *as_jpeg {
@@ -528,7 +576,7 @@ mod tests {
         assert_eq!(base(&[("Width", Object::Int(-3))], vec![0; 16]), Err(NotDecoded::Corrupt));
         // Samples that don't fit the image are refused when written back.
         let s = image(&[("Width", Object::Int(4)), ("Height", Object::Int(4))], vec![0; 16]);
-        let wrong = Samples { width: 4, height: 4, components: 1, data: vec![0; 15], jpeg: false, bilevel: false, inverted: false };
+        let wrong = Samples { width: 4, height: 4, components: 1, data: vec![0; 15], jpeg: false, bilevel: false, inverted: false, mono: None };
         assert!(encode_samples(&s, &wrong, 90).is_none());
     }
 }

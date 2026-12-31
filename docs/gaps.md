@@ -214,6 +214,17 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 84 (2026-12-31), cleaning up scans, with tests:** Recognize text has "Clean up the paper" (`clean_background` for
+  agents and the command line): before reading, a grey, yellowed or unevenly lit background turns white and edge shadows lighten,
+  as Enhance scanned file does at level 60; only the picture read changes, never the page (`crates/engine/src/ocr.rs`). Enhance
+  scanned file now despeckles black and white scans stored as CCITT fax or JBIG2, which it reported as unreadable before, and
+  writes them back in the same coding (any fax as Group 4), or as Flate when that is smaller (`crates/optimize/src/samples.rs`).
+- **Limits of day 84:** "Clean up the paper" is off by default and was tested on drawn pages, not real scans; how much it helps
+  reading was not measured, as the full reading models can't be fetched here. It has one strength (level 60); a photo on the
+  page is evened out too. Enhance scanned file still reports colour fax and JBIG2 (none seen), CMYK, indexed and JPEG 2000 scans,
+  and scans inside grouped artwork. A JBIG2 scan that shared a symbol dictionary with others is coded again on its own. On a
+  test page Group 4 lost to Flate by a few bytes, so that page was stored as Flate. Found on the way: a Recognize text dialog test
+  took Albanian as a language no built-in model reads, which is untrue since day 81; it now uses Japanese.
 - **Day 83 (2026-12-31), turned and skewed scans, with tests:** Recognize text's "turn pages upright" now tells up from down by the
   letters: lines of Latin, Cyrillic or Greek letters reach above their middle (ascenders, capitals) more often than below it. Its
   "straighten" finds skews up to 10° (5° before), to a tenth of a degree (`crates/ocr/src/preprocess.rs`). Measured on 40 text pages of
@@ -847,11 +858,11 @@ update the numbers.
 
 ### 7. OCR reads only unaccented Latin
 
-- **Missing:** every other script and accented Latin; editable-text output; deskew, rotation,
-  despeckle and background clean-up as options of Recognize text (Enhance scanned file removes
-  the background and edge shadows on grey and RGB scans and despeckles those and 1-bit ones; it
-  reports CMYK, indexed, JPEG 2000, JBIG2 and CCITT scans and scans drawn inside Form XObjects
-  and leaves them as they are); MRC compression;
+- **Missing:** every other script and accented Latin; editable-text output
+  (Recognize text has deskew, rotation, despeckle and paper clean-up since day 84; Enhance scanned
+  file removes the background and edge shadows on grey and RGB scans and despeckles those and 1-bit
+  ones, fax and JBIG2 included since day 84; it reports CMYK, indexed and JPEG 2000 scans and scans
+  drawn inside Form XObjects and leaves them as they are); MRC compression;
   pluggable engines; OCR in the
   browser; scanner input.
 - **Evidence:** `ocr.ocr-languages` partial ("the models read only the Latin alphabet without

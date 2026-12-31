@@ -235,6 +235,11 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
         for (flag, label, why) in [
             (&mut d.auto_rotate, tl!("Auto-rotate"), tl!("Turns pages scanned sideways or upside down upright before reading")),
             (&mut d.deskew, tl!("Deskew"), tl!("Straightens skewed text lines before reading")),
+            (
+                &mut d.clean_background,
+                tl!("Clean paper"),
+                tl!("Turns a grey or unevenly lit background white and lightens edge shadows before reading"),
+            ),
             (&mut d.denoise, tl!("Denoise"), tl!("A 3×3 median filter against scan speckle")),
             (&mut d.binarize, tl!("Binarize"), tl!("Sauvola binarization: ink to black, paper to white")),
         ] {

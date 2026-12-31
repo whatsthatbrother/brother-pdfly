@@ -257,6 +257,69 @@ fn a_black_and_white_scan_stays_one_bit_and_loses_its_specks() {
     assert_eq!(px.data.iter().filter(|&&v| v == 0).count(), 40 * 10);
 }
 
+/// A fax or JBIG2 scan (day 84; it was reported as a format that can't be read back): its specks go and
+/// it stays coded the same way, or as Flate when that is smaller, so it never grows past Flate's size.
+#[test]
+fn fax_and_jbig2_scans_lose_their_specks_and_keep_their_coding() {
+    // 256 × 256: twelve lines of uneven "letters", as text is, and two specks in the margin.
+    let (w, h) = (256u32, 256u32);
+    let mut bits = vec![0xFFu8; 32 * 256];
+    let mut black = |x: usize, y: usize| bits[y * 32 + x / 8] &= !(0x80 >> (x % 8));
+    let mut seed = 7u32;
+    let mut next = |n: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 16) % n
+    };
+    let mut inked = 0;
+    for line in 0..12 {
+        let mut x = 20;
+        while x < 236 {
+            let (wide, top) = (2 + next(5) as usize, next(6) as usize);
+            let bottom = next(4) as usize;
+            for y in 20 + line * 19 + top..29 + line * 19 + bottom {
+                for dx in 0..wide {
+                    black(x + dx, y);
+                    inked += 1;
+                }
+            }
+            x += wide + 2 + next(3) as usize;
+        }
+    }
+    black(5, 5);
+    black(7, 200);
+    let g4 = pdfcraft_filters::encode_g4(&bits, w, h).unwrap();
+    let jbig2 = pdfcraft_filters::encode_jbig2(&bits, w, h).unwrap();
+    let flate = Stream::flate(pdfcraft_cos::Dict::new(), &bits).raw.len();
+    for (filter, parms, data) in [("CCITTFaxDecode", " /DecodeParms << /K -1 /Columns 256 /Rows 256 >>", g4), ("JBIG2Decode", "", jbig2)] {
+        let bytes = Pdf::new()
+            .obj("<< /Type /Catalog /Pages 2 0 R >>")
+            .obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+            .obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 256 256] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>")
+            .stream(
+                &format!(
+                    "/Type /XObject /Subtype /Image /Width 256 /Height 256 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /{filter}{parms}"
+                ),
+                &data,
+            )
+            .stream("", "q 256 0 0 256 0 0 cm /Im0 Do Q")
+            .build();
+        let (mut s, id) = open(bytes);
+        let before = samples(&s, id);
+        assert_eq!((before.data[5 * 256 + 5], before.data[200 * 256 + 7]), (0, 0), "{filter}: read as drawn");
+        let report = s.enhance_scanned_pages(id, &[], ScanCleanSettings::at(100)).unwrap();
+        assert_eq!(report.images, 1, "{filter}: {:?}", report.skipped);
+        let Object::Stream(img) = &*object(&s, id, 4) else { panic!("the image") };
+        // The same coding, unless Flate stores it smaller (here Group 4 loses by a few bytes, JBIG2 wins).
+        let kept = img.dict.name(b"Filter") == Some(filter.as_bytes());
+        assert!(kept || img.dict.name(b"Filter") == Some(&b"FlateDecode"[..]), "{filter}: {:?}", img.dict.name(b"Filter"));
+        let px = samples(&s, id);
+        let at = |x: usize, y: usize| px.data[y * 256 + x];
+        assert_eq!((at(5, 5), at(7, 200)), (255, 255), "{filter}: specks gone");
+        assert!(px.data.iter().filter(|&&v| v == 0).count() * 10 >= inked * 9, "{filter}: the letters stay");
+        assert!(img.raw.len() <= flate, "{filter}: no larger than Flate would store it");
+    }
+}
+
 #[test]
 fn hostile_images_are_reported_not_a_panic() {
     // Each page draws one image over the whole page.
