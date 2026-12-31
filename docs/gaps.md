@@ -214,6 +214,11 @@ update the numbers.
   and in redaction overlay text; Chinese and Japanese lines broken between characters, not before closing marks;
   upright characters stacked in columns read as rows (#3712: `crates/render/src/text/stacked.rs`, two columns of four or
   more characters side by side, or one of eight).
+- **Day 87 (2026-12-31), part 3 checked:** the OCR part (days 80–86) was tested in GitHub: all 11,902 tests passed there, the
+  ones that read whole pages with the models included, which can't run here. Two newer lints, found only by GitHub's newer
+  clippy, were fixed (`as_chunks` in place of `chunks_exact` with a constant size, days 83, 84 and 86); CI then passed (run
+  52937265504). The Windows build (run 52922795962) and the installer check (run 52929296989) passed; they were made before the
+  two lint fixes, which don't change the program.
 - **Day 86 (2026-12-31), smaller scans, with tests:** Enhance scanned file ▸ Compress (`compress` for agents) splits a grey or
   colour scan into its letters, a sharp black and white layer at full resolution (JBIG2 or Group 4, whichever is smaller), painted
   in the letters' colour, and the rest of the page as a JPEG at a third of the size each way, with the letters filled in from the
